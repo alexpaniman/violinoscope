@@ -25,6 +25,6 @@ python3 tests/flows_check.py
 Measure a real report with:
 
 ```sh
-python3 tests/performance_check.py report.html --output performance.json
+python3 tests/performance_check.py report.html --stress --output performance.json
 ```
 
