@@ -27,22 +27,23 @@ async def main():
         assert labels and not any(label.startswith('Rest of ') for label in labels)
         measured = await page.evaluate('''() => {
           const d=TX.layout.breakdown(), {parts,args:[mean]}=partsProbe;
-          const ks=parts.flatMap(p=>p.ks), cost=d.nodes.some(n=>n.label==='Run cost model');
+          const ks=parts.flatMap(p=>p.ks),costNode=d.nodes.findIndex(n=>n.label==='Run cost model'),cost=costNode>=0;
+          const underCost=k=>{for(;k>=0;k=d.nodes[k].parent)if(k===costNode)return true;return false;};
+          window.costPart=parts.findIndex(p=>!p.other&&underCost(p.node));
           return {nodes:d.nodes.length,unique:new Set(ks).size,count:ks.length,
             maxError:Math.max(...d.rows.map(row=>Math.abs(row.reduce((a,b)=>a+b,0)-1))),
-            cost,costShown:parts.some(p=>!p.other&&d.nodes[p.node].id.includes('Run cost model')),
+            cost,costShown:window.costPart>=0,
             bandError:Math.max(...mean.map(row=>Math.abs(parts.reduce((a,p)=>a+p.ks.reduce((s,k)=>s+row[k],0),0)-1)))};
         }''')
         assert measured['nodes'] == measured['unique'] == measured['count']
         assert measured['maxError'] < 1e-8 and measured['bandError'] < 1e-8
         if measured['cost']:
             assert measured['costShown'], 'Cost model remains hidden by its parent'
-            cost = await page.evaluate('''() => {
-              const d=TX.layout.breakdown();return partsProbe.parts.findIndex(p=>!p.other&&d.nodes[p.node].id.includes('Run cost model'));
-            }''')
+            cost=await page.evaluate('window.costPart')
             await page.locator(f'.band-label[data-k="{cost}"]').hover()
             assert await page.locator('#tip').is_visible()
-            assert 'Run cost model' in await page.locator('#tip').inner_text()
+            label=await page.evaluate('TX.layout.breakdown().nodes[partsProbe.parts[window.costPart].node].label')
+            assert label in await page.locator('#tip').inner_text()
             if args.shots:
                 Path(args.shots).mkdir(parents=True, exist_ok=True)
                 await page.screenshot(path=f'{args.shots}/cost.png')
