@@ -196,7 +196,12 @@
     list.innerHTML = rows.length
       ? `<label class="add-row all"><input type="checkbox" data-all ${rows.every(r => ticked.has(r.id)) ? 'checked' : ''}><span class="nm">All</span><span class="pct">${rows.length}</span></label>`
         + `<div style="height:${start * height}px"></div>`
-        + rows.slice(start, end).map(r => `<label class="add-row"><input type="checkbox" data-id="${esc(r.id)}"${ticked.has(r.id) ? ' checked' : ''}><span class="nm">${r.group ? '<span class="group-mark">⊞</span>' : ''}${esc(r.label)}</span><span class="pct">${Number.isFinite(r.share) ? X.fmtPct(r.share) : ''}</span></label>`).join('')
+        + rows.slice(start, end).map(r => {
+          const hint = r.counted === false ? 'Not counted separately; uses time remaining in this scope'
+            : r.counted === true ? 'Already counted in another phase; adding this span redistributes that time' : '';
+          const mark = r.counted === false ? '<span class="add-uncounted">uncounted</span>' : '';
+          return `<label class="add-row"${hint ? ` title="${hint}"` : ''}><input type="checkbox" data-id="${esc(r.id)}"${ticked.has(r.id) ? ' checked' : ''}><span class="nm">${r.group ? '<span class="group-mark">⊞</span>' : ''}${esc(r.label)}</span><span class="pct">${mark}${Number.isFinite(r.share) ? X.fmtPct(r.share) : ''}</span></label>`;
+        }).join('')
         + `<div style="height:${(rows.length - end) * height}px"></div>`
       : `<p class="add-none">${query ? 'No matches' : mode === 'hidden' ? 'Nothing hidden here' : 'No further spans in this scope'}</p>`;
   }

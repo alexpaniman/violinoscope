@@ -325,6 +325,66 @@ test('single-name previews preserve unions, recursion and independent tails', ()
     T.load(before);
   }
 });
+test('picker puts uncounted remainder before larger counted spans', () => {
+  const { T, add } = simple(['Compile', 'Work', 'Large', 'Small'], [
+    0,-1,0,100000,0, 1,0,0,90000,0, 2,1,0,80000,0, 3,0,90000,10000,0,
+  ]);
+  assert.ok(T.candidates('Compile').every(r => r.counted === false));
+  add('Work');
+  const rows = T.candidates('Compile'), large = rows.find(r => r.label === 'Large'), small = rows.find(r => r.label === 'Small');
+  assert.equal(large.counted, true);
+  assert.equal(small.counted, false);
+  assert.ok(small.share < large.share);
+  assert.ok(rows.indexOf(small) < rows.indexOf(large));
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(!rows[i - 1].counted || rows[i].counted);
+    if (rows[i - 1].counted === rows[i].counted) assert.ok(rows[i - 1].share >= rows[i].share);
+  }
+  assert.equal(T.candidates('Compile', 'large')[0].counted, true);
+});
+test('picker distinguishes scope remainder, mixed ownership and hidden accounting', () => {
+  const { T, add } = malloc(), work = add('Work');
+  // malloc takes 10 ms from Work and 20 ms from the root remainder.
+  const candidate = parent => T.candidates(parent).find(r => r.label === 'malloc');
+  assert.equal(candidate('Compile').counted, true);
+  // Inside Work, the same selector only refines Work's own remaining time.
+  assert.equal(candidate(work).counted, false);
+  T.hide(work);
+  assert.equal(candidate('Compile').counted, true);
+  T.collapse(work);
+  assert.equal(candidate('Compile').counted, true);
+  T.remove([work]);
+  assert.equal(candidate('Compile').counted, false);
+  T.undo();
+  assert.equal(candidate('Compile').counted, true);
+  T.redo();
+  assert.equal(candidate('Compile').counted, false);
+});
+test('picker counts configured descendants but not unrelated same-name scopes', () => {
+  const { T, add, ms } = malloc(), work = add('Work'), inner = add('malloc', work);
+  const candidate = T.candidates('Compile').find(r => r.label === 'malloc');
+  assert.equal(candidate.counted, true);
+  const other = add('Elsewhere');
+  const outside = T.candidates(other).find(r => r.label === 'malloc');
+  assert.equal(outside.counted, false);
+  T.add([outside.id], other);
+  near(ms(inner), 10);
+  const outer = T.add([candidate.id], 'Compile')[0];
+  near(ms(outer), 30);
+  near(ms(inner), 0);
+});
+test('independent projection pickers do not borrow from main or other projections', () => {
+  const { T, add } = malloc();
+  add('Work');
+  const projection = add('Work', '~two');
+  add('malloc', '~two');
+  assert.ok(T.candidates('~two').every(r => r.counted === false));
+  assert.equal(T.candidates(projection).find(r => r.label === 'malloc').counted, false);
+  const whole = add('Compile', '~two'), child = add('Work', whole);
+  assert.equal(T.candidates(whole).find(r => r.label === 'malloc').counted, true);
+  T.hide(child);
+  assert.equal(T.candidates(whole).find(r => r.label === 'malloc').counted, true);
+});
 test('display undo and redo preserve exact snapshots', () => {
   const { T, add } = malloc(),
     a = add('Work'),
@@ -467,6 +527,8 @@ test('a group can add a broader base from its containing scope', () => {
     g = T.merge([m], 'Local'),
     candidate = T.candidates(g).find((r) => r.label === 'Work');
   assert.ok(candidate);
+  // The broader base gives malloc a narrower scope, taking 20 ms away from it.
+  assert.equal(candidate.counted, true);
   const w = T.add([candidate.id], g)[0];
   near(ms(g), 100);
   near(ms(w), 90);

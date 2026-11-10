@@ -205,6 +205,7 @@ button { cursor: pointer; }
 .add-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-row small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .add-row .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.add-uncounted { margin-right: 7px; color: var(--muted); font-size: 10px; }
 .add-row .pct small { text-align: right; }
 .add-none { margin: 6px 8px 10px; color: var(--muted); font-size: 12.5px; }
 .add-foot { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--grid); }
