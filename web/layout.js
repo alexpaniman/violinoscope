@@ -850,6 +850,10 @@
         return analysis==='main'?rootKey():null;
       };
       const baseOwners = !simple ? patterns.map(entries=>ownerOf(current,entries)) : null;
+      // Refining this scope's remainder does not take time from another phase.
+      // Hidden and collapsed selectors still own time, just like visible ones.
+      const remainingOwners = new Set();
+      for (let id = parent; id && id !== ROOT2; id = modelParent(id)) remainingOwners.add(id);
       const parentNodes = new Set([...tree.nodes.keys()].filter(id => tree.inside(id, parent)));
       const inParent = owner=>parentNodes.has(owner);
       const baseTotal = !simple ? baseOwners.reduce((sum,owner,p)=>sum+(inParent(owner)?weights[p]:0),0) : 0;
@@ -864,7 +868,7 @@
           const sum=previewSums.get(main).get(name)||0;
           const source=node(scope)?.span;
           if (sum || (source && tree.contains.get(source)?.has(name)))
-            rows.push({id:V.pick(name),label:name===V.GAP?'Not covered by spans':name,share:sum/unitTotal});
+            rows.push({id:V.pick(name),label:name===V.GAP?'Not covered by spans':name,share:sum/unitTotal,counted:false});
           continue;
         }
         if (previewId) { trial.get(previewId).span = name; trial.refresh(); }
@@ -885,10 +889,13 @@
           continue;
         }
         let sum = 0,
-          total = baseTotal;
+          total = baseTotal,
+          counted = false;
         for (const pattern of touched)
           if (weights[pattern]) {
             const owner=ownerOf(plan,patterns[pattern]);
+            const previous=baseOwners[pattern];
+            if (previous && previous !== owner && !remainingOwners.has(previous)) counted = true;
             if (owner === id) sum += weights[pattern];
             if(inParent(baseOwners[pattern]))total-=weights[pattern];
             if(owner===id||inParent(owner))total+=weights[pattern];
@@ -899,9 +906,10 @@
           id: V.pick(name),
           label: name === V.GAP ? 'Not covered by spans' : name,
           share: total ? sum / total : 0,
+          counted,
         });
       }
-      rows.sort((a, b) => b.share - a.share || a.label.localeCompare(b.label));
+      rows.sort((a, b) => a.counted - b.counted || b.share - a.share || a.label.localeCompare(b.label));
       candidateCache.set(parent, rows);
     }
     return candidateCache.get(parent).filter((r) => r.label.toLowerCase().includes(q));

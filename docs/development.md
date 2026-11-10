@@ -24,6 +24,7 @@ python3 tests/profiler_check.py
 python3 tests/flame_check.py
 python3 tests/navigation_check.py
 python3 tests/leaf_check.py
+python3 tests/picker_check.py
 ```
 
 `tools/with-browser.sh` can load local browser paths from the ignored `tools/browser.env`. For an existing report directory, `python3 tools/write_page.py OUT_DIR` refreshes the self-contained HTML without converting traces again.
