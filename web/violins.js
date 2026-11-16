@@ -217,10 +217,11 @@
     for (let c = 0; c < n; c++) {
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
-        if (!Number.isFinite(h.median)) return;
+        if (!h.units.length) return;
         const label = bare(c) ? X.fmtMs(X.median(h.units.map((i) => X.totalMs(i, false))))
-          : S.mode === 'share' ? X.fmtPct(h.median) : X.M.msLabel(h.median);
-        o.push(txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true }));
+          : !Number.isFinite(h.median) ? 'N/A' : S.mode === 'share' ? X.fmtPct(h.median) : h.median===0 ? '0' : X.M.msLabel(h.median);
+        const observed=Array.from(h.v).filter(Number.isFinite).length;
+        o.push(`<g><title>${observed} / ${h.units.length} units matched this selector. Median uses matched units; unmatched units are unavailable.</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true })+'</g>');
       });
     }
     let lines = '';

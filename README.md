@@ -54,3 +54,6 @@ The timeline offers **By unit** and **Wall clock** arrangements. The layout icon
 [Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development](docs/development.md) · [MIT license](LICENSE)
 
 Run `python3 violinoscope.py --help` for options. Query text is omitted unless `--with-text` is given.
+
+For repeatable comparisons, use a [report manifest and persistent preset](docs/reports.md).
+Dataset views, provenance and sanity checks are supported by the tool; generated HTML needs no post-processing.

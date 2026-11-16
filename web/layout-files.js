@@ -5,19 +5,27 @@
   const lists = ['shown','open','skip','top2'], pairs = ['parents','names'], many = ['order','except','bounds'];
   const clone = x => JSON.parse(JSON.stringify(x));
   const D = window.ViolinDefinitions;
+  function view(v) {
+    if(!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).some(k=>!['mode','linear','range','axisMs'].includes(k)))throw Error('Invalid layout view');
+    if(v.mode!==undefined && !['share','ms'].includes(v.mode))throw Error('Invalid measure');
+    if(v.linear!==undefined && typeof v.linear!=='boolean')throw Error('Invalid scale');
+    for(const key of ['range','axisMs'])if(v[key]!=null && (!Array.isArray(v[key]) || v[key].length!==2 || !v[key].every(Number.isFinite) || !(0<=v[key][0] && v[key][0]<v[key][1])))throw Error('Invalid '+key);
+    return clone(v);
+  }
   const mapInput=(input,ref)=>({...input,...(input.span ? {span:ref(input.span)} : {violin:ref(input.violin)}),...(input.cuts ? {cuts:input.cuts.map(cut=>D.mapExpression(cut,ref))} : {})});
   function validate(doc) {
     if (!doc || typeof doc.unit !== 'string' || !doc.unit || !doc.layout) throw Error('Unsupported layout file');
     const old=doc.layout.v===7?doc.layout:D.validate(doc.unit,doc.layout);
-    return {unit:doc.unit,name:typeof doc.name==='string'?doc.name:'Imported layout',layout:window.ViolinTree.migrate(doc.unit,old)};
+    return {unit:doc.unit,name:typeof doc.name==='string'?doc.name:'Imported layout',layout:window.ViolinTree.migrate(doc.unit,old),...(doc.view?{view:view(doc.view)}:{})};
   }
   function decode(input) {
     const doc = typeof input==='string' ? JSON.parse(input) : clone(input);
     if (doc.format!=='violinoscope-layout') return validate(doc);
-    if(doc.version===4){
-      let next=1;
-      const node=(n,root=false)=>{if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).some(k=>!['span','group','name','children','hidden','open','rest'].includes(k)))throw Error('Invalid tree node');return {...n,id:root?doc.unit:'n'+next++,children:(n.children||[]).map(c=>node(c))};};
-      return validate({unit:doc.unit,name:doc.name,layout:{v:7,unit:doc.unit,main:node(doc.tree,true),projections:(doc.projections||[]).map(n=>node(n))}});
+    if(doc.version===4 || doc.version===5){
+      const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources']:[])];
+      const children=(list,path)=>{const counts=new Map();return list.map(c=>{const kind=c.span!==undefined?'span':'group',key=JSON.stringify([kind,c[kind]]),nth=(counts.get(key)||0)+1;counts.set(key,nth);return node(c,false,[...path,[kind,c[kind],nth]]);});};
+      const node=(n,root=false,path=[])=>{if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).some(k=>!fields.includes(k)))throw Error('Invalid tree node');return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children||[],path)};};
+      return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections||[],['projections'])}});
     }
     if (![1,2,3].includes(doc.version) || !Array.isArray(doc.paths)) throw Error('Unsupported layout format');
     const paths = doc.paths.map(p=>{
@@ -42,10 +50,10 @@
     return validate({unit:doc.unit,name:doc.name,layout:s});
   }
   function encode(input){
-    const doc=validate(input),node=n=>{const out=n.span?{span:n.span}:{group:n.group};if(n.name)out.name=n.name;for(const flag of ['open','hidden','rest'])if(n[flag])out[flag]=true;if(n.children.length)out.children=n.children.map(node);return out;};
-    return {format:'violinoscope-layout',version:4,name:doc.name,unit:doc.unit,tree:node(doc.layout.main),...(doc.layout.projections.length?{projections:doc.layout.projections.map(node)}:{})};
+    const doc=validate(input),node=n=>{const out={id:n.id,...(n.span?{span:n.span}:{group:n.group})};if(n.name)out.name=n.name;for(const key of ['scope','sources'])if(n[key])out[key]=clone(n[key]);for(const flag of ['open','hidden','rest'])if(n[flag]!==undefined)out[flag]=n[flag];if(n.children.length)out.children=n.children.map(node);return out;};
+    return {format:'violinoscope-layout',version:5,name:doc.name,unit:doc.unit,...(doc.layout.nextId!==undefined?{nextId:doc.layout.nextId}:{}),...(doc.view?{view:doc.view}:{}),tree:node(doc.layout.main),...(doc.layout.projections.length?{projections:doc.layout.projections.map(node)}:{})};
   }
-  const missing=doc=>{const names=new Set(),visit=n=>{if(n.span&&n.span!==window.ViolinTree.GAP&&!X.layout.hasName(n.span))names.add(n.span);n.children.forEach(visit);};const s=validate(doc).layout;visit(s.main);s.projections.forEach(visit);return [...names];};
+  const missing=doc=>{const names=new Set(),visit=n=>{if(n.span&&n.span!==window.ViolinTree.GAP&&!(n.sources||[n.span]).some(s=>X.layout.hasName(s)))names.add(n.span);n.children.forEach(visit);};const s=validate(doc).layout;visit(s.main);s.projections.forEach(visit);return [...names];};
   const preserveMissing=(_,current)=>clone(current);
   function stringify(doc) {
     const pretty=(value,depth=0)=>{

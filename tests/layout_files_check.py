@@ -50,7 +50,7 @@ async def main():
             await page.wait_for_function("window.__clip.startsWith('{')")
             text = await page.evaluate('__clip')
             doc = json.loads(text)
-            assert doc['format'] == 'violinoscope-layout' and doc['version'] == 4
+            assert doc['format'] == 'violinoscope-layout' and doc['version'] == 5
             assert doc['tree']['span']==doc['unit'] and 'paths' not in doc
             assert await page.locator('[data-layout-export]').inner_text()=='✓'
             assert '\\u0001' not in text and 'next' not in doc
@@ -63,7 +63,7 @@ async def main():
             file = Path(folder)/'layout.json';await download.save_as(file)
             assert json.loads(file.read_text())['format']=='violinoscope-layout'
             unit=doc['unit'];doc['name']='Missing names'
-            doc['tree'].setdefault('children',[]).append({'group':'Unrecorded pair','children':[{'span':'Unrecorded A'},{'span':'Unrecorded B'}]})
+            doc['tree'].setdefault('children',[]).append({'id':'unrecorded','group':'Unrecorded pair','children':[{'id':'unrecorded.a','span':'Unrecorded A'},{'id':'unrecorded.b','span':'Unrecorded B'}]})
             await page.evaluate('doc=>TX.layouts.importFile(new File([JSON.stringify(doc)],"missing.json"))',doc)
             assert '2 span names' in await page.locator('.layout-note').inner_text()
             exported=await page.evaluate('TX.layoutFiles.encode(TX.layouts.current())')

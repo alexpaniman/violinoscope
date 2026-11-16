@@ -202,12 +202,12 @@
     const item = (g, attrs, mark, off, title) => `<button class="lg${off ? ' off' : ''}" type="button" ${attrs} title="${esc(`${title}\n${runsTitle(g.id)}`)}">`
       + `${mark}<span class="name">${esc(X.groupName(g.id))}</span><span class="n">${X.fmtInt(counts.get(g.id) || 0)}</span></button>`;
     if (S.view === 'violins') {
-      for (const g of data.groups) {
+      for (const g of X.report.groups()) {
         const kind = S.side[g.id], color = kind === 'off' ? T.faint : T[kind === 'marker' ? `m${X.slotOf(g.id)}` : kind];
         parts.push(item(g, `data-g="${esc(g.id)}"`, glyph(kind, color), kind === 'off', `${SIDE_NAMES[kind]}; click for ${SIDE_NAMES[nextSide(g.id)].toLowerCase()}`));
       }
     } else {
-      for (const g of data.groups) {
+      for (const g of X.report.groups()) {
         const on = X.included(g.id);
         parts.push(item(g, `data-include="${esc(g.id)}" aria-pressed="${on}"`, on ? glyph(kindOf(g.id), T[X.sideKey(g.id)]) : glyph('off', T.faint), !on,
           on ? 'Shown; click to leave it out' : 'Left out; click to show it'));
@@ -775,6 +775,7 @@
 
   function start() {
     nameUnit();
+    X.report.init();
     if (meta.sampled_cpu) {
       const tab = document.querySelector('[data-tab="timeline"]');
       tab.textContent = 'Samples';

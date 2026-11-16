@@ -22,9 +22,10 @@ function fixture(extra = {}) {
     0, -1, 0, 100000, 1, 1, 0, 0, 60000, 0, 2, 1, 10000, 10000, 0, 5, 1, 25000, 5000, 0, 3, 0, 60000, 40000, 0, 4, 4,
     65000, 5000, 0, 6, 4, 80000, 20000, 0, 7, 0, 20000, 80000, 1, 8, 7, 30000, 10000, 0,
   ];
-  const count = extra.count || 1,
+  const trees = extra.trees || Array.from({length: extra.count || 1}, () => ({rows, links: extra.links || []}));
+  const count = trees.length,
     events = new Map(),
-    data = { units: Array.from({ length: count }, () => ({ ms: rows[3] / 1000, k: 0 })) };
+    data = { units: trees.map(t => ({ ms: t.rows[3] / 1000, k: 0 })) };
   const X = {
     data,
     S: { factors: new Map() },
@@ -34,7 +35,7 @@ function fixture(extra = {}) {
     ROOT: '~root',
     ROOT2: '~two',
     checkLayout: true,
-    chunk: () => ({ names, trees: Array.from({ length: count }, () => ({ rows, links: extra.links || [] })) }),
+    chunk: () => ({ names, trees }),
     on: (n, f) => events.set(n, f),
     emit: () => {},
     render: () => {},

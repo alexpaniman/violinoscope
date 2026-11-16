@@ -1,0 +1,85 @@
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import layouts
+
+
+class Reports(unittest.TestCase):
+    def test_portable_validation_agrees(self):
+        base = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
+                'tree': {'id': 'R', 'span': 'R', 'children': [{'id': 'keep', 'group': 'G', 'scope': ['A'],
+                    'children': [{'id': 'a', 'span': 'A', 'sources': ['A', 'A2'], 'hidden': False}]}]},
+                'view': {'mode': 'ms', 'linear': True, 'range': [0, 500], 'axisMs': [0, 200]}}
+        cases = [base]
+        for bad in ('missing-id', 'duplicate-id', 'empty-sources', 'bad-view'):
+            doc = copy.deepcopy(base)
+            if bad == 'missing-id':
+                del doc['tree']['children'][0]['id']
+            elif bad == 'duplicate-id':
+                doc['tree']['children'][0]['id'] = 'R'
+            elif bad == 'empty-sources':
+                doc['tree']['children'][0]['children'][0]['sources'] = []
+            else:
+                doc['view']['axisMs'] = [10, 1]
+            cases.append(doc)
+        script = """const fs=require('fs'),vm=require('vm'),c={window:{TX:{}}};
+        for(const f of ['definition-model','tree-model','layout-files'])vm.runInNewContext(fs.readFileSync('web/'+f+'.js','utf8'),c);
+        process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(d=>{try{return c.window.TX.layoutFiles.decode(d)}catch(e){return null}})));"""
+        js = json.loads(subprocess.run(['node', '-e', script], input=json.dumps(cases), text=True,
+                        cwd=ROOT, check=True, capture_output=True).stdout)
+        for i, doc in enumerate(cases):
+            if i == 0:
+                self.assertEqual(layouts.decode(doc), js[i])
+            else:
+                with self.assertRaises(ValueError):
+                    layouts.decode(doc)
+                self.assertIsNone(js[i])
+        old = {'format': 'violinoscope-layout', 'version': 4, 'unit': 'R', 'tree': {'span': 'R', 'children': [{'span': 'Keep'}]}}
+        identity = layouts.decode(old)['layout']['main']['children'][0]['id']
+        old['tree']['children'].insert(0, {'span': 'Unrelated'})
+        self.assertEqual(layouts.decode(old)['layout']['main']['children'][1]['id'], identity)
+
+    def test_declarative_report_and_rejections(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            span = {'name': 'R', 'traceId': '1' * 32, 'spanId': '2' * 16,
+                    'startTimeUnixNano': '1000000000', 'endTimeUnixNano': '1010000000',
+                    'attributes': [{'key': 'query.name', 'value': {'stringValue': 'q1'}}]}
+            raw = {'resourceSpans': [{'scopeSpans': [{'spans': [span]}]}]}
+            (path / 'spans.json').write_text(json.dumps(raw))
+            preset = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
+                      'tree': {'id': 'R', 'span': 'R'}, 'view': {'axisMs': [0, 15], 'linear': True}}
+            (path / 'layout.json').write_text(json.dumps(preset))
+            spec = {'format': 'violinoscope-report', 'version': 1, 'unit': 'R', 'layout': 'layout.json',
+                    'inputs': [{'id': 'M', 'path': 'spans.json'}, {'id': 'P', 'path': 'spans.json'}],
+                    'views': [{'id': 'case', 'name': 'Case', 'left': ['M'], 'right': ['P']}],
+                    'paired': True, 'options': {'label_attr': 'query.name'}}
+            def render(doc):
+                (path / 'report.json').write_text(json.dumps(doc))
+                return subprocess.run([sys.executable, str(ROOT / 'violinoscope.py'), '--report', str(path / 'report.json'),
+                    '-o', str(path / 'report.html')], capture_output=True, text=True)
+            result = render(spec)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            original = (path / 'report.html').read_bytes()
+            self.assertIn(b'"s":"2222222222222222"', original)
+            for kind in ('identity', 'view', 'hash', 'cohort'):
+                bad = copy.deepcopy(spec)
+                if kind == 'identity':
+                    bad['inputs'][1]['id'] = 'M'
+                elif kind == 'view':
+                    bad['views'][0]['left'] = ['Unknown']
+                elif kind == 'hash':
+                    bad['inputs'][0]['sha256'] = '0' * 64
+                else:
+                    span['attributes'][0]['value']['stringValue'] = 'q2'
+                    (path / 'other.json').write_text(json.dumps(raw))
+                    bad['inputs'][1]['path'] = 'other.json'
+                self.assertNotEqual(render(bad).returncode, 0, kind)
+                self.assertEqual((path / 'report.html').read_bytes(), original)

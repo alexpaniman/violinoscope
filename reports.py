@@ -1,0 +1,107 @@
+"""Declarative, reproducible report inputs. No trace-derived naming or grouping."""
+import hashlib
+import json
+from pathlib import Path
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def tool_sha256():
+    root = Path(__file__).resolve().parent
+    files = sorted([*root.glob('*.py'), *root.joinpath('web').glob('*')])
+    return hashlib.sha256(json.dumps([(str(p.relative_to(root)), sha256(p)) for p in files if p.is_file()]).encode()).hexdigest()
+
+
+def configure(args):
+    if not args.report:
+        return None
+    path = Path(args.report).resolve()
+    spec = json.loads(path.read_text())
+    allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options', 'provenance', 'paired'}
+    if not isinstance(spec, dict) or set(spec) - allowed or spec.get('format') != 'violinoscope-report' or spec.get('version') != 1:
+        raise ValueError('Unsupported report manifest')
+    if args.inputs or args.jaeger:
+        raise ValueError('--report declares its own inputs')
+    resolve = lambda name: str((path.parent / name).resolve())
+    if not isinstance(spec.get('inputs'), list) or not spec['inputs']:
+        raise ValueError('Report needs inputs')
+    ids, inputs = set(), []
+    for item in spec['inputs']:
+        if not isinstance(item, dict) or set(item) - {'id', 'path', 'name', 'label', 'sha256'}:
+            raise ValueError('Invalid report input')
+        identity = item.get('id')
+        if not isinstance(identity, str) or not identity or any(c in identity for c in '=,') or identity in ids:
+            raise ValueError('Duplicate or invalid dataset identity')
+        ids.add(identity)
+        filename = resolve(item['path'])
+        digest = sha256(filename)
+        if item.get('sha256', digest) != digest:
+            raise ValueError(f'Input hash mismatch: {identity}')
+        inputs.append({**item, 'path': filename, 'sha256': digest})
+        args.inputs.append(identity + '=' + filename)
+        if 'name' in item:
+            args.name.append(identity + '=' + item['name'])
+        if 'label' in item:
+            args.run_label.append(identity + '=' + item['label'])
+    views, view_ids = spec.get('views', []), set()
+    if not isinstance(views, list) or not views:
+        raise ValueError('Report needs explicit dataset views')
+    for view in views:
+        if not isinstance(view, dict) or set(view) - {'id', 'name', 'left', 'right', 'markers'}:
+            raise ValueError('Invalid report view')
+        if not isinstance(view.get('id'), str) or not view['id'] or view['id'] in view_ids or not isinstance(view.get('name'), str):
+            raise ValueError('Duplicate or invalid view identity')
+        view_ids.add(view['id'])
+        members = []
+        for side in ('left', 'right', 'markers'):
+            if not isinstance(view.get(side, []), list):
+                raise ValueError('Invalid view datasets')
+            members.extend(view.get(side, []))
+        if not members or any(not isinstance(x, str) or x not in ids for x in members) or len(set(members)) != len(members):
+            raise ValueError('Missing, duplicate or unknown view dataset')
+    options = spec.get('options', {})
+    if not isinstance(options, dict) or set(options) - {'label_attr', 'label_regex', 'skip_label', 'skip_text', 'with_text', 'timeline'}:
+        raise ValueError('Unsupported report option')
+    for key, value in options.items():
+        if (key == 'with_text' and not isinstance(value, bool)) or (key != 'with_text' and not isinstance(value, str)):
+            raise ValueError('Invalid report option ' + key)
+        setattr(args, key, value)
+    if args.timeline not in ('unit', 'wall'):
+        raise ValueError('Invalid timeline arrangement')
+    args.group_by = 'dataset'
+    for key in ('unit', 'title', 'layout'):
+        if key in spec:
+            if not isinstance(spec[key], str) or not spec[key]:
+                raise ValueError('Invalid report ' + key)
+            setattr(args, key, resolve(spec[key]) if key == 'layout' else spec[key])
+    if args.layout is None:
+        raise ValueError('Report needs an explicit layout')
+    if views:
+        args.left = ','.join(views[0].get('left', []))
+        args.right = ','.join(views[0].get('right', []))
+    if 'paired' in spec and not isinstance(spec['paired'], bool):
+        raise ValueError('Invalid paired setting')
+    return {'manifest_sha256': sha256(path), 'layout_sha256': sha256(args.layout), 'tool_sha256': tool_sha256(),
+            'inputs': inputs, 'views': views, 'paired': spec.get('paired', False),
+            'provenance': spec.get('provenance', {})}
+
+
+def check_units(report, units):
+    if not report:
+        return
+    from collections import Counter
+    cohorts = {item['id']: Counter(u['l'] for u in units if u['ds'] == item['id']) for item in report['inputs']}
+    for identity, cohort in cohorts.items():
+        if not cohort:
+            raise ValueError('No successful units in report dataset ' + identity)
+    if report['paired']:
+        for view in report['views']:
+            members = sum((view.get(side, []) for side in ('left', 'right', 'markers')), [])
+            if any(cohorts[m] != cohorts[members[0]] for m in members[1:]):
+                raise ValueError('Query labels/repeat counts differ in paired view ' + view['id'])

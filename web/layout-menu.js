@@ -5,9 +5,9 @@
   const key=()=>`violinoscope.layouts.${X.UNIT}`;
   const newId=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const selected=()=>library.find(d=>d.id===active);
-  const current=()=>({unit:X.UNIT,name:selected()?.name || 'Layout',layout:X.layout.state()});
+  const current=()=>({unit:X.UNIT,name:selected()?.name || 'Layout',layout:X.layout.state(),view:X.readView()});
   const store=()=>{try{localStorage.setItem(key(),JSON.stringify({library,active}));}catch(_){X.toast('Browser storage is unavailable; copy a layout to keep it');}};
-  function saveCurrent() { const doc=selected();if(doc && !applying){doc.layout=X.layout.state();store();} }
+  function saveCurrent() { const doc=selected();if(doc && !applying){doc.layout=X.layout.state();doc.view=X.readView();store();} }
   function close() { $('layout-menu').hidden=true;$('layouts').setAttribute('aria-expanded','false'); }
   const icon=(action,title,path)=>`<button type="button" class="quiet-btn" data-layout-${action} title="${title}" aria-label="${title}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
   function render() {
@@ -31,7 +31,7 @@
   function apply(doc) {
     if(doc.unit!==X.UNIT)throw Error(`This layout is for ${doc.unit}; this page contains ${X.UNIT}`);
     saveCurrent();applying=true;
-    try {X.layout.load(doc.layout);active=doc.id;doc.layout=X.layout.state();}
+    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;doc.layout=X.layout.state();X.render();}
     finally {applying=false;}
     store();render();
   }
@@ -111,7 +111,7 @@
         initialized=true;
         try{const saved=JSON.parse(localStorage.getItem(key())||'{}');library=(saved.library||[]).map(d=>({...X.layoutFiles.decode(d),id:d.id||newId()}));active=library.find(d=>d.id===saved.active||d.name===saved.active)?.id||null;}catch(_){library=[];}
         const saved=window.EXPLORER_LAYOUT;
-        if(saved?.layout)try{const doc={...X.layoutFiles.decode({...saved,name:saved.name||'Default'}),id:newId()};if(!library.length){library.push(doc);active=doc.id;}}catch(e){X.toast(`Couldn’t read saved layout: ${e.message}`);}
+        if(saved?.layout)try{const doc={...X.layoutFiles.decode({...saved,name:saved.name||'Default'}),id:X.meta.report?'report-default':newId()};if(X.meta.report){library=library.filter(d=>d.id!==doc.id);library.unshift(doc);active=doc.id;}else if(!library.length){library.push(doc);active=doc.id;}}catch(e){X.toast(`Couldn’t read saved layout: ${e.message}`);}
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();

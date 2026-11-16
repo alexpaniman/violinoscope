@@ -1,4 +1,4 @@
-// The saved model is a tree of name selectors. All scope and ownership information is derived.
+// A tree of persistent identities, explicit name selectors and preset-owned scopes.
 (function () {
   'use strict';
   const GAP = '@uncovered',
@@ -14,8 +14,9 @@
   function validate(unit, value) {
     if (!value || value.v !== 7 || value.unit !== unit || !value.main || !Array.isArray(value.projections))
       throw Error('Invalid tree layout');
-    if (Object.keys(value).some((k) => !['v', 'unit', 'main', 'projections'].includes(k)))
+    if (Object.keys(value).some((k) => !['v', 'unit', 'main', 'projections', 'nextId'].includes(k)))
       throw Error('Unexpected layout state');
+    if(value.nextId!==undefined && (!Number.isSafeInteger(value.nextId) || value.nextId<1))throw Error('Invalid identity counter');
     const ids = new Set();
     let count = 0;
     function visit(n, depth) {
@@ -39,6 +40,9 @@
         throw Error('A violin needs one span name or a group name');
       if (n.span !== undefined && (!n.span || /[\u0000-\u0003]/.test(n.span))) throw Error('Invalid span name');
       if (n.name !== undefined && typeof n.name !== 'string') throw Error('Invalid violin label');
+      for(const [key,kind] of [['scope','group'],['sources','span']])
+        if(n[key]!==undefined && (n[kind]===undefined || !Array.isArray(n[key]) || !n[key].length ||
+          n[key].some(x=>typeof x!=='string'||!x) || new Set(n[key]).size!==n[key].length))throw Error('Invalid selector '+key);
       if (!Array.isArray(n.children)) throw Error('A violin needs a child list');
       for (const key of ['hidden', 'open', 'rest'])
         if (n[key] !== undefined && typeof n[key] !== 'boolean') throw Error('Invalid display flag');
@@ -49,12 +53,17 @@
         if (child.span) names.add(child.span);
         visit(child, depth + 1);
       }
-      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest']);
+      if(n.scope) {
+        const frontier=c=>c.span?c.sources||[c.span]:c.children.flatMap(frontier);
+        const members=new Set(n.children.flatMap(frontier));
+        if(n.scope.some(name=>!members.has(name)))throw Error('Group scope must name a declared member');
+      }
+      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','scope','sources']);
       if (Object.keys(n).some((k) => !allowed.has(k))) throw Error('Unexpected layout state');
     }
     visit(value.main, 0);
     value.projections.forEach((n) => visit(n, 0));
-    if (value.main.id !== unit || value.main.span !== unit || value.main.hidden) throw Error('The unit root is fixed');
+    if (value.main.id !== unit || value.main.span !== unit || value.main.hidden || (value.main.sources && (value.main.sources.length!==1 || value.main.sources[0]!==unit))) throw Error('The unit root is fixed');
     return clone(value);
   }
 
@@ -67,7 +76,7 @@
         ? validate(unit, value)
         : { v: 7, unit, main: { id: unit, span: unit, open: true, children: [] }, projections: [] };
       this.refresh();
-      // Name containment is derived once from the complete recording, never from loading/edit order.
+      // Containment assists an explicit merge edit only. Loading a preset never consults it.
       if (containmentCache.has(paths)) {
         this.contains = containmentCache.get(paths);
         return;
@@ -170,22 +179,19 @@
     }
     bases(id) {
       if (this.baseCache.has(id)) return this.baseCache.get(id);
-      const names = new Set(this.frontier(id).map((n) => n.span));
-      const base = new Set(
-        [...names].filter(
-          (name) =>
-            ![...names].some(
-              (other) => other !== name && this.contains.get(other)?.has(name) && !this.contains.get(name)?.has(other),
-            ),
-        ),
-      );
+      // Scope belongs to the preset, never to the union of loaded recordings.
+      // Unscoped groups are unions of their declared members. A human merge
+      // can capture a narrower scope once; export/import preserves that choice.
+      const names = new Set(this.frontier(id).flatMap((n) => n.sources || [n.span]));
+      const declared = this.get(id).scope;
+      const base = new Set(declared ? declared.filter(name=>names.has(name)) : names);
       this.baseCache.set(id, base);
       return base;
     }
     signature(id) {
       if (this.signatureCache.has(id)) return this.signatureCache.get(id);
       const n = this.get(id),
-        key = n.span ? 's:' + n.span : 'g:' + JSON.stringify([...this.bases(id)].sort());
+        key = n.span ? 's:' + JSON.stringify(n.sources || [n.span]) : 'g:' + JSON.stringify([...this.bases(id)].sort());
       const parent = this.parents.get(id),
         value = (parent && parent !== ROOT2 ? this.signature(parent) + '/' : '') + key;
       this.signatureCache.set(id, value);
@@ -198,14 +204,30 @@
       for (let p = this.parents.get(id); p && p !== ROOT2; p = this.parents.get(p)) {
         const parent = this.get(p);
         if (parent.span) return this.rank(p) + extra;
-        if (!this.bases(p).has(n.span)) extra++;
+        if (!(n.sources || [n.span]).some(name=>this.bases(p).has(name))) extra++;
       }
       return extra;
     }
+    // Structural edits may choose a new scope; loading/reordering/hiding never does.
+    captureScope(id) {
+      for(let p=id;p && p!==ROOT2;p=this.parents.get(p)) {
+        const n=this.get(p);
+        if(!n || n.span)break;
+        const members=[...new Set(this.frontier(p).flatMap(n=>n.sources || [n.span]))];
+        n.scope=members.filter(name=>!members.some(other=>other!==name &&
+          this.contains.get(other)?.has(name) && !this.contains.get(name)?.has(other)));
+        if(!n.scope.length || n.scope.length===members.length)delete n.scope;
+      }
+      this.refresh();
+    }
+    reserveIds() {
+      let k = this.state.nextId || 1;
+      for(const id of this.nodes.keys())if(/^n\d+$/.test(id))k=Math.max(k,Number(id.slice(1))+1);
+      this.state.nextId = k;
+    }
     freshId() {
-      let k = 1;
-      while (this.nodes.has('n' + k)) k++;
-      return 'n' + k;
+      this.reserveIds();
+      return 'n' + this.state.nextId++;
     }
     create(span, parent) {
       if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
@@ -218,6 +240,7 @@
       this.children(parent).push(node);
       if (this.get(parent)) this.get(parent).open = true;
       this.refresh();
+      this.captureScope(parent);
       return node.id;
     }
     detach(id) {
@@ -265,6 +288,7 @@
       }
       const n = this.get(id);
       if (!n || id === this.unit) return;
+      this.reserveIds();
       const parent = this.parents.get(id),
         list = this.children(parent);
       let at = list.findIndex((c) => c.id === id);
@@ -272,7 +296,7 @@
       if (n.group !== undefined && n.open && dissolve) {
         const bases = this.bases(id);
         const keep = (c) => {
-          if (c.span) return bases.has(c.span);
+          if (c.span) return (c.sources || [c.span]).some(name => bases.has(name));
           c.children = c.children.filter(keep);
           return c.children.length > 0;
         };
@@ -282,14 +306,18 @@
       for (const c of promoted)
         if (parent === ROOT2 || !c.span || !list.some((x) => x.span === c.span)) list.splice(at++, 0, c);
       this.refresh();
+      this.captureScope(parent);
     }
     clear(id) {
+      this.reserveIds();
       if (this.get(id)) {
         this.get(id).children = [];
+        delete this.get(id).scope;
         this.get(id).rest = false;
         this.get(id).open = true;
       } else if (id === ROOT2) this.state.projections = [];
       this.refresh();
+      if(this.get(id)?.group!==undefined)this.captureScope(this.parents.get(id));
     }
     common(ids) {
       for (let p = this.parents.get(ids[0]); p != null; p = this.parents.get(p) ?? null)
@@ -312,6 +340,7 @@
       n.hidden = false;
       if (previousParent !== parent && this.get(parent)) this.get(parent).open = true;
       this.refresh();
+      if(previousParent!==parent) { this.captureScope(previousParent); this.captureScope(parent); }
       return id;
     }
     merge(ids, name) {
@@ -324,6 +353,7 @@
         throw Error('Merge within one analysis');
       const parent = this.common(ids),
         node = { id: this.freshId(), group: name || this.label(ids[0]), open: true, children: [] };
+      const previousParents = new Set(ids.map(id=>this.parents.get(id)));
       for (const id of ids) {
         const n = this.detach(id);
         if (n && (!n.span || !node.children.some((c) => c.span === n.span))) node.children.push(n);
@@ -331,18 +361,16 @@
       this.children(parent).push(node);
       if (this.get(parent)) this.get(parent).open = true;
       this.refresh();
+      for(const previous of previousParents)this.captureScope(previous);
+      this.captureScope(node.id);
       return node.id;
     }
     duplicate(id, parent = ROOT2) {
       if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
       if (!this.get(id) || id === this.unit || isRest(id)) return null;
       const n = clone(this.get(id));
-      const used = new Set(this.nodes.keys());
-      let k = 1;
       const assign = (node) => {
-        while (used.has('n' + k)) k++;
-        node.id = 'n' + k++;
-        used.add(node.id);
+        node.id = this.freshId();
         node.children.forEach(assign);
       };
       assign(n);
@@ -367,12 +395,14 @@
         const chain = [];
         for (let p = n.id; p && p !== ROOT2; p = this.parents.get(p)) chain.push(p);
         ancestors.set(n.id, chain);
-        if (n.span) (byName.get(n.span) || byName.set(n.span, []).get(n.span)).push(n.id);
+        if (n.span)for(const name of n.sources || [n.span])
+          (byName.get(name) || byName.set(name, []).get(name)).push(n.id);
       }
       for (const ids of byName.values())
         ids.sort((a, b) => this.rank(a) - this.rank(b) || compare(this.signature(a), this.signature(b)));
       const owners = scratch?.owners || (previous ? Object.create(previous.owners) : new Array(routes.length)),
         matches = new Map(all.map((n) => [n.id, []])),
+        present = new Map(all.map((n) => [n.id, []])),
         blocked = new Map(),
         selected = scratch?.selected || (previous ? Object.create(previous.selected) : new Uint8Array(routes.length)),
         guards = scratch?.guards || (previous ? Object.create(previous.guards) : new Array(routes.length));
@@ -401,6 +431,7 @@
           if (eligible) candidates.push(id);
         }
         const owner = candidates[0] || inherited;
+        for(const id of candidates)present.get(id).push(route.id);
         if (candidates.length > 1) {
           const a = candidates[0],
             b = candidates[1];
@@ -433,6 +464,7 @@
         owners,
         ancestors,
         matches,
+        present,
         blocked,
         selected,
         guards,

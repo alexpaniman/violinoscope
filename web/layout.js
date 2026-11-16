@@ -514,7 +514,7 @@
   const signature = () =>
     JSON.stringify(
       [...tree.nodes.values()]
-        .map((n) => [n.id, n.span ?? null, n.group !== undefined, modelParent(n.id)])
+        .map((n) => [n.id, n.span ?? null, n.group !== undefined, n.scope, n.sources, modelParent(n.id)])
         .sort((a, b) => a[0].localeCompare(b[0])),
     );
   const analysisCache = new Map();
@@ -527,11 +527,11 @@
     for (const analysis of analyses) {
       const members = [...tree.nodes.values()].filter((n) => tree.analysis.get(n.id) === analysis);
       const localKey = JSON.stringify(
-        members.map((n) => [n.id, n.span ?? null, modelParent(n.id)]).sort((a, b) => a[0].localeCompare(b[0])),
+        members.map((n) => [n.id, n.span ?? null, n.scope, n.sources, modelParent(n.id)]).sort((a, b) => a[0].localeCompare(b[0])),
       );
       let cached = analysisCache.get(analysis);
       if (cached?.key !== localKey) {
-        const single = analysis !== 'main' && members.length === 1 && members[0].span;
+        const single = analysis !== 'main' && members.length === 1 && !members[0].sources && members[0].span;
         const selectedRoutes = single ? (routesByName.get(single)||[]).map(r=>routes[r]) : routes;
         const plan = tree.plan(routes, analysis, null, selectedRoutes),
           positions = new Map(plan.all.map((n, k) => [n.id, k]));
@@ -584,7 +584,7 @@
         const countOwners = new Int32Array(routes.length).fill(-1);
         for(const r of selectedRoutes) {
             const id = plan.owners[r.id];
-            countOwners[r.id] = id && r.name === tree.get(id)?.span && !(analysis === 'main' && r.independent)
+            countOwners[r.id] = id && (tree.get(id)?.sources || [tree.get(id)?.span]).includes(r.name) && !(analysis === 'main' && r.independent)
               ? positions.get(id)
               : -1;
         }
@@ -682,6 +682,22 @@
   const nodeCache = new Map(),
     measurementIds = new WeakMap();
   let nextMeasurement = 1;
+  const availabilityCache = new Map();
+  function availability(id) {
+    id = isRest(id) ? id.slice(6) : normal(id);
+    const cached=availabilityCache.get(id);
+    if(cached?.version===numericVersion)return cached.values;
+    const n=node(id), values=new Uint8Array(X.NU);
+    if(id===rootKey() || n?.span===V.GAP)values.fill(1);
+    else if(n?.group!==undefined) {
+      for(const c of n.children)availability(c.id).forEach((v,i)=>{values[i] ||= v;});
+    } else {
+      const present=new Set(plans.get(analysisOf(id))?.present.get(id) || []);
+      units.forEach((u,i)=>{values[i]=Number(u.rowRoute.some(r=>present.has(r)));});
+    }
+    availabilityCache.set(id,{version:numericVersion,values});
+    return values;
+  }
   function measurementKey(id) {
     const iv = isRest(id) ? metrics.get(id.slice(6))?.own : metrics.get(normal(id))?.iv;
     if (!iv) return id;
@@ -871,7 +887,7 @@
             rows.push({id:V.pick(name),label:name===V.GAP?'Not covered by spans':name,share:sum/unitTotal,counted:false});
           continue;
         }
-        if (previewId) { trial.get(previewId).span = name; trial.refresh(); }
+        if (previewId) { trial.get(previewId).span = name; trial.refresh(); trial.captureScope(parent); }
         else previewId = trial.create(name, parent);
         const id = previewId, context = analysis;
         let plan;
@@ -1246,7 +1262,7 @@
     try {
       own = JSON.parse(localStorage.getItem(storeKey()) || 'null');
     } catch (_) {}
-    load(own && own.base === (saved()?.saved || null) ? own.layout : saved()?.layout);
+    load(!meta.report && own && own.base === (saved()?.saved || null) ? own.layout : saved()?.layout);
     apply();
   }
   const past = [],
@@ -1385,7 +1401,8 @@
     progress: () => [X.chunksLoaded(), X.chunkCount],
     label,
     spanName,
-    spanNames: (id) => (node(id)?.span ? [spanName(id)] : tree.frontier(id).map((n) => spanName(n.id))),
+    availability,
+    spanNames: (id) => (node(id)?.span ? node(id).sources || [spanName(id)] : tree.frontier(id).flatMap((n) => n.sources || [spanName(n.id)])),
     state: () => JSON.parse(JSON.stringify(tree.state)),
     normalize: (s) => V.migrate(rootKey(), s),
     load: change(load),
