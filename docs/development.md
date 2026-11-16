@@ -17,6 +17,7 @@ python3 tests/synth.py /tmp/spans.jsonl --traces 200
 python3 violinoscope.py /tmp/spans.jsonl --unit 'Handle request' -o out-synthetic
 python3 tests/browser_check.py out-synthetic
 python3 tests/layout_files_check.py
+python3 tests/report_check.py
 python3 tests/parts_check.py out-synthetic
 python3 tests/flows_check.py
 python3 tests/causal_check.py

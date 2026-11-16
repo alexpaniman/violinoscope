@@ -27,6 +27,8 @@
 
     <div class="controls" id="controls">
       <div class="row">
+        <div class="seg" id="report-views" role="group" aria-label="Report datasets" hidden></div>
+        <details id="report-info" hidden><summary>Report inputs</summary><pre></pre></details>
         <div class="seg" id="views" role="group" aria-label="View">
           <button type="button" data-tab="violins" aria-pressed="true" data-u title="Where the time of a {unit} span goes: which spans under it take it, and how that varies across them and workloads">Phases</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
@@ -125,5 +127,6 @@
 <script src="spans.js"></script>
 <script src="timeline.js"></script>
 <script src="panel.js"></script>
+<script src="report.js"></script>
 <script src="main.js"></script>
 </body></html>

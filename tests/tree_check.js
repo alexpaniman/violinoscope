@@ -296,12 +296,14 @@ test('overlapping duplicate scopes reject atomically', () => {
   const { T, add } = malloc(),
     a = add('Work'),
     b = add('malloc'),
-    g = T.merge([a], 'A'),
+    g = T.merge([a, b], 'A'),
     before = JSON.stringify(T.state());
-  assert.throws(() => T.add([pick('Work')], T.merge([b], 'B')), /selected twice/);
-  // The separate group creation is successful; only the conflicting add is rolled back.
+  const copy = T.copyOver(g);
+  const withCopy = JSON.stringify(T.state());
+  assert.throws(() => T.transfer(copy, 'Compile'), /selected twice/);
+  // A conflicting group copy is rolled back as one edit.
   T.check();
-  assert.equal(T.state().main.children.length, 2);
+  assert.equal(JSON.stringify(T.state()), withCopy);
 });
 test('previews match the added selector and deduplicate names', () => {
   const { T, add, ms } = malloc();

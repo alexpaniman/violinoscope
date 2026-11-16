@@ -2,12 +2,29 @@
 import copy
 import json
 import re
+import math
 from urllib.parse import quote, unquote
 
 SEP, COPY, SCOPE = '\x01', '\x02', '\x03'
 LISTS = ('shown', 'open', 'skip', 'top2')
 PAIRS = ('parents', 'names')
 MANY = ('order', 'except', 'bounds')
+
+
+def validate_view(view):
+    if not isinstance(view, dict) or set(view) - {'mode', 'linear', 'range', 'axisMs'}:
+        raise ValueError('Invalid layout view')
+    if 'mode' in view and view['mode'] not in ('share', 'ms'):
+        raise ValueError('Invalid measure')
+    if 'linear' in view and not isinstance(view['linear'], bool):
+        raise ValueError('Invalid scale')
+    for key in ('range', 'axisMs'):
+        pair = view.get(key)
+        if pair is not None and (not isinstance(pair, list) or len(pair) != 2 or
+                any(type(x) not in (int, float) or not math.isfinite(x) for x in pair) or
+                not 0 <= pair[0] < pair[1]):
+            raise ValueError('Invalid ' + key)
+    return view
 
 
 def source(r):
@@ -59,13 +76,15 @@ def map_expression(expression, ref, depth=0):
 def validate_tree(unit, state):
     if not isinstance(unit, str) or not unit or not isinstance(state, dict) or state.get('v') != 7 or state.get('unit') != unit:
         raise ValueError('Invalid tree layout')
-    if set(state) - {'v', 'unit', 'main', 'projections'}:
+    if set(state) - {'v', 'unit', 'main', 'projections', 'nextId'}:
         raise ValueError('Unexpected layout state')
+    if 'nextId' in state and (type(state['nextId']) is not int or not 1 <= state['nextId'] <= 9007199254740991):
+        raise ValueError('Invalid identity counter')
     ids = set()
     def node(n, depth=0):
         if not isinstance(n, dict) or depth > 150 or len(ids) >= 20000:
             raise ValueError('Invalid tree node')
-        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}:
+        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'scope', 'sources'}:
             raise ValueError('Unexpected layout state')
         identity = n.get('id')
         if not isinstance(identity, str) or not identity or identity in ids or identity == '~two' or identity.startswith(('~rest:', '~pick:')):
@@ -77,6 +96,11 @@ def validate_tree(unit, state):
             raise ValueError('Invalid span name')
         if 'name' in n and not isinstance(n['name'], str):
             raise ValueError('Invalid violin label')
+        for key, kind in [('scope', 'group'), ('sources', 'span')]:
+            if key in n and (kind not in n or not isinstance(n[key], list) or
+                             not n[key] or any(not isinstance(x, str) or not x for x in n[key]) or
+                             len(set(n[key])) != len(n[key])):
+                raise ValueError('Invalid selector ' + key)
         for flag in ('open', 'hidden', 'rest'):
             if flag in n and not isinstance(n[flag], bool):
                 raise ValueError('Invalid display flag')
@@ -92,37 +116,54 @@ def validate_tree(unit, state):
                     raise ValueError('This span is already at this level')
                 names.add(child['span'])
             node(child, depth + 1)
+        if 'scope' in n:
+            def frontier(child):
+                return child.get('sources', [child['span']]) if 'span' in child else sum((frontier(c) for c in child['children']), [])
+            members = set(sum((frontier(c) for c in children), []))
+            if not set(n['scope']) <= members:
+                raise ValueError('Group scope must name a declared member')
     node(state.get('main'))
     if not isinstance(state.get('projections'), list):
         raise ValueError('Invalid projection list')
     for projection in state['projections']:
         node(projection)
     root = state['main']
-    if root['id'] != unit or root.get('span') != unit or root.get('hidden'):
+    if root['id'] != unit or root.get('span') != unit or root.get('hidden') or ('sources' in root and root['sources'] != [unit]):
         raise ValueError('The unit root is fixed')
     return state
 
 
 def decode_tree(doc):
     unit = doc.get('unit')
-    next_id = 0
-    def node(n, root=False):
-        nonlocal next_id
-        if not isinstance(n, dict) or set(n) - {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}:
+    def node(n, root=False, path=()):
+        fields = {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}
+        if doc['version'] == 5:
+            fields |= {'id', 'scope', 'sources'}
+        if not isinstance(n, dict) or set(n) - fields:
             raise ValueError('Invalid tree node')
-        next_id += 1
-        identity = unit if root else f'n{next_id-1}'
-        return {**n, 'id': identity, 'children': [node(c) for c in n.get('children', [])]}
+        identity = n.get('id') if doc['version'] == 5 else unit if root else 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':'))
+        counts = {}
+        children = []
+        for c in n.get('children', []):
+            key = ('span', c.get('span')) if 'span' in c else ('group', c.get('group'))
+            counts[key] = counts.get(key, 0) + 1
+            children.append(node(c, path=(*path, (*key, counts[key]))))
+        return {**n, 'id': identity, 'children': children}
     state = {'v': 7, 'unit': unit, 'main': node(doc.get('tree'), True),
-             'projections': [node(n) for n in doc.get('projections', [])]}
-    return {'unit': unit, 'name': doc.get('name', 'Imported layout'), 'layout': validate_tree(unit, state)}
+             'projections': node({'group': 'projections', 'children': doc.get('projections', [])}, path=('projections',))['children']}
+    if 'nextId' in doc:
+        state['nextId'] = doc['nextId']
+    return {'unit': unit, 'name': doc.get('name', 'Imported layout'), 'layout': validate_tree(unit, state),
+            **({'view': validate_view(doc['view'])} if 'view' in doc else {})}
 
 
 def decode(value):
     doc = copy.deepcopy(value)
     if not isinstance(doc, dict):
         raise ValueError('Expected a layout object')
-    if doc.get('format') == 'violinoscope-layout' and doc.get('version') == 4:
+    if 'view' in doc:
+        validate_view(doc['view'])
+    if doc.get('format') == 'violinoscope-layout' and doc.get('version') in (4, 5):
         return decode_tree(doc)
     if isinstance(doc.get('layout'), dict) and doc['layout'].get('v') == 7:
         validate_tree(doc.get('unit'), doc['layout'])

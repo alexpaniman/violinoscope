@@ -554,3 +554,5 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .tl-critical-toggle{font:inherit;font-size:10px;color:var(--muted);border:0;background:none;cursor:pointer;margin-left:auto;white-space:nowrap;padding:4px}
 .tl-critical-toggle[aria-pressed="true"]{color:var(--critical)}
 .tl-critical{position:absolute;top:19px;height:2px;background:var(--critical);pointer-events:none}
+#report-info { position: relative; font-size: 12px; }
+#report-info pre { position: absolute; z-index: 20; right: 0; top: 20px; width: min(650px, 85vw); max-height: 55vh; overflow: auto; padding: 16px; background: var(--bg); border: 1px solid var(--line); white-space: pre-wrap; }

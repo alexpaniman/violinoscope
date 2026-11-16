@@ -4,11 +4,11 @@ Each occurrence of the chosen `--unit` span is one measurement, even when units 
 
 ## The tree
 
-A normal violin selects **one recorded span name within its scope**. A group contains other nodes and has a small group mark. Both can have aliases; Made of shows the recorded name or the group's immediate members.
+A normal violin selects **a recorded span name within its scope**. An explicit `sources` list can select alternate recorded names without changing its identity or display label. A group contains other nodes and has a small group mark. Both can have aliases; Made of shows the recorded name or the group's immediate members.
 
 Higher selections take precedence over lower occurrences of the same name. Adding `malloc` beside `Compile` extracts malloc from Compile. Deleting that selection returns its time. Inside a group `{Compile, malloc}`, malloc selects only calls within that group's Compile domain. A root malloc selection shadows the inner one; deleting it makes the local selection count again.
 
-Group domains come from their broader members. Broader/narrower relationships use the complete recording's name-ancestry graph; recursive names form one component. Removing Compile from `{Compile, malloc}` leaves an ordinary malloc domain. There is no remembered boundary. A different recording can establish different name relationships, so inspect imported layouts when instrumentation changes.
+Group domains belong to the preset. An unscoped group is a union of its members; an explicit `scope` lists the members that establish its domain. Loading another recording never re-infers that list. A structural editing action (grouping, adding/removing a member, changing parent) captures the broader members once using the current recording's name ancestry; recursive names form one component. Export retains that choice. Removing the last declared base leaves a union of the remaining members. Presentation-only edits never recapture scope.
 
 Allocation follows actual call occurrences, including recursion. For `A[0,100] → B[20,80] → A[40,60]`, an A→B layout gives A100, B40 and Rest of A60. Recursive re-entry belongs to the upper A. A further A selected beneath B remains visible at zero.
 
@@ -67,4 +67,8 @@ The duration chart also explains unexpanded recorded steps. Its recursive heuris
 
 The layout menu autosaves edits to the selected entry. Double-click or F2 renames it; drag its handle or use Alt+↑/↓ to reorder. Header icons copy/paste JSON; Shift-click uses files. The picture icon copies PNG including what-if labels; Shift-click downloads it. Successful copies briefly show ✓.
 
-Portable layouts store only names, group structure, aliases and display flags. No traces, query text, exclusions or captured cuts. Missing names stay at zero. Legacy path layouts import as name trees, so repeated paths coalesce and historical path constraints are not retained; review their broader name matching. Reports embed a default; a local working copy takes precedence only for that same default. Without a supplied layout, a new report starts with only its expanded unit root.
+Portable v5 layouts retain explicit node IDs, recorded selectors, scopes, human names, hierarchy, order, display flags and optional view settings (`mode`, `linear`, duration `range`, `axisMs`). IDs do not get regenerated on export/import. Version 4 imports receive deterministic selector-path IDs; unrelated sibling insertion does not renumber them. Legacy path layouts still import as name trees; review their broader name matching.
+
+An unmatched selector is unavailable, not a measured zero. Violin distributions and medians use matched units; N/A means no match in that side. Median tooltips give the observed/total counts. A recorded zero-duration span remains a matched zero. Groups union the observed member coverage; a partially instrumented group is not proof of complete phase coverage. `TX.report.audit()` lists counts by node and dataset for review. Accounting APIs retain zero for absent coverage so conservation still holds; availability is a separate mask.
+
+Ordinary reports restore a local working copy only for the same embedded default. Declarative `--report` comparisons always open with the embedded preset, even after earlier browser edits. Without a supplied layout, a new ordinary report starts with only its expanded unit root. See [stable reports](reports.md) for legacy scope migration and reproducibility checks.

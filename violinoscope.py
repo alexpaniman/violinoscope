@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 import layouts
+import reports
 from trace_formats import chrome_spans, perf_spans
 import urllib.parse
 import urllib.request
@@ -319,7 +320,7 @@ def build(args):
                 unit_names[root['name']] += 1
                 base = {'dataset': dataset, 'group': group or dataset, 'label': label or (fp[:8] or root['id'][:8]),
                         'sampled': root['attrs'].get('profile.kind') == 'sampled_cpu',
-                        'trace': trace_id, 'fp': fp}
+                        'trace': trace_id, 'span': root['id'], 'fp': fp}
                 if root['error']:
                     failures.append(dict(base, reason=failure_reason(failure_detail(rec['spans'], root))))
                     continue
@@ -344,7 +345,7 @@ def build(args):
 def write_bundle(args, unit, records, failures, runs):
     out = args.output
     os.makedirs(os.path.join(out, 'data'), exist_ok=True)
-    order = sorted(range(len(records)), key=lambda i: (records[i]['dataset'], records[i]['group'], natural(records[i]['label'])))
+    order = sorted(range(len(records)), key=lambda i: (records[i]['dataset'], records[i]['group'], natural(records[i]['label']), records[i]['trace'], records[i].get('span', '')))
     records = [records[i] for i in order]
 
     # Start times are kept relative to the earliest unit, in milliseconds, so they stay exact in JavaScript.
@@ -352,7 +353,7 @@ def write_bundle(args, unit, records, failures, runs):
     units = []
     for i, r in enumerate(records):
         units.append({
-            'ds': r['dataset'], 'g': r['group'], 'l': r['label'], 'fp': r['fp'], 't': r['trace'],
+            'ds': r['dataset'], 'g': r['group'], 'l': r['label'], 'fp': r['fp'], 't': r['trace'], 's': r.get('span', ''),
             'ms': round(r['total_ms'], 6), 'cpu': None if r['cpu_ms'] is None else round(r['cpu_ms'], 6),
             'k': i // CHUNK, 'at': round((r['start_ns'] - epoch) / 1e6, 6),
         })
@@ -404,12 +405,14 @@ def write_bundle(args, unit, records, failures, runs):
         'names': dict(n.split('=', 1) for n in args.name),
         'async_tracks': tracks,
         'runs': run_rows,
+        'report': getattr(args, 'report_config', None),
     }
     summary = {
         'meta': meta,
         'units': units,
         'failures': [{'ds': f['dataset'], 'g': f['group'], 'l': f['label'], 't': f['trace'], 'reason': f['reason']} for f in failures],
     }
+    reports.check_units(getattr(args, 'report_config', None), units)
     write_js(os.path.join(out, 'data', 'summary.js'), 'EXPLORER_SUMMARY', summary)
     if args.layout:
         doc = layouts.decode(json.loads(Path(args.layout).read_text()))
@@ -495,6 +498,7 @@ def main():
     ap.add_argument('inputs', nargs='*', help='[NAME=]file, directory or glob')
     ap.add_argument('-o', '--output', default='violinoscope.html', help='HTML file (default: violinoscope.html), or a directory')
     ap.add_argument('--layout', help='Saved layout JSON to use as the report’s default')
+    ap.add_argument('--report', help='Report manifest declaring stable inputs, layout and dataset views')
     ap.add_argument('--timeline', choices=['unit', 'wall'], default='wall', help='Initial timeline arrangement: concatenate units or retain wall clock timing (default: wall)')
     ap.add_argument('--split-data', action='store_true', help='Keep data in separate files (requires directory output)')
     ap.add_argument('--parent-relation-attr', default='parent.relation', help='Child attribute marking independent work with value spawn')
@@ -525,6 +529,10 @@ def main():
     ap.add_argument('--limit', type=int, default=2000)
     ap.add_argument('--jaeger-link', help='Jaeger UI base URL for trace links in the page')
     args = ap.parse_args()
+    try:
+        args.report_config = reports.configure(args)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        ap.error(str(error))
     if not args.inputs and not args.jaeger:
         ap.error('give span files or --jaeger')
     if args.group_by not in ('label', 'dataset') and not args.group_by.startswith('attr:'):

@@ -93,6 +93,9 @@
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
     sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, spansMode: 'table', tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
   };
+  X.readView = () => ({mode:S.mode, linear:S.linear, range:S.range, axisMs:S.axisMs || null});
+  X.applyView = (view={}) => Object.assign(S,{mode:'share',linear:false,range:null,axisMs:null},view);
+  X.applyView(window.EXPLORER_LAYOUT?.view);
   const slot = new Map();
   {
     let k = 0;
@@ -177,6 +180,13 @@
 
   const clamp = X.clamp;
   function scaleFor(mode, linear, top) {
+    if(mode==='ms' && S.axisMs) {
+      const [lo,hi]=S.axisMs, fwd=linear?v=>v:v=>Math.log10(Math.max(v,X.MS_FLOOR));
+      const step=X.niceStep(hi-lo,6), ticks=[];
+      if(linear)for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)ticks.push({v,label:X.M.msLabel(v)});
+      else for(const v of [0.01,0.1,1,10,100,1000,10000,100000])if(v>=lo&&v<=hi)ticks.push({v,label:X.decade(v)});
+      return {fwd,lo:fwd(lo),hi:fwd(hi),ticks};
+    }
     if (mode === 'share') {
       if (top > 1) {
         const step = X.niceStep(top, 6), hi = Math.ceil(top / step) * step, ticks = [];
@@ -199,8 +209,9 @@
     return { fwd: (v) => Math.log10(Math.max(v, X.MS_FLOOR)), lo: Math.log10(X.MS_FLOOR * 0.8), hi: Math.log10(Math.max(top, 0.1) * 1.6), ticks };
   }
   X.valueFn = (cols, mode, measured) => (i, c) => {
+    if(!cols[c].root && !X.layout.availability(cols[c].id)[i])return NaN;
     const ms = X.colMs(i, cols[c], measured);
-    return mode === 'share' ? ms / X.totalMs(i, measured) : Math.max(X.MS_FLOOR, ms);
+    return mode === 'share' ? ms / X.totalMs(i, measured) : ms;
   };
 
   // Occupancy depends only on which units are in view and the columns, so it is kept across measures and scenarios.
@@ -215,7 +226,7 @@
   };
 
   const prepared = new Map(), colCache = new Map();
-  X.prepareKey = (mode, linear) => [mode, linear, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
+  X.prepareKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
   X.prepare = (mode, linear) => {
     const key = X.prepareKey(mode, linear);
     if (prepared.has(key)) return prepared.get(key);
@@ -223,10 +234,10 @@
     const cols = X.columnsFor();
     const value = X.valueFn(cols, mode, false);
     let top = 1, above = 0;
-    if (mode === 'share') for (const i of view.left.concat(view.right)) for (let c=0;c<cols.length;c++) if(cols[c].async) top = Math.max(top, value(i,c));
+    if (mode === 'share') for (const i of view.left.concat(view.right)) for (let c=0;c<cols.length;c++) if(cols[c].async && Number.isFinite(value(i,c))) top = Math.max(top, value(i,c));
     if (mode === 'ms') {
       const all = [];
-      for (const i of view.left.concat(view.right)) for (let c = 0; c < cols.length; c++) all.push(value(i, c));
+      for (const i of view.left.concat(view.right)) for (let c = 0; c < cols.length; c++) {const v=value(i,c);if(Number.isFinite(v))all.push(v);}
       const sorted = Float64Array.from(all).sort();
       top = Math.max(1, sorted[sorted.length - 1] || 1);
       if (linear) {
