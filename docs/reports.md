@@ -34,25 +34,35 @@ left fill, right fill, left outline, right outline, dots, or disabled. Each fill
 recordings. Each outline has its own distribution and colour. Solid curves show measured values.
 A dashed curve of the same colour shows a changed what-if distribution.
 
-The selector before the unit time control applies a dataset preset. A preset stores the assignments
-and the flame graph mode. Use the same selector to save changes, copy, rename, reorder or delete a
-preset. The browser saves the library locally. Download the HTML to carry the library and the current
-assignment to another browser. The phase layout has its own library.
+The menu before the unit time control selects a dataset preset. A preset stores its dataset
+assignments and flame graph mode. The dataset and phase layout libraries use the same controls.
+Use the grip to drag an entry or focus its name and press Alt+Up or Alt+Down. Use F2 to rename
+it. The browser saves both libraries locally. Download the HTML to carry the dataset presets and current layout to another browser.
 
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
 Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
-Use **Spans → Compare** to compare the filled sides. The graph matches full recorded call paths
-within each track. It displays both profiles on a common scale. Orange shows time added on the
-right. Green shows time saved. Click a span to inspect its children. Choose **Phase table** for
-the same calculation on the layout's measurement definitions. The table can also compare an
-individual dataset with the filled left side.
 
-Comparisons use measured times. A query key consists of the optional input `workload` and the
-unit label or query fingerprint. Supply `workload` when different workloads reuse a query name.
-The viewer shows unmatched query counts. Within each common query it averages repeated runs
-on each side, then gives each query equal weight. A row's difference uses queries with an
-observed measurement on both sides. One-sided measurements remain visible. Missing differences
-show N/A. An observed zero remains zero.
+**Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
+controls with Spans. The width represents the mean of the two profiles. Green means that the
+right side took less time. Orange means that it took more time. Stronger colours indicate larger
+ratios. Hover over a span for both times and the ratio.
+
+**Overview** shows the same phase tree as Phases. Expand a row to see its children. A tick beside
+a mean time means that each positive recording had one continuous interval for that phase.
+Three dots mean that at least one recording had gaps. Hover over the mark for the counts.
+With two filled sides the table also shows the speedup (left mean divided by right mean).
+
+Both tabs use the global query selection. A query key consists of the optional input `workload`
+and the unit label or query fingerprint. Supply `workload` when different workloads reuse a query
+name. The viewer first averages the runs for each query on each side. Each query then has equal
+weight. Where both sides have observations, the means and speedup use the same matched queries.
+Where no observations match, the table shows each available mean and marks the speedup N/A.
+An observed zero remains zero.
+
+Open the unit time chart and drag its lower left corner to give the breakdown more space.
+The viewer can then show more labels. If only some children of a phase fit, its remaining time
+stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
+save a PNG.
 
 Optional input `sha256` values are checked before rendering. The page retains the actual input,
 preset, manifest and tool-source hashes and the manifest's `provenance` in its embedded data.

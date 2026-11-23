@@ -53,51 +53,80 @@
     return {length:grid.length, values};
   };
 
-  X.coarsenParts = (mean, children, tops, none, wide = 0.1, broad = 0.05) => {
-    const subtrees = new Map();
-    const under = k => { if (!subtrees.has(k)) subtrees.set(k, [k, ...(children[k] || []).flatMap(under)]); return subtrees.get(k); };
-    const values = ks => Array.isArray(mean) ? mean.map(row => ks.reduce((a, k) => a + row[k], 0)) : mean.values(ks);
-    const mass = (ks) => values(ks).reduce((a, v) => a + v, 0);
-    const matters = (ks) => { const v = values(ks); return v.some((s) => s >= wide) || mass(ks) / Math.max(1, mean.length) >= broad; };
-    function split(k, force = false) {
-      const kids = children[k] || [], whole = under(k);
-      const selected = new Set(kids.filter((c) => matters(under(c)))), promoted = new Set();
-      // A meaningful child gets a name even if it matters only at one end of the duration axis.
-      // Dominance is only a way to explain a meaningful leftover with a smaller named child.
-      let remaining = kids.filter((c) => !selected.has(c));
-      while (remaining.length) {
-        const rest = [k, ...remaining.flatMap(under)];
-        if (!matters(rest) && !(force && !selected.size)) break;
-        const dominant = remaining.find((c) => mass(under(c)) > 0 && mass(under(c)) >= mass(rest) * 2 / 3);
-        if (dominant === undefined) break;
-        selected.add(dominant); promoted.add(dominant);
-        remaining = remaining.filter((c) => c !== dominant);
-      }
-      if (!selected.size) return [{ks: whole, node: k, kind: 'whole', keep: force}];
-      const parts = [{ks: [k], node: k, kind: 'own'}, ...kids.filter((c) => selected.has(c)).flatMap((c) => split(c, promoted.has(c)))];
-      if (remaining.length) parts.push({ks: remaining.flatMap(under), node: k, kind: 'steps', roots: remaining});
-      return parts;
+  // Score only branches that can appear at this size. Keep their split offers
+  // while the user drags the corner. All sizes use the same sequence of splits.
+  function partitions(mean, children, tops, none) {
+    const whole = new Map(), offers = new Map();
+    const order = [], start = [], end = [];
+    function visit(k) {
+      start[k] = order.length;
+      order.push(k);
+      for (const child of children[k] || []) visit(child);
+      end[k] = order.length;
     }
-    const all = [...tops.flatMap((k) => split(k)), {ks:[none], node:none, kind:'whole'}], kept = [], other = [], components = [];
-    for (const part of all) if (part.keep || matters(part.ks)) kept.push(part); else for (const k of part.ks) other.push(k);
-    for (const part of all) if (!part.keep && !matters(part.ks)) components.push(part);
-    if (other.length) {
-      // After selecting meaningful work, spend a little of a large Other band's label space on smaller steps.
-      // The combined area must fit the remaining Other label plus each extra label; promote at most two.
-      const height = Math.max(210,(kept.length+1)*14), shares = values(other);
-      let slots = Math.min(2,Math.max(0,Math.floor(Math.max(...shares)*height/14)-1));
-      const candidates = components.flatMap(p => p.kind==='steps'
-        ? p.roots.map(k=>({ks:under(k),node:k,kind:'whole'})) : [p]);
-      const eligible = candidates.filter(p=>p.node!==none && p.kind!=='own' && mass(p.ks)/Math.max(1,mean.length)>=.015)
-        .sort((a,b)=>mass(b.ks)-mass(a.ks));
-      const promoted = new Set();
-      if (mass(other)/Math.max(1,mean.length)>=.15) for (const p of eligible) {
-        if (!slots--) break;
-        kept.push({...p,extra:true});for(const k of p.ks)promoted.add(k);
-      }
-      const rest=other.filter(k=>!promoted.has(k));
-      if(rest.length) kept.push({ks:rest,other:true,components:candidates.map(p=>({...p,ks:p.ks.filter(k=>!promoted.has(k))})).filter(p=>p.ks.length)});
+    const roots = [...tops, none];
+    roots.forEach(visit);
+
+    function piece(node, kind, ks) {
+      const series = Array.isArray(mean) ? mean.map(row => ks.reduce((s,k) => s+row[k],0)) : mean.values(ks);
+      let sum = 0, peak = 0;
+      for (const value of series) { sum += value; peak = Math.max(peak,value); }
+      return {node, kind, ks, score:Math.max(sum/Math.max(1,series.length),peak/2)};
     }
-    return kept;
+    function branch(node) {
+      if (!whole.has(node)) whole.set(node,piece(node,'whole',order.slice(start[node],end[node])));
+      return whole.get(node);
+    }
+    function remainder(parent, items) {
+      if (items.length === 1) return items[0];
+      return {...piece(parent,'remainder',items.flatMap(p => p.ks)),components:items,other:parent === null};
+    }
+    function split(band) {
+      let p = band;
+      const zeros = [];
+      while (true) {
+        let items = p.components;
+        if (!items) {
+          if (p.kind !== 'whole' || !children[p.node]?.length) return null;
+          items = [piece(p.node,'own',[p.node]), ...children[p.node].map(branch)];
+        }
+        const live = [];
+        for (const item of items) (item.score > 0 ? live : zeros).push(item);
+        if (live.length === 1) { p = live[0]; continue; }
+        if (!live.length) return null;
+        const best = live.reduce((a,b) => a.score >= b.score ? a : b);
+        const rest = remainder(p.node,live.filter(q => q !== best));
+        // A last sibling can use the same slot as the anonymous remainder.
+        const score = Math.min(best.score,rest.score) * (rest.kind === 'remainder' ? 1 : 1.2);
+        return {score, pieces:live[0] === best ? [best,rest] : [rest,best], zeros};
+      }
+    }
+
+    const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
+    const first = liveRoots.length ? remainder(null,liveRoots) : null;
+    return function cut(limit) {
+      const silent = rootParts.filter(p => !p.score), bands = first ? [first] : [];
+      while (bands.length < limit) {
+        let index = -1, best = null;
+        for (const [i,band] of bands.entries()) {
+          if (!offers.has(band)) offers.set(band,split(band));
+          const offer = offers.get(band);
+          if (offer && (!best || offer.score > best.score)) { best = offer; index = i; }
+        }
+        if (!best || best.score < .15/limit) break;
+        silent.push(...best.zeros);
+        bands.splice(index,1,...best.pieces);
+      }
+      return [...bands,...silent.map(p => ({...p,silent:true}))];
+    };
+  }
+  const cuts = new WeakMap();
+  X.coarsenParts = (mean, children, tops, none, limit=14) => {
+    let entry = cuts.get(mean);
+    if (!entry || entry.children !== children || entry.tops !== tops || entry.none !== none) {
+      entry = {children,tops,none,cut:partitions(mean,children,tops,none)};
+      cuts.set(mean,entry);
+    }
+    return entry.cut(limit);
   };
 })();

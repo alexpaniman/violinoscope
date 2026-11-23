@@ -21,21 +21,22 @@ test('a child significant only in slow compilations gets its own band',()=>{
  assert.ok(out.some(p=>p.node===0&&p.kind==='own'));
  assert.deepEqual(Array.from(out).flatMap(p=>Array.from(p.ks)).sort(),[0,1,2]);
 });
-test('recorded smaller steps stay separate from time outside child spans',()=>{
- const X={}; vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
- const mean=[[.1,.4,.04,.04,.04,.38]], children=[[1,2,3,4],[],[],[],[]];
- const out=X.coarsenParts(mean,children,[0],5), own=out.find(p=>p.kind==='own'), steps=out.find(p=>p.kind==='steps');
- assert.deepEqual(Array.from(own.ks),[0]);assert.deepEqual(Array.from(steps.ks),[2,3,4]);
- assert.deepEqual(Array.from(out).flatMap(p=>Array.from(p.ks)).sort(),[0,1,2,3,4,5]);
-});
-test('spare space reveals two small parts while preserving the partition',()=>{
+test('more space reveals siblings within their own branch',()=>{
  const X={};vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
- const row=[.8,.04,.03,.03,.03,.03,.02,.02,0],parts=X.coarsenParts([row,row],row.map(()=>[]),[0,1,2,3,4,5,6,7],8);
- assert.equal(parts.filter(p=>p.extra).length,2);
- assert.deepEqual(Array.from(parts).flatMap(p=>Array.from(p.ks)).sort(),row.map((_,i)=>i));
- near(parts.reduce((sum,p)=>sum+p.ks.reduce((n,k)=>n+row[k],0),0),1);
- const small=X.coarsenParts([[.93,.04,.03,0]],[[],[],[],[]],[0,1,2],3);
- assert.ok(!small.some(p=>p.extra));
+ const row=[0,.25,.12,.11,.09,.43,0],children=[[1,2,3,4],[],[],[],[],[]];
+ const bands=limit=>Array.from(X.coarsenParts([row],children,[0,5],6,limit)).filter(p=>!p.silent);
+ const narrow=bands(3),local=narrow.find(p=>p.kind==='remainder');
+ assert.equal(local.node,0);assert.deepEqual(Array.from(local.ks),[2,3,4]);
+ assert.ok(narrow.some(p=>p.node===1));assert.ok(narrow.some(p=>p.node===5));
+ const wide=bands(5);
+ assert.ok(wide.every(p=>p.kind!=='remainder'));
+ assert.deepEqual(wide.map(p=>p.node).sort(),[1,2,3,4,5]);
+ for(const limit of [1,2,3,4,5,8]){
+  const parts=Array.from(X.coarsenParts([row],children,[0,5],6,limit));
+  assert.ok(parts.filter(p=>!p.silent).length<=limit);
+  assert.deepEqual(parts.flatMap(p=>Array.from(p.ks)).sort(),row.map((_,i)=>i));
+  near(parts.reduce((sum,p)=>sum+p.ks.reduce((n,k)=>n+row[k],0),0),1);
+ }
 });
 test('sparse cubic sums equal separately interpolated paths',()=>{
  const X={};vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});

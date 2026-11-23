@@ -20,7 +20,9 @@ def make_report(path):
             'views': [{'id': 'base', 'name': 'Base', 'left': ['M'], 'right': ['P'], 'leftOutlines': ['A']}]}
     preset = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'Request',
               'tree': {'id': 'Request', 'span': 'Request', 'open': True,
-                       'children': [{'id': 'parse', 'span': 'Parse'}, {'id': 'new', 'span': 'New'}]}}
+                       'children': [{'id': 'parse', 'span': 'Parse'}, {'id': 'new', 'span': 'New'},
+                                    {'id': 'part', 'span': 'Part', 'open': True,
+                                     'children': [{'id': 'step', 'span': 'Step'}]}]}}
     (path / 'layout.json').write_text(json.dumps(preset))
     for group, runs in [('M', [('q1', 10), ('q1', 30), ('q2', 60), ('old', 80)]),
                         ('P', [('q1', 12), ('q2', 30), ('q2', 50), ('new', 80)]),
@@ -33,6 +35,11 @@ def make_report(path):
                     'attributes': [{'key': 'query.name', 'value': {'stringValue': label}}]}
             spans.extend([root, {**root, 'name': 'Parse', 'parentSpanId': root['spanId'], 'spanId': '2'*16,
                                  'endTimeUnixNano': str(1000000000+ms*500000)}])
+            for j, offset in enumerate((0.55, 0.8)):
+                start = 1000000000 + int(ms*1000000*offset)
+                part = {**root, 'name': 'Part', 'spanId': str(4+j)*16, 'parentSpanId': root['spanId'],
+                        'startTimeUnixNano': str(start), 'endTimeUnixNano': str(start+100000)}
+                spans.extend([part, {**part, 'name': 'Step', 'spanId': str(6+j)*16, 'parentSpanId': part['spanId']}])
             if group == 'P':
                 spans.append({**root, 'name': 'New', 'parentSpanId': root['spanId'], 'spanId': '3'*16,
                               'endTimeUnixNano': root['startTimeUnixNano']})
@@ -52,7 +59,7 @@ async def check(browser, path):
     await page.goto(make_report(path))
     await page.wait_for_function('window.TX?.violins?.G')
     select = page.locator('#comparison-presets')
-    assert await select.input_value() == 'view:base'
+    assert await select.inner_text() == 'Base'
     assert await page.locator('#legend select').count() == 4
     assert await page.locator('#report-views,#report-info').count() == 0
     await page.get_by_role('button', name='Time', exact=True).click()
@@ -64,76 +71,104 @@ async def check(browser, path):
     assert any(name == 'What-if · A' and dashed for name, _, dashed in curves)
     assert len({color for _, color, _ in curves}) == 1
     await page.locator('#whatif-clear').click()
-    await page.get_by_role('button', name='Spans', exact=True).click()
     await page.get_by_role('button', name='Compare', exact=True).click()
-    assert await page.locator('#comparison svg').is_visible()
-    assert '2 matched · 1 left only · 1 right only' in await page.locator('.compare-tools').inner_text()
-    def close_enough(a, b):
-        return all(abs(x-y)<1e-9 for x,y in zip(a,b,strict=True))
-    values = await page.evaluate("""() => {
-      const c=TX.comparison.selection(), v=[...TX.comparison.paths(c.pairs).nodes.values()].find(n=>n.name==='Request').value;
-      return [v.left,v.right,v.delta,v.speed,v.count];
+    assert await select.inner_text()=='Base'
+    await select.click()
+    await page.locator('[data-preset-load="0"]').click()
+    await page.locator('[data-preset-close]').click()
+    assert await page.locator('#overview-canvas').is_visible()
+    assert await page.get_by_role('img',name='Comparison flame graph').is_visible()
+    values=await page.evaluate("""()=>{
+      const h=TX.flame.profileModel(), v=h.sync.rects[0].node.value;
+      return [v.left,v.right,v.delta,v.speed,v.count,h.total];
     }""")
-    assert close_enough(values, [40,26,-14,40/26,2]), values
-    await page.get_by_label('A', exact=True).select_option('left')
-    pooled = await page.evaluate("""() => {
-      const c=TX.comparison.selection(), v=TX.comparison.phase(TX.layout.rootKey(),c.pairs);
-      return [v.left,v.right,v.count];
-    }""")
-    assert close_enough(pooled, [((10+30+15)/3+(60+35)/2)/2, 26, 2]), pooled
-    await page.get_by_label('A', exact=True).select_option('leftOutlines')
-    await page.get_by_label('P', exact=True).select_option('off')
-    await page.get_by_label('Other', exact=True).select_option('right')
-    await page.locator('[data-prof=compare]').click()
-    assert '0 matched · 3 left only · 2 right only' in await page.locator('.compare-tools').inner_text()
-    await select.select_option('view:base')
-    await page.locator('[data-prof=compare]').click()
-    await page.locator('g[data-node]').first.click()
-    await page.get_by_role('button', name='Up one level').click()
-    await page.get_by_label('Comparison display').select_option('table')
-    assert '−14 ms' in await page.locator('#comparison tbody').inner_text()
-    new = page.locator('#comparison tr').filter(has=page.locator('td', has_text='New'))
-    assert await new.locator('td').all_inner_texts() == ['New','N/A','0 ms','N/A','N/A','0']
-    await page.get_by_label('Comparison dataset').select_option('A')
-    assert 'A' in await page.locator('#comparison thead').inner_text()
-    await page.get_by_label('Matched query').select_option(index=1)
-    assert '1 matched' in await page.locator('.compare-tools').inner_text()
-    await page.get_by_label('Matched query').select_option('')
-    await page.get_by_label('Comparison display').select_option('graph')
-    assert await select.input_value() == 'custom'
-    async def named(action, name):
-        page.once('dialog', lambda dialog: dialog.accept(name))
-        await select.select_option(action)
-    await named('new','Graph')
-    saved = await select.input_value()
-    await named('copy','Copy')
-    copy = await select.input_value()
-    assert saved != copy
-    await named('rename','My copy')
-    await select.select_option('up')
-    assert await select.locator('option').nth(2).inner_text() == 'My copy'
-    await select.select_option('down')
+    assert all(abs(a-b)<1e-9 for a,b in zip(values,[40,26,-14,40/26,2,33],strict=True)), values
+    await page.keyboard.press('w')
+    await page.wait_for_function('TX.flame.heavyWindow()[1]-TX.flame.heavyWindow()[0]<0.9')
+    await page.evaluate("TX.select(TX.data.units.findIndex(u=>u.g==='M' && u.l==='q1'))")
+    assert await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value.count') == 1
+    await page.get_by_role('button',name='Overview',exact=True).click()
+    assert await page.locator('[data-phase="Request"] td').all_inner_texts() == ['20 ms','12 ms','1.67×']
+    await page.evaluate('TX.select(null)')
+    overview=page.locator('#phase-overview')
+    root=overview.locator('[data-phase="Request"]')
+    assert await root.locator('td').all_inner_texts() == ['40 ms','26 ms','1.54×']
+    assert await root.locator('.range-mark').count()==2
+    assert await overview.locator('[data-phase="new"] td').all_inner_texts()==['N/A','0 ms','N/A']
+    assert await overview.locator('[data-phase="part"] [aria-label*="have gaps"]').count()==2
+    await overview.locator('[data-toggle="part"]').click()
+    assert not await overview.locator('[data-phase="step"]').count()
+    await overview.locator('[data-toggle="part"]').click()
+    assert await overview.locator('[data-phase="step"]').is_visible()
+    await page.get_by_label('A',exact=True).select_option('left')
+    pooled=await page.evaluate("TX.comparison.phase(TX.layout.rootKey()).left")
+    assert abs(pooled-((10+30+15)/3+(60+35)/2)/2)<1e-9
+    await page.get_by_label('P',exact=True).select_option('off')
+    assert await overview.locator('thead th').count()==2
+    assert await page.locator('[data-tab=compare]').is_disabled()
+    await page.get_by_label('Other',exact=True).select_option('right')
+    await page.click('[data-tab=compare]')
+    assert await page.evaluate('TX.flame.profileModel().sync.rects.length') == 0
+    assert not await page.locator('#flame select').count()
+    await select.click()
+    await page.locator('[data-preset-load="0"]').click()
+    await page.locator('[data-preset-close]').click()
+    await page.locator('[data-tab=compare]').click()
+    await select.click()
+    async def name(button,value):
+        await page.locator(button).click()
+        await page.get_by_label('Preset name',exact=True).fill(value)
+        await page.get_by_label('Preset name',exact=True).press('Enter')
+    await name('[data-preset-new]','Graph')
+    await name('[data-preset-copy]','Copy')
+    await name('[data-preset-rename="2"]','My copy')
+    await page.locator('[data-preset-load="2"]').press('Alt+ArrowUp')
+    assert await page.locator('[data-preset-load="1"]').inner_text()=='My copy'
+    grip=await page.locator('[data-preset-drag="1"]').bounding_box()
+    last=await page.locator('[data-preset-row="2"]').bounding_box()
+    await page.mouse.move(grip['x']+7,grip['y']+8)
+    await page.mouse.down()
+    await page.mouse.move(last['x']+12,last['y']+last['height']-2,steps=5)
+    assert await page.locator('[data-drop=after]').count()==1
+    await page.mouse.up()
+    assert await page.locator('[data-preset-load="2"]').inner_text()=='My copy'
+    await page.locator('[data-preset-close]').click()
     await page.get_by_label('P',exact=True).select_option('rightOutlines')
-    assert await page.locator('[data-prof=compare]').is_disabled()
     await page.get_by_label('A',exact=True).select_option('right')
-    await select.select_option('update')
-    await select.select_option(saved)
-    assert await page.get_by_label('P',exact=True).input_value() == 'right'
-    assert await page.locator('#comparison').is_visible()
+    await select.click()
+    await page.locator('[data-preset-update]').click()
+    await page.locator('[data-preset-load="1"]').click()
+    assert await page.get_by_label('P',exact=True).input_value()=='right'
+    assert await page.locator('#flame').is_visible()
     await page.reload()
     await page.wait_for_function('window.TX?.violins?.G')
-    assert await select.input_value() == saved
-    await select.select_option(copy)
-    assert await page.get_by_label('A',exact=True).input_value() == 'right'
-    page.once('dialog', lambda dialog: dialog.accept())
-    await select.select_option('delete')
-    assert not await select.locator('option',has_text='My copy').count()
-    blob = await page.evaluate("async () => (await TX.download.build()).text()")
+    assert await select.inner_text()=='Graph'
+    await select.click()
+    await page.locator('[data-preset-load="2"]').click()
+    assert await page.get_by_label('A',exact=True).input_value()=='right'
+    await page.locator('[data-preset-delete="2"]').click()
+    assert await page.locator('[data-preset-row]').count()==2
+    await page.locator('[data-preset-close]').click()
+    await page.click('#range-chip')
+    box=await page.locator('#range-resize').bounding_box()
+    old_w=await page.locator('#range-svg').evaluate('el=>el.clientWidth')
+    await page.mouse.move(box['x']+5,box['y']+5)
+    await page.mouse.down()
+    await page.mouse.move(box['x']-120,box['y']+55,steps=5)
+    await page.mouse.up()
+    await page.wait_for_function('w=>document.getElementById("range-svg").clientWidth>w+60',arg=old_w)
+    async with page.expect_download() as pending:
+        await page.click('#range-picture',modifiers=['Shift'])
+    png=path/'time.png'
+    await (await pending.value).save_as(png)
+    assert png.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n'
+    blob=await page.evaluate("async () => (await TX.download.build()).text()")
     (path/'copy.html').write_text(blob)
     await page.goto((path/'copy.html').as_uri())
     await page.wait_for_function('window.TX?.violins?.G')
-    assert await page.get_by_label('P',exact=True).input_value() == 'rightOutlines'
-    assert await select.locator('option',has_text='Graph').count()
+    assert await page.get_by_label('P',exact=True).input_value()=='rightOutlines'
+    await select.click()
+    assert await page.locator('[data-preset-load="1"]').inner_text()=='Graph'
     assert not errors, errors
     await page.close()
 

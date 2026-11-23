@@ -28,16 +28,18 @@ async def main():
         measured = await page.evaluate('''() => {
           const d=TX.layout.breakdown(), {parts,args:[mean]}=partsProbe;
           const ks=parts.flatMap(p=>p.ks),costNode=d.nodes.findIndex(n=>n.label==='Run cost model'),cost=costNode>=0;
+          const under=k=>[k,...d.children[k].flatMap(under)];
+          const costPeak = cost ? Math.max(...mean.values(under(costNode))) : 0;
           const underCost=k=>{for(;k>=0;k=d.nodes[k].parent)if(k===costNode)return true;return false;};
           window.costPart=parts.findIndex(p=>!p.other&&underCost(p.node));
           return {nodes:d.nodes.length,unique:new Set(ks).size,count:ks.length,
             maxError:Math.max(...d.rows.map(row=>Math.abs(Array.from(row.values()).reduce((a,b)=>a+b,0)-1))),
-            cost,costShown:window.costPart>=0,
+            costPeak,costShown:window.costPart>=0,
             bandError:Math.max(...Array.from({length:mean.length},(_,j)=>Math.abs(parts.reduce((a,p)=>a+mean.values(p.ks)[j],0)-1)))};
         }''')
         assert measured['nodes'] == measured['unique'] == measured['count']
         assert measured['maxError'] < 1e-8 and measured['bandError'] < 1e-8
-        if measured['cost']:
+        if measured['costPeak'] >= .10:
             assert measured['costShown'], 'Cost model remains hidden by its parent'
             cost=await page.evaluate('window.costPart')
             await page.locator(f'.band-label[data-k="{cost}"]').hover()
@@ -48,6 +50,8 @@ async def main():
                 Path(args.shots).mkdir(parents=True, exist_ok=True)
                 await page.screenshot(path=f'{args.shots}/cost.png')
         other = page.locator('.band-label').filter(has_text='Other').last
+        if not await other.count():
+            other = page.locator('.band-label').last
         await other.hover()
         assert await page.locator('#tip').is_visible()
         tip = await page.locator('#tip').inner_text()

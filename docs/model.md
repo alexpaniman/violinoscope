@@ -63,7 +63,7 @@ Callers and Callees are separate flamegraph tabs for the selected name. All thre
 
 ## Automatic breakdown and saved layouts
 
-The duration chart also explains unexpanded recorded steps. Its recursive heuristic labels a part when its mean share reaches 10% somewhere on the axis or averages 5%. A child covering two thirds of a meaningful remainder can replace a broader label. When Other averages 15% and has room, up to two more parts averaging at least 1.5% get labels. Hover shows contributions.
+The duration chart also explains unexpanded recorded steps. Chart width and height set the label budget. The chart divides the largest meaningful branches, using both mean and peak share across durations. A remainder retains its parent’s name and colour. If one sibling remains, the chart displays its name. Hover over a band for its contributions.
 
 The layout menu autosaves edits to the selected entry. Double-click or F2 renames it; drag its handle or use Alt+↑/↓ to reorder. Header icons copy/paste JSON; Shift-click uses files. The picture icon copies PNG including what-if labels; Shift-click downloads it. Successful copies briefly show ✓.
 

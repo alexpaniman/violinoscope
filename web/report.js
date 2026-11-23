@@ -10,10 +10,9 @@
   const known = new Set(groups.map(g => g.id));
   const libraryKey = 'violinoscope.dataset-presets.v1:' + (X.meta.datasetPresets ? JSON.stringify([location.pathname,X.meta.datasetPresets]) : config?.manifest_sha256 ||
     JSON.stringify([location.pathname, X.UNIT, [...known].sort()]));
-  let views = [], selected = null, menuMarkup = null;
+  let views = [], selected = null, menuUI, matchId = null;
   const selector = X.$('comparison-presets');
-  const matches = (a, b) => (a.flameMode || 'merged') === b.flameMode &&
-    Object.values(fields).every(key => {
+  const sameRoles = (a, b) => Object.values(fields).every(key => {
       const first = new Set(a[key] || []), second = b[key] || [];
       return first.size === second.length && second.every(id => first.has(id));
     });
@@ -29,8 +28,8 @@
     for (const group of groups) X.S.side[group.id] = 'off';
     for (const [role, field] of Object.entries(fields))
       for (const id of view[field] || []) if (known.has(id)) X.S.side[id] = role;
-    X.S.compareFlame = view.flameMode === 'compare';
-    if (X.S.compareFlame || X.S.prof === 'compare') X.S.prof = X.S.compareFlame ? 'compare' : 'flame';
+    X.S.compareFlame = view.flameMode === 'compare' ||
+      (X.S.tab === 'compare' && !!view.left?.length && !!view.right?.length);
   }
   function select(id, render = true) {
     const view = views.find(item => item.id === id);
@@ -41,11 +40,11 @@
   }
   function changed() {
     const state = X.S;
-    X.comparison.clearQuery();
+
     if (state.sel !== null && !X.included(X.data.units[state.sel].g)) X.select(null);
     X.spans.invalidate();
-    if (state.tab === 'profile' && ['flame','compare'].includes(state.prof))
-      X.go('profile', state.compareFlame ? 'compare' : 'flame');
+    if (state.tab === 'compare' && !state.compareFlame) X.go('profile','flame');
+    else if (state.compareFlame && (state.tab==='compare' || state.tab==='profile')) X.go('compare');
     else X.render();
   }
   function valid(view) {
@@ -68,48 +67,19 @@
   }
   function refresh() {
     const state = current();
-    const match = views.find(v => v.id === selected && matches(v,state)) || views.find(v => matches(v,state));
+    const match = views.find(v => v.id === selected && sameRoles(v,state)) || views.find(v => sameRoles(v,state));
     if (match) selected = match.id;
-    const index = views.findIndex(v => v.id === selected);
-    const actions = [['new','Save as…']];
-    if (index >= 0) {
-      actions.push(['update','Save changes to ' + views[index].name], ['copy','Copy preset…'], ['rename','Rename preset…']);
-      if (index > 0) actions.push(['up','Move preset up']);
-      if (index + 1 < views.length) actions.push(['down','Move preset down']);
-      actions.push(['delete','Delete preset…']);
-    }
-    const option = (value,label) => '<option value="'+X.esc(value)+'">'+X.esc(label)+'</option>';
-    const html = option('custom','Custom') + views.map(v => option('view:'+v.id,v.name)).join('') +
-      '<optgroup label="Manage presets">' + actions.map(([id,label]) => option(id,label)).join('') + '</optgroup>';
-    if (menuMarkup !== html) { selector.innerHTML = html; menuMarkup = html; }
-    selector.value = match ? 'view:'+match.id : 'custom';
-    selector.hidden = groups.length < 2 && !views.length;
+    matchId=match?.id ?? null;
+    selector.querySelector('span').textContent=match?.name || 'Custom';
+    selector.hidden=groups.length<2 && !views.length;
+    menuUI?.render();
   }
-  function command(action) {
-    const index = views.findIndex(v => v.id === selected), old = views[index];
-    if (action.startsWith('view:')) select(action.slice(5));
-    else if (action === 'new' || action === 'copy' || action === 'rename') {
-      const initial = action === 'rename' ? old.name : action === 'copy' ? old.name + ' copy' : '';
-      const name = window.prompt('Preset name',initial)?.trim();
-      if (!name) return refresh();
-      if (action === 'rename') old.name = name;
-      else {
-        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('');
-        views.splice(action === 'copy' ? index + 1 : views.length, 0,
-          {...(action === 'copy' ? old : current()), id, name});
-        select(id);
-      }
-    } else if (action === 'update') views[index] = {...current(), id:old.id, name:old.name};
-    else if (action === 'delete') {
-      if (!window.confirm('Delete preset “'+old.name+'”?')) return refresh();
-      views.splice(index,1);
-      selected = null;
-    } else if (action === 'up' || action === 'down') {
-      const target = index + (action === 'up' ? -1 : 1);
-      [views[index], views[target]] = [views[target], views[index]];
-    }
-    persist();
-    refresh();
+  function create(copy) {
+    const old=views.find(v=>v.id===selected);
+    const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    const view=copy ? {...old,id,name:old.name+' copy'} : {...current(),id,name:'New preset'};
+    const index=copy ? views.indexOf(old)+1 : views.length;
+    views.splice(index,0,view);select(id);persist();refresh();menuUI.edit(index);
   }
   function init() {
     views = structuredClone(config?.views || []);
@@ -122,7 +92,22 @@
       selected = views.some(v => v.id === saved.selected) ? saved.selected : null;
       apply(saved.current);
     } else if (views.length) select(views[0].id, false);
-    selector.addEventListener('change', () => command(selector.value));
+    menuUI=X.presetMenu({
+      button:selector,menu:X.$('dataset-menu'),title:'Dataset presets',prefix:'preset',
+      entries:()=>views,active:()=>matchId,choose:id=>{select(id);persist();},
+      rename:(id,name)=>{views.find(v=>v.id===id).name=name;persist();refresh();},
+      remove:id=>{views=views.filter(v=>v.id!==id);if(selected===id)selected=null;refresh();persist();},
+      reorder:(a,b)=>{views.splice(b,0,views.splice(a,1)[0]);persist();},
+      actions:()=>{
+        const old=views.find(v=>v.id===selected);
+        const items=[['new','plus','Save as a new preset',()=>create(false)]];
+        if(old) items.push(['copy','copy','Duplicate '+old.name,()=>create(true)]);
+        if(old && (!matchId || (old.flameMode || 'merged')!==current().flameMode)) items.push(['update','save','Save changes to '+old.name,()=>{
+          views[views.indexOf(old)]={...current(),id:old.id,name:old.name};refresh();persist();
+        }]);
+        return items;
+      }
+    });
     refresh();
   }
   function audit() {
@@ -134,7 +119,7 @@
       n.children.forEach(visit);
     };
     const state=X.layout.state();visit(state.main);state.projections.forEach(visit);
-    return {view:selector.value.startsWith('view:') ? selector.value.slice(5) : null,
+    return {view:matchId,
       layout:X.layoutFiles.encode(X.layouts.current()),rows};
   }
   X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, changed};

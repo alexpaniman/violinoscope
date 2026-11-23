@@ -23,7 +23,7 @@
   let win = null;            // the stretch on screen, in display units: the shared one by time, heavyWin in left heavy
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
-  const profileKey = () => focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
+  const profileKey = () => S.tab==='compare' ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
   let scrollY = 0, dirty = 0, hot = null, spanHi = null, mergeTimer = 0, pendingFocus = null;
 
   function init() {
@@ -33,7 +33,7 @@
     // Spans arriving: the merged chart takes them in, at most every quarter second while it is on screen.
     X.on('chunk', () => {
       if (!M) return;
-      const merge = () => { M.merged = M.heavy = null; };
+      const merge = () => { if (M) M.merged = M.heavy = null; };
       if (S.view === 'flame' && S.flame === 'heavy') { clearTimeout(mergeTimer); mergeTimer = setTimeout(() => { merge(); request(); }, 250); return; }
       merge();
       if (S.view === 'flame') request();
@@ -172,6 +172,31 @@
   // spans that overlap add up. Everything in view is merged once (M.merged); a selection only merges its own spans.
   // dur, inner and n read a node's time, its children's, and its count, for what is shown.
   function mergeHeavy() {
+    if (S.tab === 'compare') {
+      const c=X.comparison.selection(), {root}=X.comparison.paths(c.pairs);
+      const empty = () => ({depth:-1,kids:new Map(),part:-1});
+      const nodes=[empty()], trackRoots=[];
+      function append(n,parent,async) {
+        const index=nodes.length, kids=new Map();
+        nodes.push({name:n.name, depth:nodes[parent].depth+1,async,kids,part:-1,value:n.value,weight:n.weight});
+        nodes[parent].kids.set(n.id,index);
+        for(const child of n.children.values()) append(child,index,async);
+      }
+      for(const n of root.children.values()) {
+        const async=n.path[0][0]==='track';
+        let parent=0;
+        if(async){parent=nodes.length;nodes.push(empty());trackRoots.push(parent);}
+        append(n,parent,async);
+      }
+      const weight=k=>nodes[k].weight || 0;
+      const total=[...nodes[0].kids.values()].reduce((sum,k)=>sum+weight(k),0) || 1;
+      const chart=k=>chartTree(nodes,k,weight,1/total), sync=chart(0), tracks=trackRoots.map(chart);
+      const moved=!M.heavy || M.heavy.sel!==S.sel;
+      M.heavy={nodes,sync,tracks,total,comparison:c,sel:S.sel,unit:null,units:c.pairs.length,all:c.pairs.length,
+        extent:Math.max(1,...tracks.map(t=>t.width))};
+      if(moved)heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
+      return;
+    }
     if (focused()) {
       const moved = !M.heavy || M.heavy.sel !== S.sel;
       const one = S.sel !== null && M.pos.has(S.sel),
@@ -275,7 +300,15 @@
     return { rects, maxDepth, width: rects.reduce((m, rc) => Math.max(m, rc.x1), 0) };
   }
 
-  const heavyColor = (node, T) => (node.depth === 0 && !node.async ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : node.part >= 0 ? T.cols[node.part] : T.unowned);
+  function heavyColor(node,T) {
+    if(node.value) {
+      const ratio=node.value.speed;
+      if(Number.isNaN(ratio) || ratio===1) return T.line;
+      const intensity=Math.min(1,Math.abs(Math.log2(ratio))/2);
+      return X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',intensity);
+    }
+    return node.depth===0 && !node.async ? (T.scheme==='dark'?'#4a505a':'#a9b0ba') : node.part>=0 ? T.cols[node.part] : T.unowned;
+  }
 
   // The overview strip in left heavy: the merged chart in miniature.
   function drawMini(c, w, h, T) {
@@ -713,6 +746,9 @@
   }
 
   function paintHeavy(top, X_, T) {
+    if (M.heavy.comparison && !M.heavy.units) {
+      ctx.fillStyle=T.muted;ctx.fillText('No matching queries in this selection.',LEFT,top+18);return;
+    }
     heavyBlock(M.heavy.sync, M.heavy.tracks, top + 8 - scrollY, X_, T);
   }
 
@@ -757,7 +793,7 @@
       if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
       // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
       // for its name has it after the bar.
-      const label = node.depth === 0 && !node.async && !h.focus
+      const label = h.comparison ? node.name : node.depth === 0 && !node.async && !h.focus
         ? (h.unit !== null ? `${data.units[h.unit].l} · ${X.fmtMs(h.total)}` : `${X.nUnits(h.units)} · ${X.fmtMs(h.total)}`)
         : node.name;
       const tx = Math.max(sx, xL) + 4, room = Math.min(ex, xR) - tx - 3;
@@ -788,6 +824,11 @@
   function tipFor(b) {
     if (b.heavy) {
       const node = b.heavy.node, k = b.heavy.k, h = M.heavy, root = node.depth === 0 && !node.async, part = node.part >= 0 ? data.columns[node.part].label : '';
+      if(h.comparison) {
+        const {format,speed}=X.comparison,v=node.value;
+        return [node.name,h.comparison.left+' · '+format(v.left),h.comparison.right+' · '+format(v.right),
+          speed(v)+' · '+v.count+' matched queries','Width · '+format(node.weight)+' mean time across both sides'];
+      }
       const who = h.unit !== null ? data.units[h.unit].l : null, dur = h.dur(k), n = h.n(k);
       const lines = [root && !h.focus ? who || 'All in view' : node.name, `${X.fmtMs(dur)} · ${X.fmtPct(dur / h.total)}${who ? ` of ${who}` : ''}`];
       lines.push(node.async ? 'Separate logical flow; overlapping occurrences add up' : `self ${X.fmtMs(Math.max(0, dur - h.inner(k)))}`);
@@ -907,7 +948,7 @@
   function render() {
     W = root.clientWidth; H = root.clientHeight;
     if (!W || !H) return;
-    canvas.setAttribute('aria-label', focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
+    canvas.setAttribute('aria-label', S.tab==='compare' ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
     model();
     if (S.flame === 'heavy' && M.heavy && M.heavy.sel !== S.sel) M.heavy = null;
     fitHeavy();

@@ -10,9 +10,10 @@
   function init() {
     btn = $('download');
     btn.addEventListener('click', download);
+    $('range-picture').onclick=e=>rangePicture(e.shiftKey).catch(()=>X.toast('Could not save the time chart'));
     $('picture').title = 'Copy picture · Shift-click to download';
     $('picture').addEventListener('click', e => { picture(e.shiftKey).catch(() => X.toast('Couldn’t draw the picture')); });
-    const ready = () => { btn.disabled = !X.layout.ready; $('picture').disabled = !X.layout.ready; };
+    const ready = () => { btn.disabled = $('picture').disabled = $('range-picture').disabled = !X.layout.ready; };
     X.on('layout', ready);
     ready();
   }
@@ -86,12 +87,33 @@
     }
     ctx.restore();
     key(ctx, T, W);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    await savePicture(canvas,downloadFile,'picture',fileName('png'));
+  }
+
+  async function rangePicture(downloadFile) {
+    const svg=$('range-svg'), rect=svg.getBoundingClientRect();
+    if(!X.layout.ready || !rect.width || !rect.height)return;
+    const canvas=document.createElement('canvas'), margin=12, head=42, scale=3;
+    const w=Math.ceil(rect.width)+2*margin,h=Math.ceil(rect.height)+head+margin;
+    canvas.width=w*scale;canvas.height=h*scale;
+    const ctx=canvas.getContext('2d');
+    ctx.scale(scale,scale);ctx.fillStyle=X.T.surface;ctx.fillRect(0,0,w,h);
+    ctx.fillStyle=X.T.ink;ctx.font='600 14px '+X.SANS;ctx.fillText(X.UNIT+' time',margin,17);
+    ctx.fillStyle=X.T.muted;ctx.font='12px '+X.SANS;
+    const label=X.report.groups().filter(g=>X.S.side[g.id] && X.S.side[g.id]!=='off')
+      .map(g=>X.groupName(g.id)+' ('+X.report.roles[X.S.side[g.id]]+')').join(', ');
+    ctx.fillText([label,$('range-value').textContent,X.scenarioOn()?'What-if':''].filter(Boolean).join(' · '),margin,34,w-2*margin);
+    ctx.drawImage(await svgImage(svg),margin,head,rect.width,rect.height);
+    await savePicture(canvas,downloadFile,'range-picture',X.UNIT+' time.png');
+  }
+
+  async function savePicture(canvas,downloadFile,button,name) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve,'image/png'));
     if (blob) {
       if (!downloadFile && navigator.clipboard?.write && window.ClipboardItem) try {
-        await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);X.copied($('picture'));return;
+        await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);X.copied($(button));return;
       } catch (_) { /* File URLs and browser permissions may prevent clipboard access. */ }
-      await save(blob, fileName('png'));
+      await save(blob,name);
     }
   }
   function svgImage(el) {

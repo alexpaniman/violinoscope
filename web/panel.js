@@ -68,8 +68,8 @@
     chip.hidden = false;
     chip.innerHTML = `<span class="chip" title="${esc(`${u.l}, ${X.groupName(u.g)}: ${times}\n${X.runTitle(X.runOf(i))}`)}">`
       + `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${esc(u.l)}</b><span>${X.fmtMs(u.ms)}</span></span>`
-      + `<button class="chip-x" type="button" data-copy="${esc(u.t)}" title="Copy its trace id, ${esc(u.t)}" aria-label="Copy its trace id">⧉</button>`
-      + `<button class="chip-x" type="button" data-clear title="Clear the selection (Esc)" aria-label="Clear the selection">×</button>`;
+      + `<button class="chip-x" type="button" data-copy="${esc(u.t)}" title="Copy its trace id, ${esc(u.t)}" aria-label="Copy its trace id">${X.icon('copy',14)}</button>`
+      + `<button class="chip-x" type="button" data-clear title="Clear the selection (Esc)" aria-label="Clear the selection">${X.icon('x',14)}</button>`;
   }
   // The span picked in a view; the Timeline follows it.
   X.panelShowSpan = () => {};
@@ -130,7 +130,7 @@
       names.length === 1 ? `<button type="button" class="text-btn small" data-act="spans" title="${esc(names[0])} in the Spans tab: what calls it and what it calls">In Spans</button>` : ''];
     const title = root ? esc(col.label) : `${col.merged?typeIcon():''}<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
     let html = `<div class="card-top"><div class="card-id"><h3>${title}</h3>${where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : ''}</div>`
-      + `<div class="card-tools">${tools.join('')}<button class="icon-btn" type="button" data-close aria-label="Close">×</button></div></div>`
+      + `<div class="card-tools">${tools.join('')}<button class="icon-btn" type="button" data-close aria-label="Close">${X.icon('x',14)}</button></div></div>`
       + totals(k, halves, root);
     if (root) {
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
@@ -182,8 +182,8 @@
   function madeOf(id,halves){
     const group=X.layout.isMerged(id),members=X.layout.members(id),units=halves.flatMap(([,u])=>u);
     const share=id=>{const ms=X.layout.msOf(id);return units.length?units.reduce((s,i)=>s+ms[i]/data.units[i].ms,0)/units.length:0;};
-    const rows=members.map(m=>`<div class="member"><span class="member-name">${group&&X.layout.isMerged(m)?typeIcon():''}${group?`<button type="button" class="text-btn input-label" data-reveal-part="${esc(m)}" title="Reveal and inspect">${esc(X.layout.label(m))}</button>`:`<span class="input-label">${esc(X.layout.spanName(id))}</span>`}</span><span class="pct">${X.fmtPct(share(m))}</span><span class="member-actions">${group?`<button type="button" class="quiet-btn" data-member-hide="${esc(m)}" title="Hide, keeping its share" aria-label="Hide member">${X.visibilityIcon(true)}</button><button type="button" class="quiet-btn" data-member-remove="${esc(m)}" title="Delete member" aria-label="Delete member">×</button>`:''}</span></div>`).join('');
-    return `<div class="made${madeOpen?' open':''}"><div class="made-head"><button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2l3.5 3L3 8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="section-title">Made of</span><span class="n">${group?members.length:''}</span></button>${group?'<span class="made-tools"><button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">+</button><span class="action-space"></span></span>':''}</div>${madeOpen?`<div class="members">${rows}</div>`:''}</div>`;
+    const rows=members.map(m=>`<div class="member"><span class="member-name">${group&&X.layout.isMerged(m)?typeIcon():''}${group?`<button type="button" class="text-btn input-label" data-reveal-part="${esc(m)}" title="Reveal and inspect">${esc(X.layout.label(m))}</button>`:`<span class="input-label">${esc(X.layout.spanName(id))}</span>`}</span><span class="pct">${X.fmtPct(share(m))}</span><span class="member-actions">${group?`<button type="button" class="quiet-btn" data-member-hide="${esc(m)}" title="Hide, keeping its share" aria-label="Hide member">${X.visibilityIcon(true)}</button><button type="button" class="quiet-btn" data-member-remove="${esc(m)}" title="Delete member" aria-label="Delete member">${X.icon('x',14)}</button>`:''}</span></div>`).join('');
+    return `<div class="made${madeOpen?' open':''}"><div class="made-head"><button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}">${X.icon('chevron-right',12)}<span class="section-title">Made of</span><span class="n">${group?members.length:''}</span></button>${group?'<span class="made-tools"><button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">+</button><span class="action-space"></span></span>':''}</div>${madeOpen?`<div class="members">${rows}</div>`:''}</div>`;
   }
 
   // Its share against the unit's time, both halves, one dot per unit: whether it is what makes long units long.
