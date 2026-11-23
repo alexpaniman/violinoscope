@@ -17,7 +17,7 @@
       <div id="v-factors"></div>
       <button type="button" class="whatif-pill" id="v-whatif" data-pill="0" hidden>×1</button>
       <div class="seg factor-menu" id="v-factor-menu" role="group" hidden></div>
-      <button type="button" class="quiet-btn" id="v-hide" hidden>×</button>
+      <button type="button" class="quiet-btn" id="v-hide" hidden><i data-icon="x"></i></button>
       <div class="add-menu" id="v-add" role="dialog" aria-label="Add violins" hidden></div>
       <div class="merge-bar" id="v-merge" role="group" aria-label="Merge the picked violins" hidden></div>
     </div>
@@ -25,13 +25,15 @@
     <div class="view list" id="timeline" hidden></div>
     <div class="view list" id="spans" hidden><div id="spans-body"></div></div>
 
-    <div class="view list" id="comparison" hidden></div>
+    <div class="view list" id="phase-overview" hidden></div>
     <div class="controls" id="controls">
       <div class="row">
         <div class="seg" id="views" role="group" aria-label="View">
           <button type="button" data-tab="violins" aria-pressed="true" data-u title="Where the time of a {unit} span goes: which spans under it take it, and how that varies across them and workloads">Phases</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
           <button type="button" data-tab="profile" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
+          <button type="button" data-tab="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
+          <button type="button" data-tab="overview" aria-pressed="false" title="Average measured time by phase">Overview</button>
         </div>
         <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
           <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
@@ -52,7 +54,6 @@
         <div class="seg" id="prof-modes" role="group" aria-label="Spans" data-for="profile" hidden>
           <button type="button" data-prof="table" aria-pressed="true" title="Every span name, or every call path, with its self and total time; pick one for its callers and callees">Table</button>
           <button type="button" data-prof="flame" aria-pressed="false" title="Spans with the same path merged, heaviest first">Flame graph</button>
-          <button type="button" data-prof="compare" aria-pressed="false" title="Compare measured time on the filled right and left sides">Compare</button>
           <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
           <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
         </div>
@@ -64,20 +65,21 @@
       <div class="filters">
         <div class="legend" id="legend"></div>
         <div class="chips">
-          <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)">×</button></span>
+          <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
-          <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured">×</button></span>
-          <select id="comparison-presets" aria-label="Dataset presets" title="Dataset presets"></select>
+          <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured"><i data-icon="x"></i></button></span>
+          <button id="comparison-presets" class="range-chip" type="button" aria-label="Dataset presets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false"><span></span><i data-icon="chevron-down"></i></button>
           <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
-          <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden>×</button>
-          <button class="quiet-btn" id="picture" type="button" data-for="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 10.5 7 8l2 1.8 1.5-1.3 1.5 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10.4" cy="6.2" r="0.9" fill="currentColor"/></svg></button>
-          <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 3v10M7 7h6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
-          <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
+          <button class="quiet-btn" id="picture" type="button" data-for="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
+          <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><i data-icon="panels-top-left"></i></button>
+          <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><i data-icon="download"></i></button>
         </div>
       </div>
     </div>
 
     <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
+    <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Dataset presets" hidden></div>
     <div id="layout-menu" class="layout-menu" role="dialog" aria-label="Layouts" hidden></div>
     <input type="file" id="layout-file" accept=".json,application/json" hidden>
     <div class="toast" id="toast" role="status" hidden></div>
@@ -93,10 +95,12 @@
         </span>
         <button class="text-btn small" id="range-all" type="button" title="Every duration (double-click the histogram)">All</button>
         <span class="spacer"></span>
+        <button type="button" id="range-picture" class="quiet-btn" aria-label="Save time chart as PNG" title="Copy time chart as PNG · Shift-click to download"><i data-icon="image"></i></button>
       </div>
       <svg id="range-svg" data-u aria-label="Histogram of {unit} times: drag the handles or across it to pick a range, double-click to show all"></svg>
       <div class="dom-legend" id="dom-legend" hidden></div>
 
+      <button type="button" class="quiet-btn" id="range-resize" aria-label="Resize time chart" title="Drag to resize · use arrow keys"><i data-icon="maximize-2"></i></button>
       <div class="card-cross" id="card-cross" hidden></div>
     </section>
 
@@ -121,6 +125,8 @@
 <script src="edit.js"></script>
 <script src="download.js"></script>
 <script src="layout-files.js"></script>
+<script src="icons.js"></script>
+<script src="preset-menu.js"></script>
 <script src="layout-menu.js"></script>
 <script src="nav.js"></script>
 <script src="parts.js"></script>

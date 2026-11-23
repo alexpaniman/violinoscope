@@ -1483,6 +1483,7 @@
     candidates,
     candidatesAsync,
     msOf,
+    segmentCount:(unit,id)=>intervals(unit,id).length/2,
     sig: measurementKey,
     async: flowOf,
     independent,

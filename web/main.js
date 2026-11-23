@@ -64,7 +64,7 @@
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);
-    else if (S.view === 'comparison') X.comparison.render();
+    else if (S.view === 'phase-overview') X.comparison.renderOverview();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
@@ -79,20 +79,19 @@
       if (S.profileRoot === null) mode = 'table';
     }
     if (mode && tab === 'timeline') S.tl = mode;
-    if (mode && tab === 'profile') {
-      S.prof = mode;
-      if (mode === 'flame' || mode === 'compare') S.compareFlame = mode === 'compare';
-    }
-    if (tab === 'profile' && ['flame','compare'].includes(S.prof)) S.prof = S.compareFlame ? 'compare' : 'flame';
+    if (mode && tab === 'profile') S.prof=mode;
+    if (tab==='compare') S.compareFlame=true;
+    if (tab==='profile') S.compareFlame=false;
     S.tab = tab;
     const flame = S.flame, spans = S.spansMode;
     if (tab === 'violins') S.view = 'violins';
     else if (tab === 'timeline' && S.tl === 'waterfall') S.view = 'timeline';
     else if (tab === 'timeline') { S.view = 'flame'; S.flame = 'time'; }
-    else if (S.prof === 'compare') S.view = 'comparison';
+    else if (tab === 'compare') { S.view='flame'; S.flame='heavy'; }
+    else if (tab === 'overview') S.view='phase-overview';
     else if (['flame', 'callers', 'callees'].includes(S.prof)) { S.view = 'flame'; S.flame = 'heavy'; }
     else { S.view = 'spans'; S.spansMode = S.prof; }
-    for (const id of ['violins', 'timeline', 'flame', 'spans','comparison']) $(id).hidden = id !== S.view;
+    for (const id of ['violins', 'timeline', 'flame', 'spans','phase-overview']) $(id).hidden = id !== S.view;
     if (S.view !== 'violins') X.violins.closeMenu();
     if (S.flame !== flame) X.flame.modeChanged();
     if (S.spansMode !== spans) X.spans.invalidate();
@@ -104,7 +103,7 @@
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
     X.report.refresh();
-    document.querySelector('[data-prof="compare"]').disabled = !Object.values(S.side).includes('left') || !Object.values(S.side).includes('right');
+    document.querySelector('[data-tab="compare"]').disabled = !Object.values(S.side).includes('left') || !Object.values(S.side).includes('right');
     press('#views button', (d) => d.tab === S.tab);
     press('#modes button', (d) => d.mode === S.mode);
     press('#scales button', (d) => (d.linear === 'true') === S.linear);
@@ -145,7 +144,7 @@
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
     if (S.view === 'spans') X.spans.render();
-    if (S.view === 'comparison') X.comparison.render();
+    if (S.view === 'phase-overview') X.comparison.renderOverview();
     X.timeline.selectionChanged(opts && opts.keepWindow);
     X.nav.draw();
     if (!$('rangecard').hidden) renderCard();
@@ -241,7 +240,7 @@
   }
   function placeCard() {
     const card = $('rangecard'), chip = $('range-chip').getBoundingClientRect(), stage = $('stage').getBoundingClientRect();
-    card.style.left = `${clamp(chip.left - stage.left, 8, Math.max(8, stage.width - card.offsetWidth - 8))}px`;
+    card.style.left = `${clamp(chip.right - stage.left - card.offsetWidth, 8, Math.max(8, stage.width - card.offsetWidth - 8))}px`;
     card.style.top = `${chip.bottom - stage.top + 6}px`;
   }
   function toggleRange(open) {
@@ -250,16 +249,24 @@
     if (open) { placeCard(); renderCard(); placeCard(); }
   }
 
+  const cardSize={width:null, extraHeight:0};
   function renderCard() {
     const rc = rangeDomain(), card = $('rangecard'), svg = $('range-svg'), T = X.T;
     if (!X.layout.ready) { svg.innerHTML = ''; return; }
-    if (!rc.dom || rc.domKey !== X.scenarioKey()) {
-      rc.dom = coarsen(bucketShares(rc)); rc.domKey = X.scenarioKey();
+    const W=svg.clientWidth || card.clientWidth-24, PAD=7;
+    const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
+    const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
+    const HIST=30,RUG0=34,RUG1=41,DOM0=RUG1+8;
+    const room=Math.max(100,innerHeight-card.getBoundingClientRect().top-135);
+    const DOMH=clamp(184+(W-400)*.15+cardSize.extraHeight,90,room);
+    const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
+    const scenario=X.scenarioKey();
+    if (!rc.source || rc.scenario!==scenario) {
+      rc.source=bucketShares(rc);rc.scenario=scenario;rc.dom=null;
     }
-    // The parts are named at the right of the chart, so both charts leave that much room.
-    const LABELS = 210, W = svg.clientWidth || card.clientWidth - 24, PAD = 7, w = W - 2 * PAD - LABELS, END = PAD + w;
-    const xOfL = (l) => PAD + (l - rc.lo) / (rc.hi - rc.lo) * w;
-    const HIST = 30, RUG0 = 34, RUG1 = 41, DOM0 = RUG1 + 8, DOMH = Math.max(210, rc.dom.parts.length * 14);
+    if (!rc.dom || rc.limit!==limit) {
+      rc.dom=coarsen(rc.source,limit);rc.limit=limit;rc.domSvg=null;
+    }
     const AXY = DOM0 + DOMH + 13, Ht = AXY + 4;
     const out = [];
     const r = drag ? drag.range : S.range;
@@ -294,7 +301,7 @@
       out.push(`<circle cx="${n1(xOfL(Math.log10(Math.max(data.units[i].ms, 1e-3))))}" cy="${(RUG0 + RUG1) / 2}" r="3" fill="${T.surface}" stroke="${T[X.sideKey(g)]}" stroke-width="1.5"/>`);
     }
     if (S.sel !== null) out.push(`<path d="M${n1(xOfL(Math.log10(Math.max(data.units[S.sel].ms, 1e-3))))} 0V${RUG1}" stroke="${T.sel}" stroke-width="2"/>`);
-    const domKey = `${W}|${T.scheme}|${rc.domKey}`;
+    const domKey = `${W}|${DOMH}|${T.scheme}`;
     if (!rc.domSvg || rc.domSvg.key !== domKey) rc.domSvg = { key: domKey, svg: dominanceSvg(rc, xOfL, DOM0, DOMH, W).join('') };
     out.push(rc.domSvg.svg);
     for (let e = Math.ceil(rc.lo); e <= Math.floor(rc.hi); e++) {
@@ -318,9 +325,6 @@
     if (document.activeElement !== $('range-hi')) $('range-hi').value = String(X.round3(shown[1]));
     $('range-all').disabled = !r;
   }
-
-  // The parts' colours, softened toward the card so the stack reads like the rest of the page.
-  const partFill = X.partFill;
 
   // Parts by time: each histogram bucket's compilations averaged, part by part, and the buckets joined by a curve
   // through them that never overshoots, its shares then scaled to meet 100% again. A bucket of fewer than FEW
@@ -376,21 +380,19 @@
     const mean = X.partSeries(xs, groups.map(g => new Map([...g.sum].map(([p, value]) => [p, value / g.n]))), grid, P);
     return { grid, mean, neff, wide, support, breakdown };
   }
-  // Meaningful work anywhere along the axis gets a stable name. The remaining recorded steps and time outside
-  // child spans are distinct, inspectable parts; small leftovers share one Other band.
-  const WIDE = 0.1, BROAD = 0.05;
-  function coarsen(dom) {
-    const {nodes, children, tops, none} = dom.breakdown, T = X.T, N1 = data.partition.length - 1;
-    const under = (k) => [k, ...children[k].flatMap(under)];
-    const nameOf = (p) => p.other ? 'Other' : p.kind === 'own' ? `${nodes[p.node].label}: own time`
-      : p.kind === 'steps' ? `Other steps in ${nodes[p.node].label}` : nodes[p.node].label;
-    const detailOf = (p) => {
-      if (p.other) return p.components.flatMap(detailOf);
-      if (p.kind === 'own' || !children[p.node].length) return [{label:nameOf(p), ks:p.ks}];
-      return [...(p.kind === 'whole' ? [{label:`${nodes[p.node].label}: own time`, ks:[p.node]}] : []),
-        ...(p.roots || children[p.node]).map((k) => ({label:nodes[k].label, ks:under(k)}))];
+  // Label each band in its own branch of the layout. Keep the full partition for hover details.
+  function coarsen(dom,limit) {
+    const {nodes, children, tops, none}=dom.breakdown,T=X.T,N1=data.partition.length-1;
+    const under=k=>[k,...children[k].flatMap(under)];
+    const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+nodes[p.node].label
+      : p.kind==='own' ? nodes[p.node].label+': own time' : nodes[p.node].label;
+    const detailOf=p=>{
+      if(p.components)return p.components.flatMap(detailOf);
+      if(p.kind==='own' || !children[p.node].length)return [{label:nameOf(p),ks:p.ks}];
+      return [{label:nodes[p.node].label+': own time',ks:[p.node]},
+        ...children[p.node].map(k=>({label:nodes[k].label,ks:under(k)}))];
     };
-    const shown = X.coarsenParts(dom.mean, children, tops, none, WIDE, BROAD);
+    const shown=X.coarsenParts(dom.mean,children,tops,none,limit).filter(p=>!p.silent);
     const parts = shown.map((part) => {
       let base = N1, depth = 0;
       if (!part.other) for (let k = part.node; k >= 0; k = nodes[k].parent, depth++) {
@@ -478,7 +480,7 @@
     const details = part.details.map((d) => ({label:d.label, value:dom.sourceMean.values(d.ks)[j]}))
       .filter((d) => d.value > 1e-8).sort((a, b) => b.value - a.value);
     const explanation = part.kind === 'own' ? 'Time not covered by child steps or dependency groups in this breakdown.'
-      : part.kind === 'steps' ? 'Recorded child steps too small to show separately.'
+      : part.kind === 'remainder' && !part.other ? 'Remaining contributions within this phase.'
       : part.other ? 'Small contributions from across the tree.' : 'Includes these recorded steps and own time.';
     const rows = details.slice(0, limit).map((d) => `<div class="part-detail"><span>${esc(d.label)}</span><b>${esc(X.fmtPct(d.value))}</b></div>`);
     if (details.length > limit) rows.push(`<div class="part-detail k"><span>${details.length - limit} smaller contributions</span><b>${esc(X.fmtPct(details.slice(limit).reduce((a, d) => a + d.value, 0)))}</b></div>`);
@@ -490,6 +492,26 @@
   }
 
   function wireCard() {
+    const grip=$('range-resize'),card=$('rangecard');
+    let sizing=null, frame=0;
+    function resize(width,extra) {
+      const stage=$('stage');
+      cardSize.width=clamp(width,Math.min(300,stage.clientWidth-16),stage.clientWidth-16);
+      cardSize.extraHeight=clamp(extra,-300,innerHeight);
+      card.style.width=cardSize.width+'px';
+      if (!frame) frame=requestAnimationFrame(()=>{frame=0;placeCard();renderCard();});
+    }
+    grip.onpointerdown=e=>{
+      if(e.button!==0)return;
+      sizing={x:e.clientX,y:e.clientY,w:card.offsetWidth,h:cardSize.extraHeight};
+      grip.setPointerCapture(e.pointerId);e.preventDefault();
+    };
+    grip.onpointermove=e=>{if(sizing)resize(sizing.w+sizing.x-e.clientX,sizing.h+e.clientY-sizing.y);};
+    grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=()=>{sizing=null;};
+    grip.onkeydown=e=>{
+      const step={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowDown:[0,28],ArrowUp:[0,-28]}[e.key];
+      if(step){e.preventDefault();resize(card.offsetWidth+step[0],cardSize.extraHeight+step[1]);}
+    };
     const svg = $('range-svg'), cross = $('card-cross');
     svg.addEventListener('pointerdown', (e) => {
       const at = cardPointer(e);
@@ -641,7 +663,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '#controls, #layout-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #comparison, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '#controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
@@ -762,6 +784,7 @@
 
   function start() {
     nameUnit();
+    for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML=X.icon(el.dataset.icon);
     X.report.init();
     if (meta.sampled_cpu) {
       const tab = document.querySelector('[data-tab="timeline"]');
