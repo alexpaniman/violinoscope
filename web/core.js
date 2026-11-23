@@ -19,7 +19,7 @@
   X.nUnits = (n) => `${X.fmtInt(n)} ${X.UNIT} ${n === 1 ? 'span' : 'spans'}`;
   X.GRID = meta.units || 500;
   X.STOPS = [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3];
-  const NAMES = meta.names || {};
+  const NAMES = new Map(Object.entries(meta.names || {}));
 
   // ---------------------------------------------------------------------------------------------------------
   // Formatting.
@@ -28,7 +28,22 @@
   X.esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   X.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   X.n1 = (v) => (Math.round(v * 10) / 10).toString();
-  X.groupName = (g) => NAMES[g] || g;
+  const datasetColors = new Map((meta.report?.inputs || []).map(input => [input.id,input.color]));
+  const displayNames = new Map(data.groups.map(({id}) => [id, NAMES.get(id) || id]));
+  // Older manifests can reuse a short name. Resolve only the conflicting names.
+  for (;;) {
+    const counts = new Map();
+    for (const name of displayNames.values()) counts.set(name,(counts.get(name) || 0) + 1);
+    let changed = false;
+    for (const [id,name] of displayNames) {
+      if (id !== name && counts.get(name) > 1) {
+        displayNames.set(id,id);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  X.groupName = id => displayNames.get(id) || id;
   X.fmtInt = (n) => n.toLocaleString('en-US');
   X.fmtMs = (v) => (!Number.isFinite(v) ? '–' : v >= 1000 ? `${(v / 1000).toPrecision(3)} s` : `${M.msLabel(v)} ms`);
   // A sum over many units: minutes and hours past a minute.
@@ -89,16 +104,14 @@
     // flame graph, heavy), timeline (the waterfall) or spans (the table, as a list or a tree).
     tab: 'violins', tl: 'chart', prof: 'table', view: 'violins', mode: 'share', linear: false, flame: 'time',
     timeline: meta.sampled_cpu || meta.timeline === 'unit' ? 'unit' : 'wall',
-    side: {}, range: null, factors: new Map(),
+    side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
     sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, spansMode: 'table', tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
   };
   X.readView = () => ({mode:S.mode, linear:S.linear, range:S.range, axisMs:S.axisMs || null});
   X.applyView = (view={}) => Object.assign(S,{mode:'share',linear:false,range:null,axisMs:null},view);
   X.applyView(window.EXPLORER_LAYOUT?.view);
-  const slot = new Map();
   {
-    let k = 0;
     const right = new Set(meta.right || []), left = new Set(meta.left || []);
     if (!left.size) {
       const largest = data.groups.filter(g => !right.has(g.id)).sort((a,b) => b.units.length-a.units.length)[0];
@@ -107,10 +120,15 @@
     for (const g of data.groups) {
       const side = left.has(g.id) ? 'left' : right.has(g.id) ? 'right' : g.units.length <= 5 ? 'marker' : 'off';
       S.side[g.id] = side;
-      if (side === 'marker' || side === 'off') slot.set(g.id, k++ % 4);
     }
   }
-  X.slotOf = (g) => (slot.has(g) ? slot.get(g) : 3);
+  const initialColors = new Map();
+  if (!meta.report) {
+    for (const side of ['left','right']) {
+      const initial = data.groups.filter(g => S.side[g.id] === side);
+      if (initial.length === 1) initialColors.set(initial[0].id,side);
+    }
+  }
   // The flame graph and the spans only include or leave out a group; including it again puts it back where it was.
   const lastSide = new Map();
   X.included = (g) => S.side[g] !== 'off';
@@ -128,29 +146,30 @@
     return out;
   };
   X.sideNames = (side) => data.groups.filter((g) => S.side[g.id] === side).map((g) => X.groupName(g.id)).join(' + ');
-  X.sideKey = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : `m${X.slotOf(g)}`);
+  X.sideKey = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : `dataset:${g}`);
 
   X.unitsInView = (withRange) => {
-    const left = [], right = [], markers = new Map();
+    const left = [], right = [], markers = new Map(), outlines = new Map();
     data.units.forEach((u, i) => {
       if (withRange && S.range && (u.ms < S.range[0] || u.ms > S.range[1])) return;
       const side = S.side[u.g];
       if (side === 'left') left.push(i);
       else if (side === 'right') right.push(i);
-      else if (side === 'marker') { if (!markers.has(u.g)) markers.set(u.g, []); markers.get(u.g).push(i); }
+      else if (side === 'leftOutlines' || side === 'rightOutlines') {
+        if (!outlines.has(u.g)) outlines.set(u.g, []);
+        outlines.get(u.g).push(i);
+      } else if (side === 'marker') { if (!markers.has(u.g)) markers.set(u.g, []); markers.get(u.g).push(i); }
     });
-    return { left, right, markers };
+    return { left, right, markers, outlines };
   };
   X.viewKey = () => `${JSON.stringify(S.side)}|${JSON.stringify(S.range)}`;
   // Every compilation in view, in groups as the legend lists them.
   X.groupsInView = () => {
     const v = X.unitsInView(true), out = [];
-    for (const side of ['left', 'right', 'marker']) {
-      for (const g of data.groups) {
-        if (S.side[g.id] !== side) continue;
-        const units = (side === 'marker' ? v.markers.get(g.id) || [] : v[side].filter((i) => data.units[i].g === g.id));
-        if (units.length) out.push({ g: g.id, side, units, color: side === 'marker' ? `m${X.slotOf(g.id)}` : side });
-      }
+    for (const g of data.groups) {
+      const side = S.side[g.id];
+      const units = v.markers.get(g.id) || v.outlines.get(g.id) || v[side]?.filter(i => data.units[i].g === g.id);
+      if (units?.length) out.push({g:g.id, side, units, color:X.sideKey(g.id)});
     }
     return out;
   };
@@ -232,22 +251,37 @@
     if (prepared.has(key)) return prepared.get(key);
     const view = X.unitsInView(true), vk = X.viewKey();
     const cols = X.columnsFor();
-    const value = X.valueFn(cols, mode, false);
+    const value = X.valueFn(cols, mode, true);
+    const scenario = proj ? X.valueFn(cols, mode, false) : null;
+    const visible = X.allInView();
     let top = 1, above = 0;
-    if (mode === 'share') for (const i of view.left.concat(view.right)) for (let c=0;c<cols.length;c++) if(cols[c].async && Number.isFinite(value(i,c))) top = Math.max(top, value(i,c));
-    if (mode === 'ms') {
+    if (mode === 'share') {
+      for (let c = 0; c < cols.length; c++) {
+        if (!cols[c].async) continue;
+        for (const i of visible) top = Math.max(top, value(i,c) || 0, scenario?.(i,c) || 0);
+      }
+    } else if (mode === 'ms') {
       const all = [];
-      for (const i of view.left.concat(view.right)) for (let c = 0; c < cols.length; c++) {const v=value(i,c);if(Number.isFinite(v))all.push(v);}
+      for (const i of visible) for (let c = 0; c < cols.length; c++) {
+        const measured = value(i,c);
+        if (Number.isFinite(measured)) all.push(measured);
+        if (scenario) {
+          const simulated = scenario(i,c);
+          if (Number.isFinite(simulated)) all.push(simulated);
+        }
+      }
       const sorted = Float64Array.from(all).sort();
       top = Math.max(1, sorted[sorted.length - 1] || 1);
-      if (linear) {
-        const cut = R.quantile(sorted, 0.998);
-        if (cut < top) { top = cut; above = sorted.length - (sorted.findIndex((v) => v > cut) >>> 0); }
+      if (linear && sorted.length) {
+        const cut = R.quantile(sorted,0.998);
+        if (cut > 0) top = cut;
+        const firstAbove = sorted.findIndex(v => v > top);
+        above = firstAbove < 0 ? 0 : sorted.length - firstAbove;
       }
     }
     const scale = scaleFor(mode, linear, top);
     scale.above = above;
-    const markers = [...view.markers].map(([g, units]) => ({ g, units, shape: 'o', key: `m${X.slotOf(g)}` }));
+    const markers = [...view.markers].map(([g, units]) => ({ g, units, shape: 'o', key: `dataset:${g}` }));
     // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
     // what-if, each column's projected time depends on the others, so only within one layout.
     const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${proj ? `${X.scenarioKey()}|${X.layout.version}` : ''}`;
@@ -256,8 +290,23 @@
       occupancy: (c, half) => (cols[c].root ? null : X.occupancyOf(cols[c].base, half === 'left' ? view.left : view.right, `${vk}|${half}`)),
     };
     const model = R.prepareViolins(spec);
-    const ghost = proj ? R.prepareViolins(Object.assign({}, spec, { value: X.valueFn(cols, mode, true), markers: [], panels: { timeline: false }, colKey: keyOf('g') })) : null;
-    const P = { key, cols, scale, model, ghost, view, vk, mode };
+    const simulated = scenario ? R.prepareViolins({...spec, value:scenario, markers:[], panels:{timeline:false}, colKey:keyOf('scenario')}) : null;
+    const outlines = [];
+    for (const [id, units] of view.outlines) {
+      const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
+      const columns = cols.map((col,c) => {
+        function series(read) {
+          const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
+          return {side:sign, density:R.kde(values.map(scale.fwd)), median:R.quantile(values,0.5), values};
+        }
+        const measured = series(value), changed = scenario && series(scenario);
+        const different = changed && (changed.values.length !== measured.values.length ||
+          changed.values.some((v,i) => v !== measured.values[i]));
+        return {measured, simulated:different ? changed : null};
+      });
+      outlines.push({id, columns});
+    }
+    const P = {key, cols, scale, model, simulated, outlines, view, vk, mode};
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
     prepared.set(key, P);
     return P;
@@ -286,6 +335,31 @@
       t[k] = cs.getPropertyValue(`--${k}`).trim();
     }
     t.scheme = cs.getPropertyValue('--scheme').trim() === 'dark' ? 'dark' : 'light';
+    for (const {id} of data.groups) {
+      if (initialColors.has(id)) {
+        t['dataset:'+id] = t[initialColors.get(id)];
+        continue;
+      }
+      if (datasetColors.get(id)) {
+        t['dataset:'+id] = datasetColors.get(id);
+        continue;
+      }
+      // Hash the identity so adding or moving a dataset preserves its colour.
+      let hash = 2166136261;
+      for (const ch of id) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+      const hue = (hash >>> 0) * 0.61803398875 % 1;
+      const light = t.scheme === 'dark' ? 0.69 : 0.41;
+      const channel = n => {
+        const k = (n + hue * 12) % 12;
+        const v = light - 0.72 * Math.min(light, 1-light) * Math.max(-1, Math.min(k-3,9-k,1));
+        return Math.round(255*v).toString(16).padStart(2,'0');
+      };
+      t['dataset:'+id] = '#'+[0,8,4].map(channel).join('');
+    }
+    for (const side of ['left','right']) {
+      const filled = data.groups.filter(g => S.side[g.id] === side);
+      if (filled.length === 1) t[side] = t['dataset:'+filled[0].id];
+    }
     const shades = PART_SHADES[t.scheme];
     t.cols = data.columns.map((c, k) => {
       const list = shades[familyOf(k)];

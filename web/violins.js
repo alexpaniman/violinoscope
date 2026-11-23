@@ -123,15 +123,24 @@
     };
     u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0 - 6)}" width="${n1(END - AX)}" height="${n1(vH + 6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
     for (let c = 0; c < n; c++) {
-      for (const hk of ['left', 'right']) {
-        const h = p.model.cols[c].halves[hk];
-        if (h.density) u.push(`<path d="${area(c, h)}" fill="${T[hk]}" fill-opacity="0.12"/><path d="${outline(c, h)}" fill="none" stroke="${T[hk]}" stroke-opacity="0.7" stroke-width="1" stroke-linejoin="round"/>`);
+      function curve(h, color, dashed, name) {
+        if (!h || !Number.isFinite(h.median) || bare(c)) return;
+        // Constant values and small samples have no density. Draw their median tick.
+        const y = n1(yOfU(sc.fwd(h.median)));
+        const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * half * 0.8)}`;
+        u.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
       }
-      if (p.ghost) {
-        for (const hk of ['left', 'right']) {
-          const h = p.ghost.cols[c].halves[hk];
-          if (h.density) u.push(`<path d="${outline(c, h)}" fill="none" stroke="${T.ink}" stroke-opacity="0.45" stroke-dasharray="3 3"/>`);
-        }
+      for (const side of ['left', 'right']) {
+        const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
+        if (measured.density) u.push(`<path d="${area(c,measured)}" fill="${T[side]}" fill-opacity="0.12"/>`);
+        curve(measured,T[side],false,X.sideNames(side));
+        if (projected && projected.v.some((v,i) => !Object.is(v,measured.v[i])))
+          curve(projected,T[side],true,'What-if · '+X.sideNames(side));
+      }
+      for (const series of p.outlines) {
+        const color = T[X.sideKey(series.id)], name = X.groupName(series.id);
+        curve(series.columns[c].measured,color,false,name);
+        curve(series.columns[c].simulated,color,true,'What-if · '+name);
       }
     }
     u.push('</g>');
@@ -159,6 +168,7 @@
     const pos = new Float32Array(2 * N), rgba = new Uint8Array(4 * N), size = new Float32Array(N);
     const pts = [], where = [];
     const rgbOf = { left: X.rgb(T.left), right: X.rgb(T.right), m0: X.rgb(T.m0), m1: X.rgb(T.m1), m2: X.rgb(T.m2), m3: X.rgb(T.m3) };
+    for (const id of p.view.markers.keys()) rgbOf[X.sideKey(id)] = X.rgb(T[X.sideKey(id)]);
     let k = 0;
     for (let c = 0; c < n; c++) {
       const cap = p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length + p.model.cols[c].markers.reduce((a, mk) => a + mk.v.length, 0);
@@ -179,7 +189,7 @@
       }
       for (const { m: mk, v } of p.model.cols[c].markers) {
         v.forEach((value, j) => {
-          const uu = sc.fwd(value), ok = Number.isFinite(uu) && !bare(c), rgb = rgbOf[mk.key] || rgbOf.m3;
+          const uu = sc.fwd(value), ok = Number.isFinite(uu) && !bare(c), rgb = rgbOf[mk.key];
           const x = xOf(c), y = ok ? yOfU(clamp(uu, sc.lo, sc.hi)) : V.y1;
           pos[2 * k] = x; pos[2 * k + 1] = y;
           rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? 255 : 0;
@@ -218,7 +228,7 @@
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
         if (!h.units.length) return;
-        const label = bare(c) ? X.fmtMs(X.median(h.units.map((i) => X.totalMs(i, false))))
+        const label = bare(c) ? X.fmtMs(X.median(h.units.map((i) => X.totalMs(i, true))))
           : !Number.isFinite(h.median) ? 'N/A' : S.mode === 'share' ? X.fmtPct(h.median) : h.median===0 ? '0' : X.M.msLabel(h.median);
         const observed=Array.from(h.v).filter(Number.isFinite).length;
         o.push(`<g><title>${observed} / ${h.units.length} units matched this selector. Median uses matched units; unmatched units are unavailable.</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true })+'</g>');
@@ -447,10 +457,10 @@
   // Two lines: the compilation, its group and compile time; the part, with what the axis shows first.
   function dotTip(hit) {
     const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.sideKey(u.g), T = X.T;
-    const ms = X.colMs(hit.unit, col, false), total = X.totalMs(hit.unit, false), share = X.fmtPct(ms / total);
+    const ms = X.colMs(hit.unit, col, true), total = X.totalMs(hit.unit, true), share = X.fmtPct(ms / total);
     const [main, aside] = S.mode === 'share' ? [share, X.fmtMs(ms)] : [X.fmtMs(ms), share];
     return `<div class="tt">${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${X.esc(u.l)}</b>`
-      + `<span>${X.esc(X.groupName(u.g))} · ${X.fmtMs(total)}${X.proj() ? `, measured ${X.fmtMs(u.ms)}` : ''}</span></div>`
+      + `<span>${X.esc(X.groupName(u.g))} · ${X.fmtMs(total)}${X.proj() ? `, what-if ${X.fmtMs(X.totalMs(hit.unit, false))}` : ''}</span></div>`
       + `<div class="tt"><span class="part">${X.esc(col.label)}</span><b>${main}</b><span>${aside}</span></div>`;
   }
 
@@ -487,7 +497,23 @@
     const unit = hit ? hit.unit : null;
     if (unit !== S.hover) { S.hover = unit; dirty = true; }
     pad.classList.toggle('on-dot', !!hit);
-    if (hit) X.tipHtml(dotTip(hit), px, py); else X.hideTip();
+    if (hit) X.tipHtml(dotTip(hit), px, py);
+    else if (lit !== null && ly >= G.V.y0 && ly <= G.V.y1) {
+      const lines = [G.p.cols[lit].label];
+      const fmt = S.mode === 'ms' ? X.fmtMs : X.fmtPct;
+      const median = (name, measured, simulated) => {
+        const value = Number.isFinite(measured.median) ? fmt(measured.median) : 'N/A';
+        lines.push(name+' · '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
+      };
+      for (const side of ['left','right']) {
+        const h = G.p.model.cols[lit].halves[side];
+        if (h.units.length) median(X.sideNames(side),h,G.p.simulated?.cols[lit].halves[side]);
+      }
+      for (const series of G.p.outlines) median(X.groupName(series.id),series.columns[lit].measured,series.columns[lit].simulated);
+      const delta = X.comparison.phaseTip(G.p.cols[lit]);
+      if (delta) lines.push(delta);
+      X.tipHtml(lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);
+    } else X.hideTip();
     showPill(col !== null ? col : lx >= AX && lx < G.END && ly >= G.V.y0 - 6 && ly <= G.V.y1 + 6 ? colOfX(lx) : null);
     const along = col !== null ? col : colAt(lx, ly);
     const treeButton = e.target.closest?.('[data-open],[data-add],[data-unhide],[data-clear-children]');

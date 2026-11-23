@@ -49,7 +49,7 @@ async def main():
                 legend:TX.report.groups().map(g=>g.id)};
             }''')
             assert result == {'zero': 0, 'missing': True, 'same': True, 'axis': [0, 25],
-                              'view': preset['view'], 'legend': ['M']}, result
+                              'view': preset['view'], 'legend': ['M', 'P']}, result
             assert not errors, errors
             await browser.close()
     print('Fixed axes, preset view export, dataset views and absent/zero medians passed')

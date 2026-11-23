@@ -64,6 +64,7 @@
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);
+    else if (S.view === 'comparison') X.comparison.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
@@ -78,15 +79,20 @@
       if (S.profileRoot === null) mode = 'table';
     }
     if (mode && tab === 'timeline') S.tl = mode;
-    if (mode && tab === 'profile') S.prof = mode;
+    if (mode && tab === 'profile') {
+      S.prof = mode;
+      if (mode === 'flame' || mode === 'compare') S.compareFlame = mode === 'compare';
+    }
+    if (tab === 'profile' && ['flame','compare'].includes(S.prof)) S.prof = S.compareFlame ? 'compare' : 'flame';
     S.tab = tab;
     const flame = S.flame, spans = S.spansMode;
     if (tab === 'violins') S.view = 'violins';
     else if (tab === 'timeline' && S.tl === 'waterfall') S.view = 'timeline';
     else if (tab === 'timeline') { S.view = 'flame'; S.flame = 'time'; }
+    else if (S.prof === 'compare') S.view = 'comparison';
     else if (['flame', 'callers', 'callees'].includes(S.prof)) { S.view = 'flame'; S.flame = 'heavy'; }
     else { S.view = 'spans'; S.spansMode = S.prof; }
-    for (const id of ['violins', 'timeline', 'flame', 'spans']) $(id).hidden = id !== S.view;
+    for (const id of ['violins', 'timeline', 'flame', 'spans','comparison']) $(id).hidden = id !== S.view;
     if (S.view !== 'violins') X.violins.closeMenu();
     if (S.flame !== flame) X.flame.modeChanged();
     if (S.spansMode !== spans) X.spans.invalidate();
@@ -97,6 +103,8 @@
 
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
+    X.report.refresh();
+    document.querySelector('[data-prof="compare"]').disabled = !Object.values(S.side).includes('left') || !Object.values(S.side).includes('right');
     press('#views button', (d) => d.tab === S.tab);
     press('#modes button', (d) => d.mode === S.mode);
     press('#scales button', (d) => (d.linear === 'true') === S.linear);
@@ -137,6 +145,7 @@
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
     if (S.view === 'spans') X.spans.render();
+    if (S.view === 'comparison') X.comparison.render();
     X.timeline.selectionChanged(opts && opts.keepWindow);
     X.nav.draw();
     if (!$('rangecard').hidden) renderCard();
@@ -148,14 +157,14 @@
     if (!X.included(u.g) || (S.range && (u.ms < S.range[0] || u.ms > S.range[1]))) X.select(null);
   };
 
-  // What is changed, so it is plain the page is showing a what-if; the dashed outlines are as measured. A factor on a
+  // What is changed, so it is plain the page is showing a what-if; the dashed outlines show the projected values. A factor on a
   // hidden violin keeps its factor and its effect.
   function renderWhatif() {
     const changed = [...S.factors].filter(([k, v]) => v !== 1 && X.layout.scenarioActive(new Map([[k,v]])));
     $('whatif-chip').hidden = !changed.length;
     const named = changed.map(([id, v]) => `${X.layout.label(id)} ${X.fmtFactor(v)}`);
     $('whatif-text').innerHTML = `What if: <b>${changed.length === 1 ? esc(named[0]) : `${changed.length} violins`}</b>`;
-    $('whatif-text').title = `What if: ${named.join(', ')}\nDashed outlines: every violin as measured`;
+    $('whatif-text').title = `What if: ${named.join(', ')}\nSolid: measured. Dashed: what-if.`;
   }
   X.setFactor = (id, f) => {
     X.layout.setFactor(id,f);
@@ -163,21 +172,19 @@
   };
 
   // ---------------------------------------------------------------------------------------------------------
-  // Legend: every group in the same place, with its mark and how many of its compilations the compile-time range
-  // keeps, so nothing moves when one changes. Violins: a click moves a group on, from the left half to the right,
-  // to single queries (small groups only), to hidden. Elsewhere a group is in or out; a click switches it.
+  // Keep each dataset control in manifest order, including disabled datasets.
 
   X.glyph = (kind, color, title) => {
     const t = title ? `<title>${esc(title)}</title>` : '';
     const svg = (inner) => `<svg width="12" height="12" viewBox="0 0 12 12"${title ? ' role="img"' : ' aria-hidden="true"'}>${t}${inner}</svg>`;
     if (kind === 'left') return svg(`<path d="M6 1.5A4.5 4.5 0 0 0 6 10.5Z" fill="${color}"/><path d="M6 1.5A4.5 4.5 0 0 1 6 10.5" fill="none" stroke="${color}" stroke-opacity="0.35"/>`);
     if (kind === 'right') return svg(`<path d="M6 1.5A4.5 4.5 0 0 1 6 10.5Z" fill="${color}"/><path d="M6 1.5A4.5 4.5 0 0 0 6 10.5" fill="none" stroke="${color}" stroke-opacity="0.35"/>`);
+    if (kind === 'leftOutlines' || kind === 'rightOutlines') return svg(`<path d="M6 1.5A4.5 4.5 0 0 ${kind === 'leftOutlines' ? 0 : 1} 6 10.5" fill="none" stroke="${color}" stroke-width="1.6"/>`);
     if (kind === 'ghost') return svg(`<circle cx="6" cy="6" r="4.5" fill="none" stroke="${color}" stroke-dasharray="2 2"/>`);
     if (kind === 'off') return svg(`<circle cx="6" cy="6" r="4" fill="none" stroke="${color}" stroke-width="1.2" stroke-dasharray="1.5 1.5"/>`);
     return svg(`<path d="M6 1.6L10.4 6L6 10.4L1.6 6Z" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`);
   };
   const glyph = X.glyph;
-  const kindOf = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : 'marker');
   // The runs a group's compilations come from, for its tooltip.
   let runsOf = null;
   function runsTitle(g) {
@@ -189,29 +196,17 @@
     return runs.length === 1 ? `Run: ${runs[0]}` : `Runs:\n${runs.join('\n')}`;
   }
 
-  const SIDE_NAMES = { left: 'Left half', right: 'Right half', marker: 'Single queries', off: 'Hidden' };
-  const MARKERS_UP_TO = 25;
-  function nextSide(g) {
-    const order = ['left', 'right', ...(data.groups.find((x) => x.id === g).units.length <= MARKERS_UP_TO ? ['marker'] : []), 'off'];
-    return order[(order.indexOf(S.side[g]) + 1) % order.length];
-  }
-
   function renderLegend() {
-    const T = X.T, parts = [], counts = new Map(), r = S.range;
+    const parts = [], counts = new Map(), r = S.range;
     for (const u of data.units) if (!r || (u.ms >= r[0] && u.ms <= r[1])) counts.set(u.g, (counts.get(u.g) || 0) + 1);
-    const item = (g, attrs, mark, off, title) => `<button class="lg${off ? ' off' : ''}" type="button" ${attrs} title="${esc(`${title}\n${runsTitle(g.id)}`)}">`
-      + `${mark}<span class="name">${esc(X.groupName(g.id))}</span><span class="n">${X.fmtInt(counts.get(g.id) || 0)}</span></button>`;
-    if (S.view === 'violins') {
-      for (const g of X.report.groups()) {
-        const kind = S.side[g.id], color = kind === 'off' ? T.faint : T[kind === 'marker' ? `m${X.slotOf(g.id)}` : kind];
-        parts.push(item(g, `data-g="${esc(g.id)}"`, glyph(kind, color), kind === 'off', `${SIDE_NAMES[kind]}; click for ${SIDE_NAMES[nextSide(g.id)].toLowerCase()}`));
-      }
-    } else {
-      for (const g of X.report.groups()) {
-        const on = X.included(g.id);
-        parts.push(item(g, `data-include="${esc(g.id)}" aria-pressed="${on}"`, on ? glyph(kindOf(g.id), T[X.sideKey(g.id)]) : glyph('off', T.faint), !on,
-          on ? 'Shown; click to leave it out' : 'Left out; click to show it'));
-      }
+    for (const g of X.report.groups()) {
+      const role = S.side[g.id], name = X.groupName(g.id), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(g.id);
+      const color = role === 'off' ? X.T.faint : X.T[X.sideKey(g.id)];
+      const options = Object.entries(X.report.roles).map(([value,label]) =>
+        '<option value="'+value+'"'+(value === role ? ' selected' : '')+'>'+label+'</option>').join('');
+      parts.push('<label class="lg dataset-role'+(role === 'off' ? ' off' : '')+'" title="'+esc(title)+'">'+
+        glyph(role,color)+'<span class="name">'+esc(name)+'</span><span class="n">'+X.fmtInt(counts.get(g.id) || 0)+'</span>'+
+        '<select aria-label="'+esc(name)+'" data-g="'+esc(g.id)+'">'+options+'</select></label>');
     }
     const html = parts.join('');
     if ($('legend').innerHTML !== html) $('legend').innerHTML = html;
@@ -226,7 +221,7 @@
     const key = JSON.stringify(S.side);
     if (RC && RC.key === key) return RC;
     const all = X.unitsInView(false), units = all.left.concat(all.right);
-    for (const list of all.markers.values()) units.push(...list);
+    for (const list of [...all.markers.values(), ...all.outlines.values()]) for (const i of list) units.push(i);
     let lo = Infinity, hi = -Infinity;
     for (const i of units) { const v = Math.log10(Math.max(data.units[i].ms, 1e-3)); lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (!units.length) { lo = 0; hi = 3; }
@@ -281,7 +276,7 @@
     // With a what-if, its compile times as an outline over the measured ones, on the same buckets.
     if (X.proj()) {
       const proj = new Float64Array(rc.NB);
-      for (const i of rc.all.left.concat(rc.all.right, ...rc.all.markers.values())) {
+      for (const i of rc.all.left.concat(rc.all.right, ...rc.all.markers.values(), ...rc.all.outlines.values())) {
         proj[clamp(Math.floor((Math.log10(Math.max(X.totalMs(i, false), 1e-3)) - rc.lo) / (rc.hi - rc.lo) * rc.NB), 0, rc.NB - 1)]++;
       }
       const top = Math.max(peak, Math.log1p(Math.max(...proj)));
@@ -296,7 +291,7 @@
     for (const i of rc.all.right) rug += `M${n1(xOfL(Math.log10(Math.max(data.units[i].ms, 1e-3))))} ${RUG0}V${RUG1}`;
     if (rug) out.push(`<path d="${rug}" stroke="${T.right}" stroke-opacity="0.8"/>`);
     for (const [g, units] of rc.all.markers) for (const i of units) {
-      out.push(`<circle cx="${n1(xOfL(Math.log10(Math.max(data.units[i].ms, 1e-3))))}" cy="${(RUG0 + RUG1) / 2}" r="3" fill="${T.surface}" stroke="${T[`m${X.slotOf(g)}`]}" stroke-width="1.5"/>`);
+      out.push(`<circle cx="${n1(xOfL(Math.log10(Math.max(data.units[i].ms, 1e-3))))}" cy="${(RUG0 + RUG1) / 2}" r="3" fill="${T.surface}" stroke="${T[X.sideKey(g)]}" stroke-width="1.5"/>`);
     }
     if (S.sel !== null) out.push(`<path d="M${n1(xOfL(Math.log10(Math.max(data.units[S.sel].ms, 1e-3))))} 0V${RUG1}" stroke="${T.sel}" stroke-width="2"/>`);
     const domKey = `${W}|${T.scheme}|${rc.domKey}`;
@@ -646,7 +641,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '#controls, #layout-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '#controls, #layout-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #comparison, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
@@ -685,22 +680,14 @@
       if ((S.view === 'flame' && X.flame.wheel(e, px)) || (S.view === 'violins' && X.violins.wheel(e, px, py))) e.preventDefault();
     }, { passive: false });
 
-    $('legend').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-g]');
-      if (b) {
-        S.side[b.dataset.g] = nextSide(b.dataset.g);
-        if (S.sel !== null && S.side[data.units[S.sel].g] === 'off') X.select(null);
-        X.spans.invalidate();
-        X.render();
-        return;
-      }
-      const inc = e.target.closest('[data-include]');
-      if (!inc) return;
-      const g = inc.dataset.include;
-      X.setIncluded(g, !X.included(g));
-      dropHidden();
-      X.spans.invalidate();
-      X.render();
+    $('legend').addEventListener('change', e => {
+      const control = e.target.closest('select[data-g]');
+      if (!control) return;
+      S.side[control.dataset.g] = control.value;
+      const sides = Object.values(S.side);
+      if (!sides.includes('left') || !sides.includes('right')) S.compareFlame = false;
+      X.report.changed();
+      $('legend').querySelector('select[data-g="'+CSS.escape(control.dataset.g)+'"]')?.focus();
     });
     document.addEventListener('pointerdown', (e) => {
       if (!$('keys').hidden && !e.target.closest('#keys')) toggleKeys(false);

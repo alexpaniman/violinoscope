@@ -22,6 +22,7 @@
   async function build() {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.current() : {unit:X.UNIT,layout:X.layout.state()}) };
     const summary = JSON.parse(X.summaryText);
+    summary.meta.datasetPresets = X.report.exportState();
     summary.meta.timeline = X.S.timeline;
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
@@ -127,8 +128,15 @@
     for (const side of ['left', 'right']) {
       item((cx, cy) => { ctx.fillStyle = T[side]; ctx.beginPath(); ctx.arc(cx, cy, 4.5, side === 'left' ? Math.PI / 2 : -Math.PI / 2, side === 'left' ? Math.PI * 1.5 : Math.PI / 2); ctx.fill(); }, X.sideNames(side));
     }
+    for (const g of X.unitsInView(true).outlines.keys()) {
+      item((cx, cy) => {
+        ctx.strokeStyle = T[X.sideKey(g)]; ctx.lineWidth = 1.5; ctx.beginPath();
+        const start = X.S.side[g] === 'leftOutlines' ? Math.PI/2 : -Math.PI/2;
+        ctx.arc(cx,cy,4.5,start,start+Math.PI); ctx.stroke();
+      }, X.groupName(g));
+    }
     for (const g of X.unitsInView(true).markers.keys()) {
-      item((cx, cy) => { ctx.strokeStyle = T[`m${X.slotOf(g)}`]; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx + 4.5, cy); ctx.lineTo(cx, cy + 4.5); ctx.lineTo(cx - 4.5, cy); ctx.closePath(); ctx.stroke(); }, X.groupName(g));
+      item((cx, cy) => { ctx.strokeStyle = T[X.sideKey(g)]; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx + 4.5, cy); ctx.lineTo(cx, cy + 4.5); ctx.lineTo(cx - 4.5, cy); ctx.closePath(); ctx.stroke(); }, X.groupName(g));
     }
   }
 

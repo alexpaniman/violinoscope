@@ -319,6 +319,7 @@ def build(args):
                 units += 1
                 unit_names[root['name']] += 1
                 base = {'dataset': dataset, 'group': group or dataset, 'label': label or (fp[:8] or root['id'][:8]),
+                        'match': label or fp or None,
                         'sampled': root['attrs'].get('profile.kind') == 'sampled_cpu',
                         'trace': trace_id, 'span': root['id'], 'fp': fp}
                 if root['error']:
@@ -354,6 +355,7 @@ def write_bundle(args, unit, records, failures, runs):
     for i, r in enumerate(records):
         units.append({
             'ds': r['dataset'], 'g': r['group'], 'l': r['label'], 'fp': r['fp'], 't': r['trace'], 's': r.get('span', ''),
+            'match': r.get('match'),
             'ms': round(r['total_ms'], 6), 'cpu': None if r['cpu_ms'] is None else round(r['cpu_ms'], 6),
             'k': i // CHUNK, 'at': round((r['start_ns'] - epoch) / 1e6, 6),
         })
