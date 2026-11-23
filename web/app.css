@@ -554,5 +554,18 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .tl-critical-toggle{font:inherit;font-size:10px;color:var(--muted);border:0;background:none;cursor:pointer;margin-left:auto;white-space:nowrap;padding:4px}
 .tl-critical-toggle[aria-pressed="true"]{color:var(--critical)}
 .tl-critical{position:absolute;top:19px;height:2px;background:var(--critical);pointer-events:none}
-#report-info { position: relative; font-size: 12px; }
-#report-info pre { position: absolute; z-index: 20; right: 0; top: 20px; width: min(650px, 85vw); max-height: 55vh; overflow: auto; padding: 16px; background: var(--bg); border: 1px solid var(--line); white-space: pre-wrap; }
+
+#comparison-presets, #comparison select { font: inherit; font-size: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); border-radius: 5px; padding: 3px; }
+#comparison-presets { width: 9em; max-width: 15em; }
+.dataset-role { position: relative; }
+.dataset-role select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.dataset-role:focus-within { outline: 2px solid var(--sel); }
+#comparison { color: var(--ink); font-size: 13px; overflow: auto; }
+#comparison .compare-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+#comparison .compare-tools small { color: var(--muted); }
+#comparison table { border-collapse: collapse; width: 100%; }
+#comparison th, #comparison td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+#comparison th:first-child, #comparison td:first-child { text-align: left; }
+#comparison th button { font: inherit; }
+#comparison svg { display: block; width: 100%; }
+#comparison svg g[role=button] { cursor: pointer; }

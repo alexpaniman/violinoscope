@@ -69,10 +69,13 @@ class Reports(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             original = (path / 'report.html').read_bytes()
             self.assertIn(b'"s":"2222222222222222"', original)
-            for kind in ('identity', 'view', 'hash', 'cohort'):
+            for kind in ('identity', 'display-name', 'view', 'hash', 'cohort'):
                 bad = copy.deepcopy(spec)
                 if kind == 'identity':
                     bad['inputs'][1]['id'] = 'M'
+                elif kind == 'display-name':
+                    bad['version'] = 2
+                    bad['inputs'][0]['name'] = bad['inputs'][1]['id']
                 elif kind == 'view':
                     bad['views'][0]['left'] = ['Unknown']
                 elif kind == 'hash':

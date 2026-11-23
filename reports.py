@@ -1,6 +1,7 @@
 """Declarative, reproducible report inputs. No trace-derived naming or grouping."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
@@ -18,13 +19,16 @@ def tool_sha256():
     return hashlib.sha256(json.dumps([(str(p.relative_to(root)), sha256(p)) for p in files if p.is_file()]).encode()).hexdigest()
 
 
+VIEW_SIDES = ('left', 'right', 'markers', 'leftOutlines', 'rightOutlines')
+
+
 def configure(args):
     if not args.report:
         return None
     path = Path(args.report).resolve()
     spec = json.loads(path.read_text())
     allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options', 'provenance', 'paired'}
-    if not isinstance(spec, dict) or set(spec) - allowed or spec.get('format') != 'violinoscope-report' or spec.get('version') != 1:
+    if not isinstance(spec, dict) or set(spec) - allowed or spec.get('format') != 'violinoscope-report' or spec.get('version') not in (1, 2):
         raise ValueError('Unsupported report manifest')
     if args.inputs or args.jaeger:
         raise ValueError('--report declares its own inputs')
@@ -33,11 +37,16 @@ def configure(args):
         raise ValueError('Report needs inputs')
     ids, inputs = set(), []
     for item in spec['inputs']:
-        if not isinstance(item, dict) or set(item) - {'id', 'path', 'name', 'label', 'sha256'}:
+        if not isinstance(item, dict) or set(item) - {'id', 'path', 'name', 'label', 'sha256', 'workload', 'color'}:
             raise ValueError('Invalid report input')
         identity = item.get('id')
         if not isinstance(identity, str) or not identity or any(c in identity for c in '=,') or identity in ids:
             raise ValueError('Duplicate or invalid dataset identity')
+        for field in ('name', 'workload'):
+            if field in item and (not isinstance(item[field], str) or not item[field].strip()):
+                raise ValueError('Invalid dataset ' + field)
+        if 'color' in item and (not isinstance(item['color'], str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', item['color'])):
+            raise ValueError('Dataset color must be a six-digit hex color')
         ids.add(identity)
         filename = resolve(item['path'])
         digest = sha256(filename)
@@ -49,17 +58,25 @@ def configure(args):
             args.name.append(identity + '=' + item['name'])
         if 'label' in item:
             args.run_label.append(identity + '=' + item['label'])
+    if spec['version'] == 2:
+        names = [item.get('name', item['id']) for item in inputs]
+        if len(set(names)) != len(names):
+            raise ValueError('Use a unique display name for each dataset')
     views, view_ids = spec.get('views', []), set()
     if not isinstance(views, list) or not views:
         raise ValueError('Report needs explicit dataset views')
     for view in views:
-        if not isinstance(view, dict) or set(view) - {'id', 'name', 'left', 'right', 'markers'}:
+        if not isinstance(view, dict) or set(view) - {'id', 'name', 'flameMode', *VIEW_SIDES}:
             raise ValueError('Invalid report view')
         if not isinstance(view.get('id'), str) or not view['id'] or view['id'] in view_ids or not isinstance(view.get('name'), str):
             raise ValueError('Duplicate or invalid view identity')
+        if view.get('flameMode', 'merged') not in ('merged', 'compare'):
+            raise ValueError('Invalid flame graph mode')
+        if view.get('flameMode') == 'compare' and not (view.get('left') and view.get('right')):
+            raise ValueError('A comparison needs two filled sides')
         view_ids.add(view['id'])
         members = []
-        for side in ('left', 'right', 'markers'):
+        for side in VIEW_SIDES:
             if not isinstance(view.get(side, []), list):
                 raise ValueError('Invalid view datasets')
             members.extend(view.get(side, []))
@@ -102,6 +119,6 @@ def check_units(report, units):
             raise ValueError('No successful units in report dataset ' + identity)
     if report['paired']:
         for view in report['views']:
-            members = sum((view.get(side, []) for side in ('left', 'right', 'markers')), [])
+            members = sum((view.get(side, []) for side in VIEW_SIDES), [])
             if any(cohorts[m] != cohorts[members[0]] for m in members[1:]):
                 raise ValueError('Query labels/repeat counts differ in paired view ' + view['id'])
