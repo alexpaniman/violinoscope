@@ -54,7 +54,7 @@
     clampZoom(W, H, TOP);
     if (!X.layout.ready) { loading(W, H, TOP); return; }
     const p = X.prepare(S.mode, S.linear);
-    const key = `${p.key}|${W}x${H}|${T.scheme}|${TOP}|${[...X.picked].join(',')}`;
+    const key = `${p.key}|${S.stat}|${W}x${H}|${T.scheme}|${TOP}|${[...X.picked].join(',')}`;
     if (key === lastKey && !(opts && opts.force)) { drawHover(); return; }
     const glide = !!(G && G.layoutVersion === X.layout.version && !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.cols.length === p.cols.length && G.p.vk === p.vk && G.p.cols.every((c, i) => c.id === p.cols[i].id));
     lastKey = key;
@@ -223,15 +223,16 @@
       }
     }
     o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
-    o.push(txt(AX - 10, MD.y0 + 13, 'median', { anchor: 'end', base: 'central', fill: T.muted, size: 11 }));
+    o.push(txt(AX - 10, MD.y0 + 13, S.stat, { anchor: 'end', base: 'central', fill: T.muted, size: 11 }));
     for (let c = 0; c < n; c++) {
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
         if (!h.units.length) return;
-        const label = bare(c) ? X.fmtMs(X.median(h.units.map((i) => X.totalMs(i, true))))
-          : !Number.isFinite(h.median) ? 'N/A' : S.mode === 'share' ? X.fmtPct(h.median) : h.median===0 ? '0' : X.M.msLabel(h.median);
-        const observed=Array.from(h.v).filter(Number.isFinite).length;
-        o.push(`<g><title>${observed} / ${h.units.length} units matched this selector. Median uses matched units; unmatched units are unavailable.</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true })+'</g>');
+        const summaries = h.summaries ??= new Map();
+        if (!summaries.has(S.stat)) summaries.set(S.stat, X.phaseStats.samples(p.cols[c],h.units,S.mode,S.stat));
+        const {value,count} = summaries.get(S.stat);
+        const label = X.phaseStats.format(value,S.mode);
+        o.push(`<g><title>${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true })+'</g>');
       });
     }
     let lines = '';
@@ -503,7 +504,7 @@
       const fmt = S.mode === 'ms' ? X.fmtMs : X.fmtPct;
       const median = (name, measured, simulated) => {
         const value = Number.isFinite(measured.median) ? fmt(measured.median) : 'N/A';
-        lines.push(name+' · '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
+        lines.push(name+' · median '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
       };
       for (const side of ['left','right']) {
         const h = G.p.model.cols[lit].halves[side];

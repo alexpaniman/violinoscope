@@ -2,10 +2,10 @@
 // query one vote, regardless of how often a dataset recorded that query.
 (function () {
   'use strict';
-  const X = window.TX, S = X.S, region = X.$('phase-overview');
+  const X = window.TX, S = X.S;
   const workloads = new Map((X.meta.report?.inputs || []).map(input => [input.id, input.workload || '']));
   const keys = X.data.units.map(u => u.match ? JSON.stringify([workloads.get(u.ds) || '', u.match]) : null);
-  let cohortKey, cohort, pathCache, markup;
+  let cohortKey, cohort, pathCache;
   const phaseCache = new Map();
   function byQuery(units) {
     const queries = new Map();
@@ -61,19 +61,13 @@
     const cohort=selection();
     if (phaseCache.has(id)) return phaseCache.get(id);
     const times=X.layout.msOf(id), observed=X.layout.availability(id), stats=accumulator();
-    const ranges=[{positive:0,scattered:0},{positive:0,scattered:0}];
-    function mean(units,range) {
-      let sum=0,n=0;
-      for (const i of units) if(observed[i]) {
-        sum+=times[i];n++;
-        const segments=X.layout.segmentCount(i,id);
-        if(segments) range.positive++;
-        if(segments>1) range.scattered++;
-      }
+    function mean(units) {
+      let sum=0, n=0;
+      for (const i of units) if (observed[i]) { sum+=times[i]; n++; }
       return sum/n;
     }
-    for(const [l,r] of cohort.groups) record(stats,mean(l,ranges[0]),mean(r,ranges[1]));
-    const row={...result(stats),ranges};
+    for (const [l,r] of cohort.groups) record(stats,mean(l),mean(r));
+    const row=result(stats);
     phaseCache.set(id,row);
     return row;
   }
@@ -136,37 +130,5 @@
     for (const n of nodes.values()) n.value = result(n.stats);
     return pathCache = {root,nodes};
   }
-  function renderOverview() {
-    region.style.top=X.contentTop()+'px';
-    if (!X.layout.ready) {region.textContent='Reading span data…';return;}
-    const c=selection();
-    if (!c.left && !c.right) {region.textContent='Select a filled dataset to see phase averages.';return;}
-    function cell(row,side) {
-      const range=row.ranges[side], value=side ? row.right : row.left;
-      const hint=range.scattered ? `${range.scattered} of ${range.positive} recorded ranges have gaps` :
-        `One continuous interval in all ${range.positive} recorded ranges`;
-      const mark=range.positive ? `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(range.scattered?'ellipsis':'check')}</span>` : '<span></span>';
-      return `<td><span class="overview-value">${format(value)}${mark}</span></td>`;
-    }
-    const rows=X.columnsFor().map(col=>{
-      const id=col.root ? X.layout.rootKey() : col.id, row=phase(id);
-      const depth=col.root ? 0 : X.data.columns[col.base].depth;
-      const expandable=!col.root && X.layout.configuredChildren(id).length>0;
-      const name=expandable ? `<button type="button" data-toggle="${X.esc(id)}" aria-expanded="${X.layout.open(id)}">${X.icon(X.layout.open(id)?'chevron-down':'chevron-right')}${X.esc(col.label)}</button>`
-        : `<span class="overview-leaf">${X.esc(col.label)}</span>`;
-      const ratio=`<td title="${row.count} matched queries · ${format(row.left)} / ${format(row.right)}">${speed(row)}</td>`;
-      return `<tr data-phase="${X.esc(id)}"><th scope="row" style="--depth:${depth}">${name}</th>${c.left?cell(row,0):''}${c.right?cell(row,1):''}${c.left&&c.right?ratio:''}</tr>`;
-    });
-    const head=name=>`<th scope="col">Mean · ${X.esc(name)}</th>`;
-    const html='<table><thead><tr><th scope="col">Phase</th>'+(c.left?head(c.left):'')+(c.right?head(c.right):'')+
-      (c.left&&c.right?'<th scope="col" title="Mean left time divided by mean right time, over matched queries">Speedup</th>':'')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
-    if(markup!==html || !region.firstElementChild){region.innerHTML=markup=html;}
-  }
-  region.onclick=e=>{
-    const b=e.target.closest('[data-toggle]');if(!b)return;
-    const id=b.dataset.toggle;
-    if(X.layout.open(id)) X.layout.collapse(id); else X.layout.expand(id);
-    region.querySelector('[data-toggle="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
-  };
-  X.comparison={selection,paths,phase,phaseTip,renderOverview,format,speed};
+  X.comparison = {selection, paths, phase, phaseTip, format, speed, byQuery, queryKey:i => keys[i]};
 })();

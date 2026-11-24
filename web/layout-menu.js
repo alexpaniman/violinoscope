@@ -62,7 +62,10 @@
         ['new','plus','Save as a new layout',create],
         ['import','clipboard-paste','Paste layout · Shift-click to open a file',e=>paste(e.shiftKey)],
         ['export','clipboard-copy','Copy layout · Shift-click to download a file',e=>copy(e.shiftKey)]],
-      note:()=>{const n=X.layoutFiles.missing(current()).length;return n ? n+' span names aren’t in this dataset. Their definitions are kept.' : '';}
+      note:()=>{
+        const names=X.layoutFiles.missing(current());
+        return names.length ? 'Unrecorded '+(names.length===1?'span':'spans')+' · '+names.join(', ') : '';
+      }
     });
     $('layout-file').onchange=e=>{importFile(e.target.files[0]);e.target.value='';};
     document.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});

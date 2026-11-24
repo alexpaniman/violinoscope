@@ -29,7 +29,7 @@
     for (const [role, field] of Object.entries(fields))
       for (const id of view[field] || []) if (known.has(id)) X.S.side[id] = role;
     X.S.compareFlame = view.flameMode === 'compare' ||
-      (X.S.tab === 'compare' && !!view.left?.length && !!view.right?.length);
+      (X.S.tab === 'profile' && X.S.prof === 'compare' && !!view.left?.length && !!view.right?.length);
   }
   function select(id, render = true) {
     const view = views.find(item => item.id === id);
@@ -43,8 +43,8 @@
 
     if (state.sel !== null && !X.included(X.data.units[state.sel].g)) X.select(null);
     X.spans.invalidate();
-    if (state.tab === 'compare' && !state.compareFlame) X.go('profile','flame');
-    else if (state.compareFlame && (state.tab==='compare' || state.tab==='profile')) X.go('compare');
+    if (state.tab === 'profile' && state.prof === 'compare' && !state.compareFlame) X.go('profile','flame');
+    else if (state.compareFlame && state.tab === 'profile') X.go('profile','compare');
     else X.render();
   }
   function valid(view) {

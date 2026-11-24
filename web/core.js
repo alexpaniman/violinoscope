@@ -102,14 +102,14 @@
   const S = X.S = {
     // The tab and each tab's mode; view is what they put on screen: violins, flame (the flame chart by time or the
     // flame graph, heavy), timeline (the waterfall) or spans (the table, as a list or a tree).
-    tab: 'violins', tl: 'chart', prof: 'table', view: 'violins', mode: 'share', linear: false, flame: 'time',
+    tab: 'violins', tl: 'chart', phaseView: 'violins', prof: 'table', view: 'violins', mode: 'share', linear: false, flame: 'time',
     timeline: meta.sampled_cpu || meta.timeline === 'unit' ? 'unit' : 'wall',
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
     sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, spansMode: 'table', tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
   };
-  X.readView = () => ({mode:S.mode, linear:S.linear, range:S.range, axisMs:S.axisMs || null});
-  X.applyView = (view={}) => Object.assign(S,{mode:'share',linear:false,range:null,axisMs:null},view);
+  X.readView = () => ({mode:S.mode, ...(S.stat === 'median' ? {} : {stat:S.stat}), linear:S.linear, range:S.range, axisMs:S.axisMs || null});
+  X.applyView = (view={}) => Object.assign(S,{mode:'share',stat:'median',linear:false,range:null,axisMs:null},view);
   X.applyView(window.EXPLORER_LAYOUT?.view);
   {
     const right = new Set(meta.right || []), left = new Set(meta.left || []);
@@ -538,9 +538,8 @@
   function prepareTracks(unit) {
     const {flat:f,names,flow} = X.rawSpans(unit), top = new Int16Array(X.TRACKS.length).fill(-1);
     const depths = Array.from({length:X.TRACKS.length}, () => []);
-    for (let r=0; r<f.length/5; r++) {
+    for (const r of flow.asyncRows) {
       const fr = flow.root[r];
-      if (!fr) continue;
       const track = trackIndex.get(names[f[fr*5]]), lane = f[fr*5+4] >>> 10;
       top[track] = Math.max(top[track],lane);
       depths[track][lane] = Math.max(depths[track][lane] || 0,flow.depth[r]+1);

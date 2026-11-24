@@ -84,6 +84,7 @@ async def main():
           await time('waterfall',()=>TX.go('timeline','waterfall'));
           if(TX.S.view!=='timeline'||!document.querySelector('.tl-row'))throw Error('Waterfall did not open');
           if(!TX.meta.sampled_cpu){
+            if(document.querySelector('.tl-critical-toggle').getAttribute('aria-pressed')==='true') document.querySelector('.tl-critical-toggle').click();
             await time('criticalPath',()=>document.querySelector('.tl-critical-toggle').click());
           }
           for(let k=0;k<5;k++) await time('waterfallScroll'+k,()=>{document.querySelector('#timeline').scrollTop+=420;});

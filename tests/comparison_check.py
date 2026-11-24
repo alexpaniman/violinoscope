@@ -71,7 +71,9 @@ async def check(browser, path):
     assert any(name == 'What-if · A' and dashed for name, _, dashed in curves)
     assert len({color for _, color, _ in curves}) == 1
     await page.locator('#whatif-clear').click()
-    await page.get_by_role('button', name='Compare', exact=True).click()
+    assert await page.locator('#views button').all_text_contents() == ['Phases','Timeline','Spans']
+    await page.click('[data-tab=profile]')
+    await page.click('[data-prof=compare]')
     assert await select.inner_text()=='Base'
     await select.click()
     await page.locator('[data-preset-load="0"]').click()
@@ -87,15 +89,49 @@ async def check(browser, path):
     await page.wait_for_function('TX.flame.heavyWindow()[1]-TX.flame.heavyWindow()[0]<0.9')
     await page.evaluate("TX.select(TX.data.units.findIndex(u=>u.g==='M' && u.l==='q1'))")
     assert await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value.count') == 1
-    await page.get_by_role('button',name='Overview',exact=True).click()
-    assert await page.locator('[data-phase="Request"] td').all_inner_texts() == ['20 ms','12 ms','1.67×']
+    await page.click('[data-tab=violins]')
+    await page.click('[data-phase-view=table]')
+    assert not await page.locator('#scales').is_visible()
+    await page.click('[data-stat=mean]')
+    assert await page.locator('[data-phase="Request"] td.num').all_inner_texts() == ['20 ms','12 ms','1.67×','15 ms','1.33×']
     await page.evaluate('TX.select(null)')
     overview=page.locator('#phase-overview')
     root=overview.locator('[data-phase="Request"]')
-    assert await root.locator('td').all_inner_texts() == ['40 ms','26 ms','1.54×']
-    assert await root.locator('.range-mark').count()==2
-    assert await overview.locator('[data-phase="new"] td').all_inner_texts()==['N/A','0 ms','N/A']
-    assert await overview.locator('[data-phase="part"] [aria-label*="have gaps"]').count()==2
+    assert await root.locator('td.num').all_inner_texts() == ['45 ms','43 ms','1.54×','25 ms','1.6×']
+    assert await root.locator('.range-mark').count()==3
+    assert await overview.locator('[data-phase="new"] td.num').all_inner_texts()==['N/A','0 ms','N/A','N/A','N/A']
+    assert await overview.locator('[data-phase="part"] [aria-label*="have gaps"]').count()==3
+    await page.click('[data-stat=total]')
+    assert await root.locator('td.num').all_inner_texts() == ['180 ms','172 ms','1.54×','75 ms','1.6×']
+    await page.click('[data-mode=share]')
+    assert await root.locator('td.num').all_inner_texts() == ['100%','100%','1.54×','100%','1.6×']
+    value=await overview.locator('[data-phase="part"] td.num').first.inner_text()
+    assert value == await page.evaluate('TX.fmtPct(4*0.2/180)'),value
+    await page.click('[data-phase-view=violins]')
+    assert await page.locator('#scales').is_visible()
+    labels=await page.locator('#v-over g').filter(has=page.locator('title')).all_text_contents()
+    assert any('observations · total100%' in label for label in labels),labels
+    await page.click('[data-stat=mean]')
+    assert 'observations · mean100%' in await page.locator('#v-over').text_content()
+    await page.click('[data-mode=ms]')
+    await page.click('[data-stat=median]')
+    await page.click('[data-phase-view=table]')
+    assert await root.locator('td.num').all_inner_texts()==['45 ms','40 ms','1.54×','25 ms','1.6×']
+    original=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
+    btn=overview.locator('[data-sort="right"]')
+    for direction in ['descending','ascending','none']:
+        await btn.click()
+        assert await btn.locator('..').get_attribute('aria-sort') == direction
+        ids=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
+        assert ids.index('part') < ids.index('step')
+        if direction=='descending': assert ids.index('parse') < ids.index('part') < ids.index('new')
+        if direction=='ascending': assert ids.index('new') < ids.index('part') < ids.index('parse')
+        if direction=='none': assert ids==original
+    await overview.locator('[data-sort="ratio:dataset:A"]').click()
+    await overview.locator('[data-level="none"]').click()
+    assert not await overview.locator('[data-phase="step"]').count()
+    await overview.locator('[data-level="more"]').click()
+    assert await overview.locator('[data-phase="step"]').is_visible()
     await overview.locator('[data-toggle="part"]').click()
     assert not await overview.locator('[data-phase="step"]').count()
     await overview.locator('[data-toggle="part"]').click()
@@ -105,15 +141,23 @@ async def check(browser, path):
     assert abs(pooled-((10+30+15)/3+(60+35)/2)/2)<1e-9
     await page.get_by_label('P',exact=True).select_option('off')
     assert await overview.locator('thead th').count()==2
-    assert await page.locator('[data-tab=compare]').is_disabled()
+    await page.click('[data-tab=profile]')
+    assert await page.locator('[data-prof=compare]').is_disabled()
+    await page.get_by_label('A',exact=True).select_option('marker')
+    await page.get_by_label('M',exact=True).select_option('off')
+    await page.click('[data-tab=violins]')
+    assert await overview.locator('thead th').count()==2
+    assert not await overview.locator('th.phase-ratio').count()
+    await page.get_by_label('M',exact=True).select_option('left')
+    await page.click('[data-tab=profile]')
     await page.get_by_label('Other',exact=True).select_option('right')
-    await page.click('[data-tab=compare]')
+    await page.click('[data-prof=compare]')
     assert await page.evaluate('TX.flame.profileModel().sync.rects.length') == 0
     assert not await page.locator('#flame select').count()
     await select.click()
     await page.locator('[data-preset-load="0"]').click()
     await page.locator('[data-preset-close]').click()
-    await page.locator('[data-tab=compare]').click()
+    await page.locator('[data-prof=compare]').click()
     await select.click()
     async def name(button,value):
         await page.locator(button).click()

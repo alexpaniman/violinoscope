@@ -64,7 +64,7 @@
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);
-    else if (S.view === 'phase-overview') X.comparison.renderOverview();
+    else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
@@ -74,22 +74,22 @@
   // where the time goes, merged: its table, its flame graph, and, while a span is picked, its callers and callees.
   // All profile graphs share the flame view; only the table uses the spans view.
   X.go = (tab, mode) => {
+    if (tab === 'violins' && mode) S.phaseView = mode;
+    if (tab === 'profile' && !mode) mode = S.compareFlame ? 'compare' : S.prof === 'compare' ? 'flame' : S.prof;
+    if (tab === 'profile' && mode === 'compare' && !canCompare()) mode = 'flame';
     if (tab === 'profile' && ['callers', 'callees'].includes(mode)) {
       S.profileRoot = S.name || S.profileRoot;
       if (S.profileRoot === null) mode = 'table';
     }
     if (mode && tab === 'timeline') S.tl = mode;
     if (mode && tab === 'profile') S.prof=mode;
-    if (tab==='compare') S.compareFlame=true;
-    if (tab==='profile') S.compareFlame=false;
+    if (tab === 'profile') S.compareFlame = S.prof === 'compare';
     S.tab = tab;
     const flame = S.flame, spans = S.spansMode;
-    if (tab === 'violins') S.view = 'violins';
+    if (tab === 'violins') S.view = S.phaseView === 'table' ? 'phase-overview' : 'violins';
     else if (tab === 'timeline' && S.tl === 'waterfall') S.view = 'timeline';
     else if (tab === 'timeline') { S.view = 'flame'; S.flame = 'time'; }
-    else if (tab === 'compare') { S.view='flame'; S.flame='heavy'; }
-    else if (tab === 'overview') S.view='phase-overview';
-    else if (['flame', 'callers', 'callees'].includes(S.prof)) { S.view = 'flame'; S.flame = 'heavy'; }
+    else if (['compare', 'flame', 'callers', 'callees'].includes(S.prof)) { S.view = 'flame'; S.flame = 'heavy'; }
     else { S.view = 'spans'; S.spansMode = S.prof; }
     for (const id of ['violins', 'timeline', 'flame', 'spans','phase-overview']) $(id).hidden = id !== S.view;
     if (S.view !== 'violins') X.violins.closeMenu();
@@ -100,10 +100,14 @@
     X.render();
   };
 
+  const canCompare = () => ['left', 'right'].every(side => Object.values(S.side).includes(side));
+
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
     X.report.refresh();
-    document.querySelector('[data-tab="compare"]').disabled = !Object.values(S.side).includes('left') || !Object.values(S.side).includes('right');
+    document.querySelector('[data-prof="compare"]').disabled = !canCompare();
+    press('#phase-modes button', d => d.phaseView === S.phaseView);
+    press('#statistics button', d => d.stat === S.stat);
     press('#views button', (d) => d.tab === S.tab);
     press('#modes button', (d) => d.mode === S.mode);
     press('#scales button', (d) => (d.linear === 'true') === S.linear);
@@ -115,7 +119,7 @@
     const curved = document.querySelector('#scales [data-linear="false"]');
     curved.textContent = S.mode === 'share' ? 'Square root' : 'Log';
     curved.title = S.mode === 'share' ? 'Square root: spreads out the small shares, and still shows 0% (L)' : 'Logarithmic (L)';
-    document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
+    document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView) || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
     if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
   }
 
@@ -126,7 +130,6 @@
     const html = `<i class="span-glyph"></i><b>${esc(S.name)}</b>`;
     if ($('name-text').innerHTML !== html) $('name-text').innerHTML = html;
     $('name-text').title = `${S.name}: picked, and marked in the table, the flame graph and the Timeline; click for its callers and callees`;
-    syncControls();
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -144,7 +147,7 @@
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
     if (S.view === 'spans') X.spans.render();
-    if (S.view === 'phase-overview') X.comparison.renderOverview();
+    if (S.view === 'phase-overview') X.phaseTable.render();
     X.timeline.selectionChanged(opts && opts.keepWindow);
     X.nav.draw();
     if (!$('rangecard').hidden) renderCard();
@@ -652,6 +655,8 @@
     });
     document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => X.go(b.dataset.tab)));
     document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { S.mode = b.dataset.mode; X.render(); }));
+    document.querySelectorAll('#phase-modes button').forEach(b => b.addEventListener('click', () => X.go('violins', b.dataset.phaseView)));
+    document.querySelectorAll('#statistics button').forEach(b => b.addEventListener('click', () => { S.stat = b.dataset.stat; X.render(); }));
     document.querySelectorAll('#scales button').forEach((b) => b.addEventListener('click', () => { S.linear = b.dataset.linear === 'true'; X.render(); }));
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
     document.querySelectorAll('#timeline-order button').forEach(b => b.addEventListener('click', () => X.nav.arrange(b.dataset.timeline)));
@@ -748,10 +753,12 @@
       if ((e.key === 'Delete' || e.key === 'Backspace') && S.view === 'violins' && X.picked.size) { X.edit.removePicked(); e.preventDefault(); return; }
       if (S.view === 'flame' && X.flame.key(e)) { e.preventDefault(); return; }
       if (S.view === 'timeline' && (e.key === 'f' || e.key === 'F')) { X.nav.fitAll(); e.preventDefault(); return; }
-      if (S.view === 'violins') {
-        if (e.key === 'f' || e.key === 'F') X.violins.fit();
+      if (S.tab === 'violins') {
         if (e.key === '1') { S.mode = 'share'; X.render(); }
         if (e.key === '2') { S.mode = 'ms'; X.render(); }
+      }
+      if (S.view === 'violins') {
+        if (e.key === 'f' || e.key === 'F') X.violins.fit();
         if (e.key === 'l' || e.key === 'L') { S.linear = !S.linear; X.render(); }
       }
     });

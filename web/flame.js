@@ -23,7 +23,7 @@
   let win = null;            // the stretch on screen, in display units: the shared one by time, heavyWin in left heavy
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
-  const profileKey = () => S.tab==='compare' ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
+  const profileKey = () => (S.tab === 'profile' && S.prof === 'compare') ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
   let scrollY = 0, dirty = 0, hot = null, spanHi = null, mergeTimer = 0, pendingFocus = null;
 
   function init() {
@@ -99,13 +99,10 @@
     if (chartCache.has(i)) return chartCache.get(i);
     const raw = X.rawSpans(i);
     if (!raw) return null;
-    const {flat:f,flow,names} = raw, parts = new Int32Array(f.length/5), asyncRows = [], levels = [];
-    let maxDepth = 0;
+    const {flat:f,flow} = raw, parts = new Int32Array(f.length/5), levels = [];
     for (let r=0; r<f.length/5; r++) {
-      if (!flow.root[r]) maxDepth = Math.max(maxDepth,flow.depth[r]);
       parts[r] = X.layout.partOfRow(i,r);
       if (!flow.root[r]) (levels[flow.depth[r]] ||= []).push(r);
-      if (flow.root[r]) asyncRows.push(r);
     }
     const index = levels.map(rows => {
       rows.sort((a,b)=>f[a*5+2]-f[b*5+2] || a-b);
@@ -113,7 +110,7 @@
       rows.forEach((r,k)=>{reach[k]=Math.max(k ? reach[k-1] : -Infinity,f[r*5+2]+f[r*5+3]);});
       return {rows:Int32Array.from(rows),reach};
     });
-    const value = {...raw, levels:index, parts, asyncRows:Int32Array.from(asyncRows), maxDepth, links:raw.tree.links || []};
+    const value = {...raw, levels:index, parts, asyncRows:flow.asyncRows, maxDepth:flow.mainDepth, links:raw.tree.links || []};
     chartCache.set(i,value); return value;
   }
   function* visibleRows(sp, l, a, scale) {
@@ -172,7 +169,7 @@
   // spans that overlap add up. Everything in view is merged once (M.merged); a selection only merges its own spans.
   // dur, inner and n read a node's time, its children's, and its count, for what is shown.
   function mergeHeavy() {
-    if (S.tab === 'compare') {
+    if ((S.tab === 'profile' && S.prof === 'compare')) {
       const c=X.comparison.selection(), {root}=X.comparison.paths(c.pairs);
       const empty = () => ({depth:-1,kids:new Map(),part:-1});
       const nodes=[empty()], trackRoots=[];
@@ -948,7 +945,7 @@
   function render() {
     W = root.clientWidth; H = root.clientHeight;
     if (!W || !H) return;
-    canvas.setAttribute('aria-label', S.tab==='compare' ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
+    canvas.setAttribute('aria-label', (S.tab === 'profile' && S.prof === 'compare') ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
     model();
     if (S.flame === 'heavy' && M.heavy && M.heavy.sel !== S.sel) M.heavy = null;
     fitHeavy();
