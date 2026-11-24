@@ -11,16 +11,13 @@
 
   let root, head, rowsEl, gridEl, layerEl;
   let M = null;              // every row the folding leaves, in order, with its display times
-  let rows = null;           // the rows in the stretch shown: indices into M
   let hi = null;             // the span picked: compilation and row
   let pending = null;        // a compilation whose rows to bring up when the view next opens
   let pickedHere = false;    // the selection came from a row here, which is on screen already
-  const folded = new Set();  // spans folded into themselves, by key()
+  const folded = new Map();  // Unit -> folded span rows
   let level = Infinity;      // the depth the fold buttons last showed down to
   let frame = 0, rebuildTimer = 0;
-  let critical = false;
-
-  const key = (i, r) => i * 1e6 + r;
+  let critical = !X.meta.sampled_cpu;
 
   function init() {
     root = $('timeline');
@@ -28,6 +25,7 @@
       + X.foldButtons() + '</span><button class="tl-critical-toggle" aria-pressed="false" title="Highlight the recorded critical path; ordinary calls are assumed sequential">Critical path</button></div><div class="tl-ticks" title="Time since the first span in view began; each run counts from its own"></div></div></div>'
       + '<div class="tl-rows"><div class="tl-grid"></div><div class="tl-layer"></div></div>';
     head = root.firstChild;
+    head.querySelector('.tl-critical-toggle').setAttribute('aria-pressed', String(critical));
     if (X.meta.sampled_cpu) {
       head.querySelector('.tl-critical-toggle').hidden = true;
       head.querySelector('.tl-th').textContent = 'Stack segment';
@@ -42,14 +40,14 @@
     root.tabIndex = 0;
     root.addEventListener('scroll', () => schedule());
     root.addEventListener('wheel', e => {
-      if (!rows || e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (!M || e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
       const g = scrollGeometry(), scale = e.deltaMode === 1 ? ROW : e.deltaMode === 2 ? g.view : 1;
       scrollToOffset(g.v + e.deltaY * scale);
       schedule();
     }, {passive:false});
     root.addEventListener('keydown', e => {
-      if (!rows || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,textarea,[contenteditable]')) return;
+      if (!M || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,textarea,[contenteditable]')) return;
       const g = scrollGeometry(), targets = {ArrowUp:g.v-ROW, ArrowDown:g.v+ROW,
         PageUp:g.v-g.view, PageDown:g.v+g.view, Home:0, End:g.total};
       if (!(e.key in targets)) return;
@@ -60,7 +58,7 @@
       if (S.view === 'timeline' && M) {
         clearTimeout(rebuildTimer);
         rebuildTimer = setTimeout(() => rebuild(), 250);
-      } else if (X.chunksLoaded() === X.chunkCount) warm();
+      }
     });
     X.on('name', () => { if (S.view === 'timeline') schedule(); });
     // The shared stretch moved: list what is in it; a compilation shown brings its rows up.
@@ -69,7 +67,6 @@
       if (opts.unit !== undefined) pending = opts.unit;
       if (S.view !== 'timeline' || !M) return;
       if (opts.animating) { schedule(); return; }
-      filter();
       bringUp();
       if (opts.focus) {
         const k = rowIndex(opts.focus.unit, opts.focus.row);
@@ -86,7 +83,7 @@
       if (fold) { toggle(Number(fold.dataset.fold)); return; }
       const el = e.target.closest('[data-j]');
       if (!el || !M) return;
-      const j = Number(el.dataset.j), unit = M.U[j], row = M.R[j];
+      const {unit,row} = rowAt(Number(el.dataset.j));
       hi = hi && hi.unit === unit && hi.row === row ? null : { unit, row };
       pickedHere = true;
       X.select(unit, { keepWindow: true });
@@ -97,9 +94,9 @@
     layerEl.addEventListener('dblclick', (e) => {
       const el = e.target.closest('[data-j]');
       if (!el || !M || e.target.closest('[data-fold]')) return;
-      const j = Number(el.dataset.j), pad = Math.max((M.D1[j] - M.D0[j]) * 0.05, 1e-3);
+      const {unit,row,start,end} = rowAt(Number(el.dataset.j)), pad = Math.max((end-start)*0.05, 1e-3);
       window.getSelection()?.removeAllRanges();
-      X.nav.set(M.D0[j] - pad, M.D1[j] + pad, { animate: true, push: true, focus: { unit: M.U[j], row: M.R[j] } });
+      X.nav.set(start-pad, end+pad, { animate: true, push: true, focus: {unit,row} });
     });
     layerEl.addEventListener('pointermove', (e) => {
       const el = e.target.closest('[data-j]');
@@ -119,8 +116,10 @@
     head.addEventListener('click', (e) => {
       const b = e.target.closest('[data-level]');
       if (!b || !M) return;
-      const deepest = M.maxDepth, now = Math.min(level, deepest);
-      setLevel({ none: 0, less: Math.max(0, now - 1), more: now + 1 >= deepest ? Infinity : now + 1, all: Infinity }[b.dataset.level]);
+      if (b.dataset.level === 'all') { setLevel(Infinity); return; }
+      if (b.dataset.level === 'none') { setLevel(0); return; }
+      const deepest = M.units.reduce((max,i) => Math.max(max,treeOf(i)?.maxDepth ?? 0),0), now = Math.min(level, deepest);
+      setLevel(b.dataset.level === 'less' ? Math.max(0,now-1) : now+1 >= deepest ? Infinity : now+1);
     });
   }
 
@@ -137,65 +136,56 @@
     if (!chunk) return null;
     const tree = chunk.trees[i - u.k * X.meta.chunk], flat = tree.rows, n = flat.length / 5;
     const depth = new Int16Array(n), size = new Int32Array(n).fill(1), kids = new Int32Array(n);
-    let end = 0, maxDepth = 0;
+    let maxDepth = 0;
     for (let r = 0; r < n; r++) {
       const p = flat[5 * r + 1];
       depth[r] = p >= 0 ? depth[p] + 1 : 0;
       maxDepth = Math.max(maxDepth, depth[r]);
-      end = Math.max(end, (flat[5 * r + 2] + flat[5 * r + 3]) / 1000);
     }
     // Rows are in tree order, so a span's descendants follow it.
     for (let r = n - 1; r > 0; r--) { const p = flat[5 * r + 1]; size[p] += size[r]; kids[p]++; }
-    t = { tree, flat, names: chunk.names, links: tree.links || [], flow: X.traceFlows(tree), n, depth, size, kids, end, maxDepth };
+    t = { tree, flat, names: chunk.names, links: tree.links || [], flow: X.traceFlows(tree), n, depth, size, kids, maxDepth };
     trees.set(i, t);
     return t;
   }
 
+  // Open trees already have their display order on disk. Index one offset per unit.
+  // Only a folded tree needs a mapping from visible rows to recorded rows.
   function build() {
-    const nav = X.nav.model(), units = nav.units;
-    let n = 0;
-    for (const i of units) { const t = treeOf(i); n += t ? t.n : 1; }
-    const U = new Int32Array(n), R = new Int32Array(n), D0 = new Float64Array(n), D1 = new Float64Array(n);
-    let k = 0, maxDepth = 0;
-    const unitRows = new Map();
-    for (const i of units) {
-      const u = data.units[i], base = nav.start[i], t = treeOf(i);
-      const first = k;
-      if (!t) { U[k] = i; R[k] = 0; D0[k] = base; D1[k] = base + u.ms; k++; unitRows.set(i, [first,k]); continue; }
-      maxDepth = Math.max(maxDepth, t.maxDepth);
-      for (let r = 0; r < t.n; r++) {
-        const s = t.flat[5 * r + 2] / 1000;
-        U[k] = i; R[k] = r; D0[k] = base + s; D1[k] = base + s + t.flat[5 * r + 3] / 1000; k++;
-        if (folded.has(key(i, r))) r += t.size[r] - 1;
+    const nav = X.nav.model(), units = nav.units, offsets = new Float64Array(units.length+1);
+    const visible = new Map();
+    for (let k = 0; k < units.length; k++) {
+      const i = units[k], closed = folded.get(i);
+      let count = (X.rawSpans(i)?.flat.length ?? 5)/5;
+      if (closed?.size) {
+        const t = treeOf(i), rows = [];
+        for (let r = 0; r < count; r++) {
+          rows.push(r);
+          if (closed.has(r)) r += t.size[r]-1;
+        }
+        visible.set(i, rows);
+        count = rows.length;
       }
-      unitRows.set(i, [first,k]);
+      offsets[k+1] = offsets[k]+count;
     }
-    return { unitRows, key: nav.key, nav, units, U: U.subarray(0, k), R: R.subarray(0, k), D0: D0.subarray(0, k), D1: D1.subarray(0, k), n: k, maxDepth };
+    return {key:nav.key, nav, units, offsets, visible, n:offsets[units.length]};
   }
-
-  // Once every file is in, the trees are read and the rows laid out while the page is idle, a slice at a time, so
-  // the view opens at once.
-  function warm() {
-    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
-    let i = 0;
-    const step = (deadline) => {
-      while (i < data.units.length && (!deadline || deadline.timeRemaining() > 2)) treeOf(i++);
-      if (i < data.units.length) idle(step);
-      else if (S.view !== 'timeline' && (!M || M.key !== X.nav.model().key)) M = build();
-    };
-    idle(step);
-  }
-
-  // The rows in the stretch shown.
-  function filter() {
-    if(!rows||rows.length!==M.n)rows=Int32Array.from({length:M.n},(_,i)=>i);
+  function rowAt(j) {
+    let lo = 0, hi = M.units.length;
+    while (lo+1 < hi) {
+      const mid = Math.floor((lo+hi)/2);
+      if (M.offsets[mid] <= j) lo = mid; else hi = mid;
+    }
+    const unit = M.units[lo], local = j-M.offsets[lo], row = M.visible.get(unit)?.[local] ?? local;
+    const t = treeOf(unit), start = M.nav.start[unit] + (t ? t.flat[row*5+2]/1000 : 0);
+    const end = start + (t ? t.flat[row*5+3]/1000 : data.units[unit].ms);
+    return {unit,row,start,end};
   }
 
   // The model again, keeping the row at the top of the list where it is.
   function rebuild() {
     const anchor = topRow();
     M = build();
-    filter();
     if (anchor) {
       const t = treeOf(anchor.unit);
       // A collapsed ancestor can replace the old top row. Keep its screen offset.
@@ -214,32 +204,41 @@
     if (Number.isFinite(to)) {
       for (const i of M.units) {
         const t = treeOf(i);
-        if (t) for (let r = 0; r < t.n; r++) if (t.depth[r] === to && t.kids[r]) folded.add(key(i, r));
+        if (!t || t.maxDepth <= to) continue;
+        const closed = new Set();
+        for (let r = 0; r < t.n; r++) if (t.depth[r] === to && t.kids[r]) closed.add(r);
+        if (closed.size) folded.set(i, closed);
       }
     }
     rebuild();
   }
 
   function toggle(j) {
-    const k = key(M.U[j], M.R[j]);
-    if (folded.has(k)) folded.delete(k); else folded.add(k);
+    const {unit,row} = rowAt(j), closed = folded.get(unit) || new Set();
+    if (closed.has(row)) closed.delete(row); else closed.add(row);
+    if (closed.size) folded.set(unit, closed); else folded.delete(unit);
     rebuild();
   }
 
   // The rows of a compilation just shown, at the top of the list.
   function bringUp() {
-    if (pending === null || !rows) return;
+    if (pending === null || !M) return;
     const i = pending;
     pending = null;
-    const range = M.unitRows.get(i);
-    if (range) scrollToRow(range[0]);
+    const k = M.nav.pos.get(i);
+    if (k !== undefined) scrollToRow(M.offsets[k]);
   }
   function rowIndex(unit, row) {
-    const range = M.unitRows.get(unit);
-    if (!range) return -1;
-    let [lo, hi] = range;
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (M.R[mid] < row) lo = mid + 1; else hi = mid; }
-    return lo < range[1] && M.R[lo] === row ? lo : -1;
+    const k = M.nav.pos.get(unit);
+    if (k === undefined || row < 0) return -1;
+    const offset = M.offsets[k], rows = M.visible.get(unit);
+    if (!rows) return offset+row < M.offsets[k+1] ? offset+row : -1;
+    let lo = 0, hi = rows.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1;
+      if (rows[mid] < row) lo = mid+1; else hi = mid;
+    }
+    return rows[lo] === row ? offset+lo : -1;
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -247,7 +246,7 @@
   // use logical pixels, independent of the browser's scroll-height limit.
   let logicalTop = 0, physicalTop = 0;
   function scrollGeometry() {
-    const total = rows.length * ROW, height = Math.min(total, MAXH), view = Math.max(1, root.clientHeight - head.offsetHeight);
+    const total = M.n * ROW, height = Math.min(total, MAXH), view = Math.max(1, root.clientHeight - head.offsetHeight);
     const s = clamp(root.scrollTop - rowsEl.offsetTop + head.offsetHeight, 0, Math.max(0, height - view));
     if (root.scrollTop !== physicalTop) {
       logicalTop = height > view ? s * (Math.max(0, total - view) / Math.max(1, height - view)) : 0;
@@ -257,13 +256,13 @@
     return { total, height, view, s, v:logicalTop };
   }
   function topRow() {
-    if (!M || !rows || !rows.length) return null;
-    const g = scrollGeometry(), k = clamp(Math.floor(g.v / ROW), 0, rows.length - 1);
-    return { unit: M.U[rows[k]], row: M.R[rows[k]], offset:k * ROW - g.v };
+    if (!M || !M.n) return null;
+    const g = scrollGeometry(), k = clamp(Math.floor(g.v / ROW), 0, M.n - 1);
+    return {...rowAt(k), offset:k*ROW-g.v};
   }
   function scrollToOffset(v) {
-    rowsEl.style.height = `${Math.min(rows.length * ROW, MAXH) + 8}px`;
-    const total = rows.length * ROW, height = Math.min(total, MAXH), view = Math.max(1, root.clientHeight - head.offsetHeight);
+    rowsEl.style.height = `${Math.min(M.n * ROW, MAXH) + 8}px`;
+    const total = M.n * ROW, height = Math.min(total, MAXH), view = Math.max(1, root.clientHeight - head.offsetHeight);
     logicalTop = clamp(v, 0, Math.max(0, total - view));
     const s = total > view ? logicalTop * Math.max(0, height - view) / (total - view) : 0;
     root.scrollTop = s + rowsEl.offsetTop - head.offsetHeight;
@@ -281,18 +280,17 @@
     root.style.top = `${X.contentTop()}px`;
     root.style.setProperty('--name', `${clamp(Math.round(root.clientWidth * 0.3), 240, 420)}px`);
     if (!M || M.key !== X.nav.model().key) { M = build(); X.prefetchChunks(); }
-    filter();
     bringUp();
     draw();
   }
 
-  function draw() {
-    if (S.view !== 'timeline' || !M || !rows) return;
-    const T = X.T, w = X.nav.win(), span = w[1] - w[0];
-    rowsEl.style.height = `${Math.min(rows.length * ROW, MAXH) + 8}px`;
+  let axisNav, axisStart, axisEnd, axisWidth;
+  function drawAxis(w, span) {
     // Ticks on the axis and through the rows, around each run's title; a folded idle stretch is only a break in the
     // axis, and where one run ends and the next begins a line runs down through the rows.
     const ticks = head.querySelector('.tl-ticks'), tw = ticks.clientWidth;
+    if (axisNav === M.nav && axisStart === w[0] && axisEnd === w[1] && axisWidth === tw) return;
+    axisNav = M.nav; axisStart = w[0]; axisEnd = w[1]; axisWidth = tw;
     const labels = X.runLabels(M.nav, w[0], w[1], tw);
     let marks = '', lines = '';
     // Time since the first compilation in view began: in a waterfall it is durations that are read, not the clock.
@@ -314,14 +312,21 @@
     ticks.innerHTML = marks;
     for (const d of X.nav.unitBreaks(w[0], w[1], tw)) lines += `<s style="left:${pct((d-w[0])/span*100)}"></s>`;
     gridEl.innerHTML = lines;
+  }
+
+  function draw() {
+    if (S.view !== 'timeline' || !M) return;
+    const T = X.T, w = X.nav.win(), span = w[1] - w[0];
+    rowsEl.style.height = `${Math.min(M.n * ROW, MAXH) + 8}px`;
+    drawAxis(w, span);
     // Only the rows on screen, and a few around them.
     const g = scrollGeometry();
-    const a = Math.max(0, Math.floor(g.v / ROW) - 8), b = Math.min(rows.length, Math.ceil((g.v + g.view) / ROW) + 8);
+    const a = Math.max(0, Math.floor(g.v / ROW) - 8), b = Math.min(M.n, Math.ceil((g.v + g.view) / ROW) + 8);
     const html = [], at = new Map();
-    for (let k = a; k < b; k++) {
-      const j = rows[k], y = g.s + k * ROW - g.v;
-      html.push(rowHtml(j, y, T, w));
-      if (M.U[j] === S.sel) at.set(M.R[j], { j, y });
+    for (let j = a; j < b; j++) {
+      const y = g.s + j*ROW-g.v, span = rowAt(j);
+      html.push(rowHtml(j, span, y, T, w));
+      if (span.unit === S.sel) at.set(span.row, {...span,y});
     }
     layerEl.innerHTML = html.length ? html.join('') + flowsHtml(at, g, w) : '<p class="tl-empty">No spans in this stretch of time.</p>';
   }
@@ -338,7 +343,7 @@
       if (!t.links[k + 2]) continue;
       const a = at.get(t.links[k]), b = at.get(t.links[k + 1]);
       if (!a || !b) continue;
-      let x1 = xOf(M.D1[b.j]), x2 = xOf(t.links[k + 2] === 2 ? M.D0[a.j] : M.D1[a.j]);
+      let x1 = xOf(b.end), x2 = xOf(t.links[k + 2] === 2 ? a.start : a.end);
       const y1 = b.y - g.s + ROW / 2, y2 = a.y - g.s + ROW / 2, near = Math.abs(x2 - x1) < 24;
       // Nearly coincident endpoints bow left without moving their causal timestamps.
       const d = near ? -18 : Math.max(10, (x2 - x1) / 2), c1 = x1 + d, c2 = near ? x2 + d : x2 - d, s = x2 >= c2 ? 1 : -1;
@@ -350,6 +355,12 @@
 
   const pct = (v) => `${v.toFixed(3)}%`;
   function criticalIntervals(t, r, collapsed) {
+    const cache = t.criticalRows ??= new Map();
+    const index = 2*r + Number(collapsed);
+    if (!cache.has(index)) cache.set(index, computeCriticalIntervals(t, r, collapsed));
+    return cache.get(index);
+  }
+  function computeCriticalIntervals(t, r, collapsed) {
     const cp = X.criticalPath(t.tree, t.flow), f = t.flat, a = f[r*5+2], b = a+f[r*5+3];
     const source = collapsed ? [...cp.segments].filter(([fr]) => fr === t.flow.root[r] || (fr > r && fr < r+t.size[r])).flatMap(([,spans]) => spans)
       : cp.segments.get(t.flow.root[r]) || [];
@@ -387,15 +398,15 @@
     return `<span class="tl-dur in" style="right:${pct(clamp(100 - x1, 0, 100))}">${text}</span>`;
   }
 
-  function rowHtml(j, y, T, w) {
-    const i = M.U[j], r = M.R[j], t = treeOf(i), u = data.units[i], span = w[1] - w[0];
+  function rowHtml(j, {unit:i,row:r,start,end}, y, T, w) {
+    const t = treeOf(i), u = data.units[i], span = w[1] - w[0];
     const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i, r), depth = t ? t.depth[r] : 0;
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
-    const x0 = (M.D0[j] - w[0]) / span * 100, x1 = (M.D1[j] - w[0]) / span * 100;
-    const isFolded = folded.has(key(i, r)), kids = t ? t.kids[r] : 0;
+    const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
+    const isFolded = folded.get(i)?.has(r) ?? false, kids = t ? t.kids[r] : 0;
     let highlight = '';
-    if (critical && t) {
+    if (critical && t && x1 > 0 && x0 < 100) {
       const base = M.nav.start[i];
       for (const [a,b] of criticalIntervals(t,r,isFolded)) {
         const x = clamp((base+a/1000-w[0])/span*100,0,100), end = clamp((base+b/1000-w[0])/span*100,0,100);
@@ -417,11 +428,11 @@
       + `<div class="tl-name" style="padding-left:${4 + depth * INDENT}px">${tw}${label}`
       + `${isFolded && t ? `<em>${t.size[r] - 1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
       + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(x0)};width:${pct(Math.max(0, x1 - x0))};--c:${color};--f:${X.mix(color, T.bg, 0.82)}"></span>`
-      + `${highlight}${durLabel(x0, x1, X.fmtUs(M.D1[j] - M.D0[j]))}</div></div>`;
+      + `${highlight}${durLabel(x0, x1, X.fmtUs(end - start))}</div></div>`;
   }
 
   function tipFor(j) {
-    const i = M.U[j], r = M.R[j], u = data.units[i], t = treeOf(i);
+    const {unit:i,row:r} = rowAt(j), u = data.units[i], t = treeOf(i);
     const criticalNote = critical && t ? (() => {
       const cp = X.criticalPath(t.tree,t.flow);
       return cp.reasons.length ? `Critical path estimate: ${cp.reasons.join('; ')}` : 'Critical path: sequential calls with recorded dependencies';

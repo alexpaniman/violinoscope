@@ -1,0 +1,166 @@
+// Measured phase values. A missing selector has no observation. A recorded zero counts.
+(function () {
+  'use strict';
+  const X = window.TX, S = X.S, region = X.$('phase-overview');
+  function samples(col, units, mode, stat) {
+    const available = col.root ? null : X.layout.availability(col.id);
+    const values = stat === 'median' ? [] : null;
+    let sum = 0, duration = 0, count = 0;
+    for (const i of units) {
+      if (available && !available[i]) continue;
+      const ms = X.colMs(i, col, true), total = X.data.units[i].ms;
+      if (mode === 'share' && stat !== 'total' && !total) continue;
+      const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
+      sum += value;
+      duration += total;
+      count++;
+      if (values) values.push(value);
+    }
+    const value = !count ? NaN : values ? X.median(values) : stat === 'mean' ? sum/count :
+      mode === 'share' ? (duration ? sum/duration : NaN) : sum;
+    return {value, count};
+  }
+  function format(value, mode) {
+    return Number.isFinite(value) ? mode === 'share' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
+  }
+  X.phaseStats = {samples, format};
+
+  function groups() {
+    const view = X.unitsInView(true), out = [];
+    function add(key, name, units) {
+      if (S.sel !== null) {
+        const match = X.comparison.queryKey(S.sel);
+        units = units.filter(i => match === null ? i === S.sel : X.comparison.queryKey(i) === match);
+      }
+      out.push({key, name, units, queries:X.comparison.byQuery(units).queries});
+    }
+    for (const side of ['left','right']) {
+      const name = X.sideNames(side);
+      if (name) add(side, name, view[side]);
+    }
+    for (const {id} of X.report.groups()) {
+      if (['marker','leftOutlines','rightOutlines'].includes(S.side[id]))
+        add('dataset:'+id, X.groupName(id), view.outlines.get(id) || view.markers.get(id) || []);
+    }
+    return out;
+  }
+  // Each shared query has one vote. For totals, sum the per-query mean times:
+  // duplicate samples on one side must not manufacture a speedup.
+  function paired(col, left, other) {
+    const l = [], r = [], stat = S.stat === 'median' ? 'median' : 'mean';
+    for (const [key, units] of other.queries) {
+      if (!left.queries.has(key)) continue;
+      const a = samples(col, left.queries.get(key), 'ms', stat).value;
+      const b = samples(col, units, 'ms', stat).value;
+      if (Number.isFinite(a) && Number.isFinite(b)) { l.push(a); r.push(b); }
+    }
+    const sum = values => values.reduce((a,b) => a+b, 0);
+    const reduce = stat === 'median' ? X.median : sum;
+    return {speed:l.length ? reduce(l)/reduce(r) : NaN, count:l.length};
+  }
+  function continuity(id, units) {
+    let positive = 0, scattered = 0;
+    for (const i of units) {
+      const segments = X.layout.segmentCount(i,id);
+      if (segments) positive++;
+      if (segments > 1) scattered++;
+    }
+    if (!positive) return '';
+    const hint = scattered ? `${scattered} of ${positive} recorded ranges have gaps` :
+      `One continuous interval in all ${positive} recorded ranges`;
+    return `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(scattered?'ellipsis':'check',13)}</span>`;
+  }
+
+  let cachedKey, model, markup, order = null;
+  function tableModel() {
+    const key = JSON.stringify([X.layout.version, X.viewKey(), S.sel, S.mode, S.stat]);
+    if (cachedKey === key) return model;
+    const columns = groups(), left = columns.find(c => c.key === 'left');
+    const children = new Map(), rows = X.columnsFor().map(col => {
+      const id = col.root ? X.layout.rootKey() : col.id;
+      const row = {col, id, depth:col.root ? 0 : X.data.columns[col.base].depth, cells:new Map()};
+      for (const group of columns) {
+        const observed = samples(col, group.units, S.mode, S.stat);
+        row.cells.set(group.key, {...observed, mark:continuity(id,group.units)});
+        if (left && group !== left) row.cells.set('ratio:'+group.key, paired(col,left,group));
+      }
+      if (!children.has(col.parent)) children.set(col.parent,[]);
+      children.get(col.parent).push(row);
+      return row;
+    });
+    cachedKey = key;
+    return model = {columns, left, children, rows};
+  }
+  function sortRows(rows) {
+    if (!order) return rows;
+    const {key,dir} = order;
+    if (key === 'phase') return [...rows].sort((a,b) => dir*a.col.label.localeCompare(b.col.label));
+    function value(row) {
+      const cell = row.cells.get(key);
+      return cell?.speed ?? cell?.value ?? NaN;
+    }
+    return [...rows].sort((a,b) => {
+      const x = value(a), y = value(b);
+      return Number.isNaN(x) || Number.isNaN(y) ? Number.isNaN(x)-Number.isNaN(y) : dir*(x-y);
+    });
+  }
+  function render() {
+    region.style.top = X.contentTop()+'px';
+    if (!X.layout.ready) { region.textContent = 'Reading span data…'; return; }
+    const {columns, left, children} = tableModel();
+    if (!columns.length) { region.textContent = 'Select a dataset to see phases.'; return; }
+    const headers = [], rows = [];
+    const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
+    function header(key, name, title, cls) {
+      const dir = order?.key === key ? order.dir : 0;
+      const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
+      return `<th scope="col" class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
+    }
+    headers.push(header('phase','Phase','Sort phases by name','phase-name'));
+    for (const group of columns) {
+      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode==='share'?'share':'time'} for ${group.name}`,'num phase-group'));
+      if (left && group !== left) headers.push(header('ratio:'+group.key,'×',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
+    }
+    function visit(parent) {
+      for (const {col,id,depth,cells} of sortRows(children.get(parent) || [])) {
+        const open = X.layout.open(id), expandable = !col.root && X.layout.hasConfiguredChildren(id);
+        const name = expandable ? `<button type="button" data-toggle="${X.esc(id)}" aria-expanded="${open}">${X.icon(open?'chevron-down':'chevron-right',14)}${X.esc(col.label)}</button>` :
+          `<span class="phase-leaf">${X.esc(col.label)}</span>`;
+        const tds = [`<td class="phase-name" style="--depth:${depth}">${name}</td>`];
+        for (const group of columns) {
+          const {value,count,mark} = cells.get(group.key);
+          tds.push(`<td class="num phase-group" title="${count} observations"><span class="phase-value">${format(value,S.mode)}${mark}</span></td>`);
+          if (left && group !== left) {
+            const ratio = cells.get('ratio:'+group.key);
+            const method = S.stat==='median' ? 'median of query medians' : 'sum of query means';
+            tds.push(`<td class="num phase-ratio" title="Left / ${X.esc(group.name)} time · ${method} · ${ratio.count} matched queries">${X.comparison.speed(ratio)}</td>`);
+          }
+        }
+        rows.push(`<tr data-phase="${X.esc(id)}">${tds.join('')}</tr>`);
+        visit(col.id);
+      }
+    }
+    visit(null);
+    visit(X.ROOT2);
+    const html = `<table class="spans-table phase-table"><thead><tr>${headers.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    if (html !== markup || !region.firstElementChild) region.innerHTML = markup = html;
+  }
+  region.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const {sort,toggle,level} = button.dataset;
+    if (sort) {
+      const first = sort === 'phase' ? 1 : -1;
+      order = order?.key !== sort ? {key:sort,dir:first} : order.dir === first ? {key:sort,dir:-first} : null;
+      render();
+    } else if (toggle) {
+      if (X.layout.open(toggle)) X.layout.collapse(toggle); else X.layout.expand(toggle);
+    } else if (level) {
+      const depth = Math.max(1,...tableModel().rows.map(r=>r.depth));
+      X.layout.setDepth({none:1, all:Infinity, less:Math.max(1,depth-1), more:depth+1}[level]);
+    }
+    const attr = sort ? 'sort' : toggle ? 'toggle' : 'level';
+    region.querySelector(`[data-${attr}="${CSS.escape(button.dataset[attr])}"]`)?.focus({preventScroll:true});
+  });
+  X.phaseTable = {render};
+})();

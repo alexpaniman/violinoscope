@@ -42,22 +42,30 @@ it. The browser saves both libraries locally. Download the HTML to carry the dat
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
 Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
-**Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
+**Spans → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
 controls with Spans. The width represents the mean of the two profiles. Green means that the
 right side took less time. Orange means that it took more time. Stronger colours indicate larger
 ratios. Hover over a span for both times and the ratio.
 
-**Overview** shows the same phase tree as Phases. Expand a row to see its children. A tick beside
-a mean time means that each positive recording had one continuous interval for that phase.
-Three dots mean that at least one recording had gaps. Hover over the mark for the counts.
-With two filled sides the table also shows the speedup (left mean divided by right mean).
+**Phases → Table** shows the same tree as the violins. Each filled side gets one column.
+Each active outline or dots dataset gets its own column. Click a column header to sort
+siblings. Click again to reverse the order and a third time to restore layout order.
+Use the arrows beside **Phase** to fold or expand the tree. A tick indicates that every
+positive observation has one continuous interval. Three dots indicate a gap in at least one.
 
-Both tabs use the global query selection. A query key consists of the optional input `workload`
-and the unit label or query fingerprint. Supply `workload` when different workloads reuse a query
-name. The viewer first averages the runs for each query on each side. Each query then has equal
-weight. Where both sides have observations, the means and speedup use the same matched queries.
-Where no observations match, the table shows each available mean and marks the speedup N/A.
-An observed zero remains zero.
+**Share | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
+and below the violins. Each observation counts once. Total share divides the sum of the
+phase times by the sum of the corresponding unit times. The scale changes the violin axis.
+The horizontal mark on each violin shows its median.
+
+The **×** column shows the left time divided by the time for that column. A value above
+one means that the comparison dataset was faster. Both the comparison flame graph and the
+table use the global query selection. A query key combines the input workload with its unit
+label or query fingerprint. Each speedup uses only keys with observations on both sides.
+For Mean and Total, the ratio compares the sums of the per-query means. For Median it
+compares the medians of the per-query medians. This gives each matched query equal weight
+even when one side has more runs. The value columns include unmatched observations. An
+observed zero counts. An absent selector or a ratio without matches shows **N/A**.
 
 Open the unit time chart and drag its lower left corner to give the breakdown more space.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
@@ -80,7 +88,7 @@ Optional preset `view` settings preserve measure, scale, filtering and fixed axe
 "view": {"mode": "ms", "linear": true, "range": null, "axisMs": [0, 1000]}
 ```
 
-`range` filters unit duration in milliseconds. `axisMs` fixes the plotted time
+`stat` accepts `median` (default), `mean`, or `total`. `range` filters unit duration in milliseconds. `axisMs` fixes the plotted time
 range independently of datasets in view; omit it for automatic time scaling.
 Shares retain the usual share axis. Browser layout export includes these settings.
 

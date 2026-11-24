@@ -16,9 +16,9 @@ class Reports(unittest.TestCase):
         base = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
                 'tree': {'id': 'R', 'span': 'R', 'children': [{'id': 'keep', 'group': 'G', 'scope': ['A'],
                     'children': [{'id': 'a', 'span': 'A', 'sources': ['A', 'A2'], 'hidden': False}]}]},
-                'view': {'mode': 'ms', 'linear': True, 'range': [0, 500], 'axisMs': [0, 200]}}
+                'view': {'mode': 'ms', 'stat': 'total', 'linear': True, 'range': [0, 500], 'axisMs': [0, 200]}}
         cases = [base]
-        for bad in ('missing-id', 'duplicate-id', 'empty-sources', 'bad-view'):
+        for bad in ('missing-id', 'duplicate-id', 'empty-sources', 'bad-view', 'bad-stat'):
             doc = copy.deepcopy(base)
             if bad == 'missing-id':
                 del doc['tree']['children'][0]['id']
@@ -26,6 +26,8 @@ class Reports(unittest.TestCase):
                 doc['tree']['children'][0]['id'] = 'R'
             elif bad == 'empty-sources':
                 doc['tree']['children'][0]['children'][0]['sources'] = []
+            elif bad == 'bad-stat':
+                doc['view']['stat'] = 'variance'
             else:
                 doc['view']['axisMs'] = [10, 1]
             cases.append(doc)

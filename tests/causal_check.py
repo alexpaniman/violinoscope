@@ -52,10 +52,25 @@ async def main():
             assert got['reasons']==[],got
             assert [got['load'],[[10000,55000]]] in got['path'],got
             await page.evaluate("TX.go('timeline','waterfall')")
-            await page.click('.tl-critical-toggle')
+            toggle = page.locator('.tl-critical-toggle')
+            assert await toggle.get_attribute('aria-pressed') == 'true'
+            await toggle.click()
+            await page.wait_for_function("!document.querySelector('.tl-critical')")
+            await toggle.click()
             await page.wait_for_function("document.querySelectorAll('.tl-critical').length>0")
             await page.click('[data-level="none"]')
             assert await page.locator('.tl-row.root .tl-critical').count()==1
+            for theme in ('light', 'dark'):
+                await page.emulate_media(color_scheme=theme)
+                await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+                center, color = await page.evaluate("""() => {
+                  const el = document.querySelector('.tl-row.root');
+                  const bar = el.querySelector('.tl-bar').getBoundingClientRect(), line = el.querySelector('.tl-critical');
+                  const rect = line.getBoundingClientRect();
+                  return [Math.abs(bar.y+bar.height/2-rect.y-rect.height/2),getComputedStyle(line).backgroundColor];
+                }""")
+                assert center <= 0.5, center
+                assert color == ('rgb(25, 27, 32)' if theme=='light' else 'rgb(245, 246, 248)'), color
             widths = await page.locator('.tl-row.root').evaluate("e=>[e.querySelector('.tl-bar'),e.querySelector('.tl-critical')].map(s=>parseFloat(s.style.width))")
             assert abs(widths[0]-widths[1])<.01,widths
             await page.click('[data-level="all"]')

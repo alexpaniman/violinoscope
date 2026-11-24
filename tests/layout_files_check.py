@@ -65,7 +65,7 @@ async def main():
             unit=doc['unit'];doc['name']='Missing names'
             doc['tree'].setdefault('children',[]).append({'id':'unrecorded','group':'Unrecorded pair','children':[{'id':'unrecorded.a','span':'Unrecorded A'},{'id':'unrecorded.b','span':'Unrecorded B'}]})
             await page.evaluate('doc=>TX.layouts.importFile(new File([JSON.stringify(doc)],"missing.json"))',doc)
-            assert '2 span names' in await page.locator('.layout-note').inner_text()
+            assert 'Unrecorded spans · Unrecorded A, Unrecorded B' in await page.locator('.layout-note').inner_text()
             exported=await page.evaluate('TX.layoutFiles.encode(TX.layouts.current())')
             assert any(n.get('group')=='Unrecorded pair' for n in exported['tree']['children'])
             await page.click('[data-layout-load="1"]')

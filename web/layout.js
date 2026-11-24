@@ -1430,6 +1430,15 @@
     restsOf: (id) => (node(id)?.span ? [V.rest(normal(id))] : []),
     addable: (id) => !isRest(id) && (!!node(id) || id === ROOT2),
     expandable,
+    hasConfiguredChildren: id => !!(node(id)?.children.length || node(id)?.rest),
+    setDepth: change((limit) => {
+      function visit(n, depth) {
+        if (n.children.length || n.rest) n.open = depth < limit;
+        for (const child of n.children) visit(child, depth + (n.hidden ? 0 : 1));
+      }
+      tree.state.main.children.forEach(n => visit(n, 1));
+      tree.state.projections.forEach(n => visit(n, 1));
+    }),
     expand: change((id) => {
       if (node(id)) node(id).open = true;
     }),

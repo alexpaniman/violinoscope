@@ -32,14 +32,21 @@
           <button type="button" data-tab="violins" aria-pressed="true" data-u title="Where the time of a {unit} span goes: which spans under it take it, and how that varies across them and workloads">Phases</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
           <button type="button" data-tab="profile" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
-          <button type="button" data-tab="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
-          <button type="button" data-tab="overview" aria-pressed="false" title="Average measured time by phase">Overview</button>
+        </div>
+        <div class="seg" id="phase-modes" role="group" aria-label="Phases" data-for="violins">
+          <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
+          <button type="button" data-phase-view="table" aria-pressed="false">Table</button>
         </div>
         <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
           <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
           <button type="button" data-mode="ms" aria-pressed="false" title="Milliseconds (2)">Time</button>
         </div>
-        <div class="seg" id="scales" role="group" aria-label="Scale" data-for="violins">
+        <div class="seg" id="statistics" role="group" aria-label="Statistic" data-for="violins">
+          <button type="button" data-stat="median" aria-pressed="true">Median</button>
+          <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
+          <button type="button" data-stat="total" aria-pressed="false">Total</button>
+        </div>
+        <div class="seg" data-for-phase="violins" id="scales" role="group" aria-label="Scale" data-for="violins">
           <button type="button" data-linear="false" aria-pressed="true" title="Square root: spreads out the small shares, and still shows 0% (L)">Square root</button>
           <button type="button" data-linear="true" aria-pressed="false" title="Linear (L)">Linear</button>
         </div>
@@ -54,6 +61,7 @@
         <div class="seg" id="prof-modes" role="group" aria-label="Spans" data-for="profile" hidden>
           <button type="button" data-prof="table" aria-pressed="true" title="Every span name, or every call path, with its self and total time; pick one for its callers and callees">Table</button>
           <button type="button" data-prof="flame" aria-pressed="false" title="Spans with the same path merged, heaviest first">Flame graph</button>
+          <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
           <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
           <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
         </div>
@@ -71,7 +79,7 @@
           <button id="comparison-presets" class="range-chip" type="button" aria-label="Dataset presets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false"><span></span><i data-icon="chevron-down"></i></button>
           <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
           <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
-          <button class="quiet-btn" id="picture" type="button" data-for="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
+          <button class="quiet-btn" id="picture" type="button" data-for="violins" data-for-phase="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
           <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><i data-icon="panels-top-left"></i></button>
           <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><i data-icon="download"></i></button>
         </div>
@@ -135,6 +143,7 @@
 <script src="timeline.js"></script>
 <script src="panel.js"></script>
 <script src="comparison.js"></script>
+<script src="phase-table.js"></script>
 <script src="report.js"></script>
 <script src="main.js"></script>
 </body></html>
