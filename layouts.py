@@ -86,7 +86,7 @@ def validate_tree(unit, state):
     def node(n, depth=0):
         if not isinstance(n, dict) or depth > 150 or len(ids) >= 20000:
             raise ValueError('Invalid tree node')
-        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'scope', 'sources'}:
+        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'restIndex', 'scope', 'sources'}:
             raise ValueError('Unexpected layout state')
         identity = n.get('id')
         if not isinstance(identity, str) or not identity or identity in ids or identity == '~two' or identity.startswith(('~rest:', '~pick:')):
@@ -106,6 +106,8 @@ def validate_tree(unit, state):
         for flag in ('open', 'hidden', 'rest'):
             if flag in n and not isinstance(n[flag], bool):
                 raise ValueError('Invalid display flag')
+        if 'restIndex' in n and ('span' not in n or type(n['restIndex']) is not int or not 0 <= n['restIndex'] < 2**53):
+            raise ValueError('Invalid Rest position')
         if 'group' in n and n.get('rest'):
             raise ValueError('Groups do not have Rest rows')
         children = n.get('children')
@@ -140,7 +142,7 @@ def decode_tree(doc):
     def node(n, root=False, path=()):
         fields = {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}
         if doc['version'] == 5:
-            fields |= {'id', 'scope', 'sources'}
+            fields |= {'id', 'scope', 'sources', 'restIndex'}
         if not isinstance(n, dict) or set(n) - fields:
             raise ValueError('Invalid tree node')
         identity = n.get('id') if doc['version'] == 5 else unit if root else 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':'))

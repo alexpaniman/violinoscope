@@ -10,14 +10,20 @@
   'use strict';
   const X = window.TX, S = X.S, R = X.R, data = X.data;
   const { $, esc, clamp, n1, txt } = X;
-  const HALF = R.HALF, RIGHT = 20, AX = 80, MIN_COL = 26, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const HALF = R.HALF, RIGHT = 20, AX = 90, MIN_COL = 32, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
   const DOT_R = DOT / 2;  // as the GPU draws it
   const COUNT = 10.5;  // the size of a merged violin's count of spans
 
   const MAX_ZOOM = 12, GAP = 0.6, SIDE = 52;
 
   let root, pill, pills, menu, under, over, heat, hover, pad, points;
-  let G = null, lastKey = null;
+  let G = null, lastKey = null, pendingDots = null;
+  function finishDots() {
+    if (!pendingDots) return;
+    const draw = pendingDots;
+    pendingDots = null;
+    draw();
+  }
   // The zoom: a layer point p shows at (x, y) + z·p. Marks grow only as its square root, so zooming in pulls crowded
   // dots apart, and lines keep their width.
   const Z = { z: 1, x: 0, y: 0 };
@@ -145,62 +151,68 @@
     }
     u.push('</g>');
 
-    // Dots: every compilation the same size; single-query groups as rings. A dot stays inside its half: off the
-    // middle line, its edge at most on the outline. Where the violin is thinner than a dot, the dot sits in the
-    // middle of what there is.
-    const offset = (wi, qi) => {
-      const room = wi * half;
-      return room > 2 * DOT_R ? DOT_R + qi * (room - 2 * DOT_R) : room / 2;
-    };
-    // A half's dots are spread to fill its violin evenly, so its outline carries the density and the dots a texture.
-    // Their opacity is set so that, overlaps included, they cover about half of the violin: many dots each faint,
-    // a few each strong.
-    const alphaOf = (h) => {
-      const g = h.density;
-      if (!g) return 0.9;
-      let area = 0;
-      for (let i = 0; i + 1 < g.grid.length; i++) area += (g.dens[i] + g.dens[i + 1]) / 2 * half * Math.abs(yOfU(g.grid[i + 1]) - yOfU(g.grid[i]));
-      const cover = h.units.length * Math.PI * DOT_R * DOT_R / Math.max(1, area);
-      return clamp(0.7 / Math.max(cover, 1e-9), 0.02, 0.9);
-    };
-    const N = p.cols.reduce((a, _, c) => a + p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length
-      + p.model.cols[c].markers.reduce((m, mk) => m + mk.v.length, 0), 0);
-    const pos = new Float32Array(2 * N), rgba = new Uint8Array(4 * N), size = new Float32Array(N);
     const pts = [], where = [];
-    const rgbOf = { left: X.rgb(T.left), right: X.rgb(T.right), m0: X.rgb(T.m0), m1: X.rgb(T.m1), m2: X.rgb(T.m2), m3: X.rgb(T.m3) };
-    for (const id of p.view.markers.keys()) rgbOf[X.sideKey(id)] = X.rgb(T[X.sideKey(id)]);
-    let k = 0;
-    for (let c = 0; c < n; c++) {
-      const cap = p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length + p.model.cols[c].markers.reduce((a, mk) => a + mk.v.length, 0);
-      const px = new Float32Array(cap), py = new Float32Array(cap), pu = new Int32Array(cap);
-      let m = 0;
-      const at = new Int32Array(X.NU).fill(-1);
-      for (const hk of ['left', 'right']) {
-        const h = p.model.cols[c].halves[hk], rgb = rgbOf[hk], alpha = alphaOf(h);
-        for (let i = 0; i < h.units.length; i++) {
-          const ok = Number.isFinite(h.u[i]) && !bare(c);
-          const x = xOf(c) + h.side * offset(h.w[i], h.q[i]), y = ok ? yOfU(clamp(h.u[i], sc.lo, sc.hi)) : V.y1;
-          pos[2 * k] = x; pos[2 * k + 1] = y;
-          rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? Math.round(alpha * 255) : 0;
-          size[k] = DOT;
-          k++;
-          if (ok) { at[h.units[i]] = m; px[m] = x; py[m] = y; pu[m] = h.units[i]; m++; }
+    const drawDots = () => {
+      // Dots: every compilation the same size; single-query groups as rings. A dot stays inside its half: off the
+      // middle line, its edge at most on the outline. Where the violin is thinner than a dot, the dot sits in the
+      // middle of what there is.
+      const offset = (wi, qi) => {
+        const room = wi * half;
+        return room > 2 * DOT_R ? DOT_R + qi * (room - 2 * DOT_R) : room / 2;
+      };
+      // A half's dots are spread to fill its violin evenly, so its outline carries the density and the dots a texture.
+      // Their opacity is set so that, overlaps included, they cover about half of the violin: many dots each faint,
+      // a few each strong.
+      const alphaOf = (h) => {
+        const g = h.density;
+        if (!g) return 0.9;
+        let area = 0;
+        for (let i = 0; i + 1 < g.grid.length; i++) area += (g.dens[i] + g.dens[i + 1]) / 2 * half * Math.abs(yOfU(g.grid[i + 1]) - yOfU(g.grid[i]));
+        const cover = h.units.length * Math.PI * DOT_R * DOT_R / Math.max(1, area);
+        return clamp(0.7 / Math.max(cover, 1e-9), 0.02, 0.9);
+      };
+      const N = p.cols.reduce((a, _, c) => a + p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length
+        + p.model.cols[c].markers.reduce((m, mk) => m + mk.v.length, 0), 0);
+      const pos = new Float32Array(2 * N), rgba = new Uint8Array(4 * N), size = new Float32Array(N);
+      const rgbOf = { left: X.rgb(T.left), right: X.rgb(T.right), m0: X.rgb(T.m0), m1: X.rgb(T.m1), m2: X.rgb(T.m2), m3: X.rgb(T.m3) };
+      for (const id of p.view.markers.keys()) rgbOf[X.sideKey(id)] = X.rgb(T[X.sideKey(id)]);
+      let k = 0;
+      for (let c = 0; c < n; c++) {
+        const cap = p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length + p.model.cols[c].markers.reduce((a, mk) => a + mk.v.length, 0);
+        const px = new Float32Array(cap), py = new Float32Array(cap), pu = new Int32Array(cap);
+        let m = 0;
+        const at = new Int32Array(X.NU).fill(-1);
+        for (const hk of ['left', 'right']) {
+          const h = p.model.cols[c].halves[hk], rgb = rgbOf[hk], alpha = alphaOf(h);
+          for (let i = 0; i < h.units.length; i++) {
+            const ok = Number.isFinite(h.u[i]) && !bare(c);
+            const x = xOf(c) + h.side * offset(h.w[i], h.q[i]), y = ok ? yOfU(clamp(h.u[i], sc.lo, sc.hi)) : V.y1;
+            pos[2 * k] = x; pos[2 * k + 1] = y;
+            rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? Math.round(alpha * 255) : 0;
+            size[k] = DOT;
+            k++;
+            if (ok) { at[h.units[i]] = m; px[m] = x; py[m] = y; pu[m] = h.units[i]; m++; }
+          }
         }
+        for (const { m: mk, v } of p.model.cols[c].markers) {
+          v.forEach((value, j) => {
+            const uu = sc.fwd(value), ok = Number.isFinite(uu) && !bare(c), rgb = rgbOf[mk.key];
+            const x = xOf(c), y = ok ? yOfU(clamp(uu, sc.lo, sc.hi)) : V.y1;
+            pos[2 * k] = x; pos[2 * k + 1] = y;
+            rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? 255 : 0;
+            size[k] = -DIAMOND;
+            k++;
+            if (ok) { at[mk.units[j]] = m; px[m] = x; py[m] = y; pu[m] = mk.units[j]; m++; }
+          });
+        }
+        pts.push({ x: px.subarray(0, m), y: py.subarray(0, m), unit: pu.subarray(0, m) });
+        where.push(at);
       }
-      for (const { m: mk, v } of p.model.cols[c].markers) {
-        v.forEach((value, j) => {
-          const uu = sc.fwd(value), ok = Number.isFinite(uu) && !bare(c), rgb = rgbOf[mk.key];
-          const x = xOf(c), y = ok ? yOfU(clamp(uu, sc.lo, sc.hi)) : V.y1;
-          pos[2 * k] = x; pos[2 * k + 1] = y;
-          rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? 255 : 0;
-          size[k] = -DIAMOND;
-          k++;
-          if (ok) { at[mk.units[j]] = m; px[m] = x; py[m] = y; pu[m] = mk.units[j]; m++; }
-        });
-      }
-      pts.push({ x: px.subarray(0, m), y: py.subarray(0, m), unit: pu.subarray(0, m) });
-      where.push(at);
-    }
+
+      points.resize(W,H,view(W,H),false);
+      points.set(pos,rgba,size,G.pad,glide);
+      $('v-dots').hidden = false;
+    };
 
     // Over: axis, medians, the tree and its labels.
     const o = [];
@@ -223,7 +235,9 @@
       }
     }
     o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
-    o.push(txt(AX - 10, MD.y0 + 13, S.stat, { anchor: 'end', base: 'central', fill: T.muted, size: 11 }));
+    const axisLabel = S.linear ? 'Linear' : S.mode === 'share' ? 'Square root' : 'Log';
+    o.push(txt(AX - 10, V.y0 - 12, axisLabel+' ▾', { anchor:'end', base:'central', fill:T.muted, size:11 }));
+    o.push(txt(AX - 10, MD.y0 + 13, S.stat[0].toUpperCase()+S.stat.slice(1)+' ▾', { anchor: 'end', base: 'central', fill: T.muted, size: 11 }));
     for (let c = 0; c < n; c++) {
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
@@ -232,7 +246,9 @@
         if (!summaries.has(S.stat)) summaries.set(S.stat, X.phaseStats.samples(p.cols[c],h.units,S.mode,S.stat));
         const {value,count} = summaries.get(S.stat);
         const label = X.phaseStats.format(value,S.mode);
-        o.push(`<g><title>${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true })+'</g>');
+        const room = colW-3, width = X.textWidth(label,11.5,500);
+        const fit = width > room ? ` textLength="${n1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
+        o.push(`<g><title>${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>');
       });
     }
     let lines = '';
@@ -296,9 +312,15 @@
 
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
-    points.resize(W, H, view(W, H), false);
-    points.set(pos, rgba, size, { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 }, glide);
+    const deferDots = G && G.layoutVersion !== X.layout.version;
     G = { W, H, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    pendingDots = drawDots;
+    if (deferDots) {
+      $('v-dots').hidden = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (pendingDots === drawDots) { finishDots(); drawHover(); }
+      }));
+    } else finishDots();
     placeLayers();
     drawHeat();
     drawHover();
@@ -447,6 +469,7 @@
     const c = colOfX(px);
     if (c === null) return null;
     const pp = G.pts[c];
+    if (!pp) return null;
     let best = null, bd = Math.max((DOT_R + 1) * mark(), 7 / Z.z) ** 2;
     for (let k = 0; k < pp.unit.length; k++) {
       const dx = pp.x[k] - px, dy = pp.y[k] - py, d = dx * dx + dy * dy;
@@ -667,6 +690,11 @@
     pad.style.transform = `translate(${Math.round(Z.x + P.x * Z.z)}px, ${Math.round(Z.y + P.y * Z.z)}px)`;
     pad.style.width = `${Math.round(P.w * Z.z)}px`;
     pad.style.height = `${Math.round(P.h * Z.z)}px`;
+    for (const [id,y] of [['v-stat',G.MD.y0+13], ['v-scale',G.V.y0-12]]) {
+      const control = $(id);
+      control.hidden = false;
+      control.style.transform = `translate(${Z.x+(AX-77)*Z.z}px,${Z.y+(y-10)*Z.z}px) scale(${Z.z})`;
+    }
     placePills();
   }
   let frame = 0;
@@ -701,7 +729,7 @@
     const name = e.target.closest && e.target.closest('[data-col]');
     const button = e.target.closest?.('.hit:not([data-col]), [data-pill], #v-factor-menu');
     const c = name ? Number(name.dataset.col) : !button && Z.z === 1 ? colAt(...toLayer(px, py)) : null;
-    if (c !== null && G && !e.shiftKey && !G.p.cols[c].root && !X.layout.isRest(G.p.cols[c].id)) { lift = { c, px, py, moved: false, to: null }; return false; }
+    if (c !== null && G && !e.shiftKey && !G.p.cols[c].root) { lift = { c, px, py, moved: false, to: null }; return false; }
     if (Z.z === 1 || (e.target.closest && e.target.closest('.hit, [data-pill], #v-factor-menu'))) return false;
     drag = { px, py, x: Z.x, y: Z.y, moved: false };
     return true;
@@ -732,8 +760,8 @@
     };
     cols.forEach((col, c) => {
       if (X.layout.isRest(col.id) || (!col.root && !X.layout.open(col.id))) return;
-      const children = cols.flatMap((child, j) => child.parent === col.id && !X.layout.isRest(child.id) ? [j] : []);
-      add(col.root ? X.layout.rootKey() : col.id, children, G.nodeY(G.depth[c]), G.plusX(c));
+      const children = cols.flatMap((child, j) => X.layout.modelParent(child.id) === (col.root ? X.layout.rootKey() : col.id) ? [j] : []);
+      add(col.root ? X.layout.rootKey() : col.id, children, G.nodeY(G.depth[c]), G.xOf(G.ends[c])+G.colW/2);
     });
     // Hidden intermediate parents still own their children. Keep their sibling
     // insertion targets, alongside targets on the visible containing branch.
@@ -747,6 +775,11 @@
     for (const [parent, children] of hidden) add(parent, children, G.nodeY(Math.max(0, G.depth[children[0]] - 1)), G.xOf(G.ends[children.at(-1)]) + G.colW / 2);
     const projections = cols.flatMap((col, c) => col.parent === X.ROOT2 && !X.layout.isRest(col.id) ? [c] : []);
     if (projections.length) add(X.ROOT2, projections, G.nodeY(0), G.xOf(G.ends[projections.at(-1)]) + G.colW / 2);
+    for (const slot of slots) {
+      let depth=0;
+      for(let id=slot.parent;id && id!==X.ROOT2;id=X.layout.modelParent(id)) depth++;
+      slot.depth=depth;
+    }
     return slots;
   }
   function carry(e, px, py) {
@@ -789,18 +822,32 @@
       say = `${lift.copy ? 'Copy' : 'Move'} ${where} · ${X.layout.label(slot.parent)}`;
       return true;
     };
-    // Insertion gaps run through the plot and label area. Close to a branch,
-    // its height chooses the level; elsewhere prefer the current sibling level.
-    let gap = null, distance = Infinity;
-    if (ly >= G.V.y0 - 8 && ly <= G.TR.y1) for (const slot of lift.slots) {
-      if (!lift.allowed.has(slot.parent)) continue;
-      const dx = Math.abs(columnX - slot.x), dy = Math.abs(ly - slot.y), nearBranch = dy <= 7;
-      if (dx > G.colW * (nearBranch ? .45 : .22)) continue;
-      const rank = dx / G.colW + (nearBranch ? dy / 7 - 3 : 0) + (slot.parent === X.layout.modelParent(from.id) ? 0 : 1);
-      if (rank < distance) { gap = slot; distance = rank; }
+    // Every boundary has one horizontal band. Going right leaves the deepest
+    // branch first. Keep equal-depth targets in their original layout order.
+    let gap = null;
+    if (ly >= G.V.y0-8 && ly <= G.TR.y1) {
+      const valid = lift.slots.filter(s => lift.allowed.has(s.parent) && s.before !== from.id);
+      const nearest = valid.reduce((best,s) => !best || Math.abs(s.x-columnX) < Math.abs(best.x-columnX) ? s : best,null);
+      const radius = G.colW*.43;
+      if (nearest && Math.abs(nearest.x-columnX) <= radius) {
+        const levels = valid.filter(s=>Math.abs(s.x-nearest.x)<.5).sort((a,b)=>b.depth-a.depth);
+        const fraction = (columnX-nearest.x+radius)/(2*radius);
+        // Give the current sibling level the middle of a shared gap. Targets on
+        // either side keep their depth order as the pointer moves horizontally.
+        const current=levels.findIndex(s=>s.parent===X.layout.modelParent(from.id));
+        let index=Math.floor(fraction*levels.length);
+        if (current>=0) {
+          if (fraction<.4 && current>0) index=Math.floor(fraction/.4*current);
+          else if (fraction>.6 && current+1<levels.length) index=current+1+Math.floor((fraction-.6)/.4*(levels.length-current-1));
+          else index=current;
+        }
+        gap=levels[Math.min(levels.length-1,index)];
+      }
     }
-    if (gap && !add && !hit?.closest('text')) insert(gap);
-    else if (el && onto && onto.id !== from.id && !X.layout.isRest(onto.id)) {
+    const labelY = el && new DOMPoint(e.clientX,e.clientY).matrixTransform(el.getScreenCTM().inverse()).y;
+    const onLabel = el && !X.layout.isRest(from.id) && Math.abs(labelY-SIZE/2) <= 2.5;
+    if (gap && !add && !onLabel) insert(gap);
+    else if (el && !X.layout.isRest(from.id) && onto && onto.id !== from.id && !X.layout.isRest(onto.id)) {
       const duplicate = duplicateReason(onto.root ? X.layout.rootKey() : onto.id);
       if (duplicate) say = duplicate;
       else if (X.layout.modelParent(onto.id) === X.layout.modelParent(from.id) && X.layout.canMerge(from.id, onto.id)) {
@@ -820,7 +867,7 @@
       else say = duplicateReason(parent);
     } else {
       if (onto && !onto.root && onto.id !== from.id && !X.layout.isRest(onto.id)) {
-        const parent = X.layout.modelParent(onto.id), siblings = X.layout.configuredChildren(parent);
+        const parent = X.layout.modelParent(onto.id), siblings = X.layout.displayOrder(parent);
         const after = Math.abs(lx - G.xOf(c)) < G.colW * .15 ? c > lift.c : lx > G.xOf(c);
         const next = siblings[siblings.indexOf(onto.id) + 1];
         const pi = cols.findIndex(col => col.id === parent || (col.root && parent === X.layout.rootKey()));
@@ -897,6 +944,6 @@
 
   // The dots drawn again now, for a picture taken in the same moment: the GPU keeps no frame once shown.
   const redrawDots = () => { if (points) points.redraw(); };
-  X.violins = { init, render, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, get zoomed() { return Z.z > 1; }, get G() { return G; }, invalidate() { lastKey = null; },
+  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, get zoomed() { return Z.z > 1; }, get G() { return G; }, invalidate() { lastKey = null; },
     closeMenu, get menuOpen() { return menuId !== null; } };
 })();

@@ -109,6 +109,20 @@ async def main():
         await page.mouse.up()
         assert await page.evaluate('TX.layout.configuredChildren(TX.layout.rootKey())')==children[::-1]
         await page.keyboard.press('Control+z');assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
+        # Walk one shared gap from left to right. Three parent depths stay in order.
+        await page.evaluate("""id=>{const T=TX.layout,inner=T.merge([id],"Inner");T.merge([inner],"Outer");}""",children[1])
+        end=await tree_point(page,children[1])
+        width=await page.evaluate("TX.violins.G.colW")
+        await page.mouse.move(*(await tree_point(page,children[0])));await page.mouse.down()
+        levels=[]
+        for fraction in (.1,.2,.3,.4,.5,.6,.7,.8,.9):
+            await page.mouse.move(end[0]+width*(.5+.43*(2*fraction-1))+3,end[1])
+            name=(await page.locator('.lift-ghost span').inner_text()).split(' · ')[-1]
+            if not levels or name!=levels[-1]: levels.append(name)
+        unit=await page.evaluate('TX.UNIT')
+        assert levels==['Inner','Outer',unit],levels
+        await page.mouse.up()
+        await page.evaluate('(state)=>TX.layout.load(JSON.parse(state))',before)
         # The same gesture under a hidden parent must remain a visual reorder.
         hidden=await page.evaluate('(ids)=>{const T=TX.layout,g=T.merge(ids,"Hidden wrapper");T.hide(g);return g;}',children)
         await drag_to(page,children[0],target)
@@ -125,6 +139,21 @@ async def main():
         await page.keyboard.press('Control+z');assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
         await page.keyboard.press('Control+Shift+z');assert await page.evaluate('JSON.stringify(TX.layout.state())')==after
         group=await page.evaluate('TX.layout.state().main.children[0].id')
+        # Hide the closed group with the eye, then restore it through the parent's picker.
+        await page.evaluate('(id)=>TX.layout.collapse(id)',group)
+        closed_order=await page.evaluate('id=>TX.layout.configuredChildren(id)',group)
+        closed_cols=await page.evaluate(COLS)
+        await page.mouse.move(*(await tree_point(page,group)))
+        await page.click('#v-actions [data-hide-node]')
+        assert await page.evaluate(COLS)==[closed_cols[0]]
+        await page.locator('[data-add]').first.click()
+        await page.locator('#v-add [data-mode=hidden]').click()
+        await page.locator('#v-add [data-id]').evaluate_all('(items,id)=>items.find(item=>item.dataset.id===id).click()',group)
+        await page.click('#v-add [data-do="add"]')
+        assert not await page.evaluate('id=>TX.layout.open(id)',group)
+        assert await page.evaluate('id=>TX.layout.configuredChildren(id)',group)==closed_order
+        assert await page.evaluate(COLS)==closed_cols
+        await page.evaluate('(id)=>TX.layout.expand(id)',group)
         # Opening/closing draws the new points once, with fully opaque SVG layers.
         draws=await page.evaluate('''async(id)=>{
           const proto=WebGLRenderingContext.prototype,original=proto.drawArrays,counts=[];

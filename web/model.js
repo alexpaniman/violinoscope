@@ -157,5 +157,18 @@
     };
   }
 
-  window.ExplorerModel = { load, view, violinSpec, occupancy, hiddenBy, pctLabel, msLabel };
+  const GAP_MIN = 10000;
+  function initialTimeline(meta, units) {
+    if (meta.sampled_cpu) return 'unit';
+    if (meta.timeline !== 'auto') return meta.timeline || 'wall';
+    const ends = new Map();
+    for (const u of [...units].sort((a,b) => a.at-b.at)) {
+      const end = ends.get(u.ds);
+      if (end !== undefined && (u.at < end-1e-6 || u.at-end > GAP_MIN)) return 'unit';
+      ends.set(u.ds, u.at+u.ms);
+    }
+    return 'wall';
+  }
+
+  window.ExplorerModel = { initialTimeline, GAP_MIN, load, view, violinSpec, occupancy, hiddenBy, pctLabel, msLabel };
 })();

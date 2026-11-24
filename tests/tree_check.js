@@ -600,16 +600,37 @@ test('mixed projections preserve independent coverage and scenario group sums', 
   near(value(j), 100);
   T.check();
 });
-test('hiding a closed intermediate node lifts its children and preserves its collapse state', () => {
+test('hiding respects expansion and reveal restores sibling order', () => {
   const { T, add } = malloc(),
     a = add('Work'),
     b = add('malloc', a);
-  T.collapse(a);
-  T.hide(a);
-  assert.ok(T.shown(b));
-  assert.equal(T.open(a), false);
-  T.unskip(a);
-  assert.equal(T.shown(b), false);
+  const order = T.configuredChildren(T.rootKey());
+  for (const open of [false,true]) {
+    if (open) T.expand(a); else T.collapse(a);
+    T.hide(a);
+    assert.equal(T.shown(b), open);
+    assert.equal(T.shown(a), false);
+    T.unskip(a);
+    assert.equal(T.open(a), open);
+    assert.equal(T.shown(b), open);
+    assert.deepEqual(T.configuredChildren(T.rootKey()), order);
+    assert.equal(T.modelParent(b), a);
+  }
+  T.check();
+});
+test('Rest can move between siblings without changing its owner or its time', () => {
+  const {T,add} = malloc(), work=add('Work'), child=add('malloc',work), rest='~rest:'+work;
+  T.add([rest],work);
+  const times=Array.from(T.msOf(rest));
+  T.transfer(rest,work,child);
+  assert.deepEqual(Array.from(T.displayOrder(work)),[rest,child]);
+  const saved=T.state(); T.load(saved);
+  T.hide(rest); T.unskip(rest);
+  assert.deepEqual(Array.from(T.displayOrder(work)),[rest,child]);
+  assert.deepEqual(Array.from(T.msOf(rest)),times);
+  assert.throws(()=>T.transfer(rest,T.rootKey()),/within its parent/);
+  T.transfer(child,work,rest);
+  assert.deepEqual(Array.from(T.displayOrder(work)),[child,rest]);
   T.check();
 });
 test('matching occurrence counts refresh even when allocated intervals are identical', () => {

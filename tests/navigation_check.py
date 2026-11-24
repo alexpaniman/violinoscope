@@ -45,8 +45,28 @@ async def main():
               CanvasRenderingContext2D.prototype.clearRect=function(...args){if(this.canvas.id==='flame-canvas')chartText=[];return clear.apply(this,args);};
               CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){if(this.canvas.id==='flame-canvas')chartText.push({text,x,y});return fill.call(this,text,x,y,...args);};
             ''')
+            assert await page.evaluate('TX.S.timeline')=='unit'
             await page.evaluate("TX.go('timeline','waterfall')")
+            await page.click('[data-timeline=wall]')
             await page.wait_for_timeout(100)
+            initial = await page.evaluate("""()=>{
+              const choice=(units,timeline='auto')=>TX.M.initialTimeline({timeline},units);
+              const root=(at,ds='A')=>({at,ds,ms:10});
+              return [choice([root(0),root(10)]),choice([root(0),root(0,'B')]),
+                choice([root(0),root(10010)]),choice([root(10011),root(0)]),choice([root(9),root(0)]),
+                choice([root(0),root(9)],'wall'),choice([root(0)],'unit')];
+            }""")
+            assert initial == ['wall','wall','wall','unit','unit','wall','unit'],initial
+            for mode, selector in [('chart','#flame-canvas'),('waterfall','#timeline')]:
+                await page.evaluate('m=>TX.go("timeline",m)', mode)
+                full = await page.evaluate('TX.nav.win().slice()')
+                await page.evaluate('TX.nav.set(100,200)')
+                for wheel in [{'deltaX':30},{'deltaY':30}]:
+                    old = await page.evaluate('TX.nav.win()[0]')
+                    await page.locator(selector).dispatch_event('wheel',{**wheel,'shiftKey':True,'bubbles':True,'cancelable':True})
+                    window = await page.evaluate('TX.nav.win()')
+                    assert window[0]>old and abs(window[1]-window[0]-100)<1e-5,(mode,wheel,window)
+                await page.evaluate('w=>TX.nav.set(...w)',full)
             top = "document.querySelector('#timeline .tl-head').getBoundingClientRect().bottom"
             anchor = await page.evaluate(f'''()=>{{const y={top};const r=[...document.querySelectorAll('.tl-row')].find(r=>r.getBoundingClientRect().top>=y+150);return {{unit:r.dataset.unit,row:r.dataset.row,y:r.getBoundingClientRect().top}};}}''')
             selector = f'.tl-row[data-unit="{anchor["unit"]}"][data-row="{anchor["row"]}"]'

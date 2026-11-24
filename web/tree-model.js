@@ -46,6 +46,8 @@
       if (!Array.isArray(n.children)) throw Error('A violin needs a child list');
       for (const key of ['hidden', 'open', 'rest'])
         if (n[key] !== undefined && typeof n[key] !== 'boolean') throw Error('Invalid display flag');
+      if (n.restIndex !== undefined && (!n.span || !Number.isSafeInteger(n.restIndex) || n.restIndex < 0))
+        throw Error('Invalid Rest position');
       if (n.group !== undefined && n.rest) throw Error('Groups do not have Rest rows');
       const names = new Set();
       for (const child of n.children) {
@@ -58,7 +60,7 @@
         const members=new Set(n.children.flatMap(frontier));
         if(n.scope.some(name=>!members.has(name)))throw Error('Group scope must name a declared member');
       }
-      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','scope','sources']);
+      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','restIndex','scope','sources']);
       if (Object.keys(n).some((k) => !allowed.has(k))) throw Error('Unexpected layout state');
     }
     visit(value.main, 0);
@@ -314,6 +316,7 @@
         this.get(id).children = [];
         delete this.get(id).scope;
         this.get(id).rest = false;
+        delete this.get(id).restIndex;
         this.get(id).open = true;
       } else if (id === ROOT2) this.state.projections = [];
       this.refresh();
@@ -324,18 +327,36 @@
         if (ids.every((id) => this.inside(id, p) || (p === ROOT2 && this.analysis.get(id) !== 'main'))) return p;
       return ROOT2;
     }
+    displayOrder(parent, keepHiddenRest = false) {
+      const n = this.get(parent), ids = this.children(parent).map(c => c.id);
+      if (n?.span && (n.rest || (keepHiddenRest && n.restIndex !== undefined)))
+        ids.splice(n.restIndex ?? ids.length, 0, rest(parent));
+      return ids;
+    }
+    setRestIndex(parent, ids) {
+      const n = this.get(parent), k = ids.indexOf(rest(parent));
+      if (k < 0 || !n) return;
+      if (k === ids.length-1) delete n.restIndex; else n.restIndex = k;
+    }
     move(id, parent, before = null) {
       if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
-      if (!this.get(id) || id === this.unit || isRest(id) || id === parent || this.inside(parent, id))
+      if (isRest(id) && (!this.get(parent)?.rest || id !== rest(parent))) throw Error('Rest stays within its parent');
+      if (isRest(before) && before !== rest(parent)) throw Error('Choose a position in the destination');
+      if (!this.get(id) || id === this.unit || (!isRest(id) && (id === parent || this.inside(parent,id))))
         throw Error('Choose a destination outside this subtree');
-      const previousParent = this.parents.get(id);
+      const previousParent = isRest(id) ? parent : this.parents.get(id);
       if (previousParent === parent && before === id) return id;
+      const order = this.displayOrder(parent,true).filter(k => k !== id);
+      const atBefore = order.indexOf(before);
+      order.splice(atBefore < 0 ? order.length : atBefore, 0, id);
+      if (isRest(id)) { this.setRestIndex(parent, order); return id; }
       const n = this.get(id),
         same = parent === ROOT2 ? null : this.children(parent).find((c) => c.id !== id && c.span && c.span === n.span);
       if (same) throw Error('This span is already at that level');
+      if (previousParent !== parent) this.setRestIndex(previousParent,this.displayOrder(previousParent,true).filter(k=>k!==id));
       this.detach(id);
-      const list = this.children(parent),
-        at = list.findIndex((c) => c.id === before);
+      this.setRestIndex(parent,order);
+      const list = this.children(parent), at = order.filter(k=>!isRest(k)).indexOf(id);
       list.splice(at < 0 ? list.length : at, 0, n);
       n.hidden = false;
       if (previousParent !== parent && this.get(parent)) this.get(parent).open = true;

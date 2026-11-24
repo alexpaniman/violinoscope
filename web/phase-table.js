@@ -8,7 +8,7 @@
     let sum = 0, duration = 0, count = 0;
     for (const i of units) {
       if (available && !available[i]) continue;
-      const ms = X.colMs(i, col, true), total = X.data.units[i].ms;
+      const ms = col.times ? col.times[i] : X.colMs(i,col,true), total = X.data.units[i].ms;
       if (mode === 'share' && stat !== 'total' && !total) continue;
       const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
       sum += value;
@@ -68,17 +68,21 @@
     if (!positive) return '';
     const hint = scattered ? `${scattered} of ${positive} recorded ranges have gaps` :
       `One continuous interval in all ${positive} recorded ranges`;
-    return `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(scattered?'ellipsis':'check',13)}</span>`;
+    return `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(scattered?'ellipsis':'minus',13)}</span>`;
   }
 
+  let search = '';
   let cachedKey, model, markup, order = null;
   function tableModel() {
-    const key = JSON.stringify([X.layout.version, X.viewKey(), S.sel, S.mode, S.stat]);
+    const key = JSON.stringify([X.layout.version, X.viewKey(), S.sel, S.mode, S.stat, !!search.trim()]);
     if (cachedKey === key) return model;
     const columns = groups(), left = columns.find(c => c.key === 'left');
-    const children = new Map(), rows = X.columnsFor().map(col => {
+    const shown = X.columnsFor();
+    const phases = search.trim() ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
+    const children = new Map(), rows = phases.map(col => {
+      if (!col.root && col.base === undefined) col.times = X.layout.msOf(col.id);
       const id = col.root ? X.layout.rootKey() : col.id;
-      const row = {col, id, depth:col.root ? 0 : X.data.columns[col.base].depth, cells:new Map()};
+      const row = {col, id, depth:col.root ? 0 : col.depth ?? X.data.columns[col.base].depth, cells:new Map()};
       for (const group of columns) {
         const observed = samples(col, group.units, S.mode, S.stat);
         row.cells.set(group.key, {...observed, mark:continuity(id,group.units)});
@@ -107,7 +111,14 @@
   function render() {
     region.style.top = X.contentTop()+'px';
     if (!X.layout.ready) { region.textContent = 'Reading span data…'; return; }
-    const {columns, left, children} = tableModel();
+    const {columns, left, children, rows:allRows} = tableModel();
+    const query = search.trim().toLowerCase(), visible = new Set();
+    if (query) for (let i = allRows.length-1; i >= 0; i--) {
+      const {col} = allRows[i];
+      if (visible.has(col.id) || col.label.toLowerCase().includes(query)) {
+        visible.add(col.id); visible.add(col.parent);
+      }
+    }
     if (!columns.length) { region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
@@ -119,13 +130,15 @@
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {
       headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode==='share'?'share':'time'} for ${group.name}`,'num phase-group'));
-      if (left && group !== left) headers.push(header('ratio:'+group.key,'×',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
+      if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
     }
     function visit(parent) {
       for (const {col,id,depth,cells} of sortRows(children.get(parent) || [])) {
+        if (query && !visible.has(col.id)) continue;
+        const label = X.highlightMatch(col.label,query);
         const open = X.layout.open(id), expandable = !col.root && X.layout.hasConfiguredChildren(id);
-        const name = expandable ? `<button type="button" data-toggle="${X.esc(id)}" aria-expanded="${open}">${X.icon(open?'chevron-down':'chevron-right',14)}${X.esc(col.label)}</button>` :
-          `<span class="phase-leaf">${X.esc(col.label)}</span>`;
+        const name = expandable && !query ? `<button type="button" data-toggle="${X.esc(id)}" aria-expanded="${open}">${X.icon(open?'chevron-down':'chevron-right',14)}${label}</button>` :
+          `<span class="phase-leaf">${label}</span>`;
         const tds = [`<td class="phase-name" style="--depth:${depth}">${name}</td>`];
         for (const group of columns) {
           const {value,count,mark} = cells.get(group.key);
@@ -142,9 +155,27 @@
     }
     visit(null);
     visit(X.ROOT2);
-    const html = `<table class="spans-table phase-table"><thead><tr>${headers.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
-    if (html !== markup || !region.firstElementChild) region.innerHTML = markup = html;
+    const filter = `<div class="spans-scope table-scope"><input class="spans-find" type="search" aria-label="Find a phase" placeholder="Find a phase" spellcheck="false" autocomplete="off" value="${X.esc(search)}"></div>`;
+    if (!rows.length) rows.push(`<tr><td colspan="${headers.length}">No matching phases</td></tr>`);
+    const html = `${filter}<table class="spans-table phase-table"><thead><tr>${headers.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    if (html !== markup || !region.firstElementChild) {
+      const focused = region.contains(document.activeElement) && document.activeElement.matches('.spans-find');
+      const caret = focused ? document.activeElement.selectionStart : 0;
+      region.innerHTML = markup = html;
+      if (focused) {
+        const input = region.querySelector('.spans-find');
+        input.focus({preventScroll:true}); input.setSelectionRange(caret,caret);
+      }
+    }
   }
+  region.addEventListener('input', e => {
+    if (e.target.matches('.spans-find')) { search = e.target.value; render(); }
+  });
+  region.addEventListener('keydown', e => {
+    if (e.key==='Escape' && e.target.matches('.spans-find') && search) {
+      e.stopPropagation(); e.preventDefault(); search=''; render();
+    }
+  });
   region.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button) return;

@@ -39,6 +39,13 @@ assignments and flame graph mode. The dataset and phase layout libraries use the
 Use the grip to drag an entry or focus its name and press Alt+Up or Alt+Down. Use F2 to rename
 it. The browser saves both libraries locally. Download the HTML to carry the dataset presets and current layout to another browser.
 
+Lock a layout to protect its tree. The first edit creates an unlocked copy beside the original.
+Unlock the original to edit it directly. Fold a branch before hiding it to hide all its children.
+Hide an open branch to keep its children visible. Reveal the branch to recover its place and fold state.
+Drag a violin into a gap to move it. At a shared gap, move the pointer from left to right to go
+from deeper to shallower levels. Drop onto a sibling name to group the two phases. You can move
+**Rest** among its own siblings.
+
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
 Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
@@ -50,15 +57,16 @@ ratios. Hover over a span for both times and the ratio.
 **Phases → Table** shows the same tree as the violins. Each filled side gets one column.
 Each active outline or dots dataset gets its own column. Click a column header to sort
 siblings. Click again to reverse the order and a third time to restore layout order.
-Use the arrows beside **Phase** to fold or expand the tree. A tick indicates that every
+Search for part of a phase or span name to highlight matches. The phase search also looks inside folded branches and shows their ancestors. Clearing the search restores the original folds.
+Use the arrows beside **Phase** to fold or expand the tree. A line indicates that every
 positive observation has one continuous interval. Three dots indicate a gap in at least one.
 
 **Share | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
 and below the violins. Each observation counts once. Total share divides the sum of the
 phase times by the sum of the corresponding unit times. The scale changes the violin axis.
-The horizontal mark on each violin shows its median.
+Choose the statistic below the violins and the scale beside the vertical axis. The horizontal mark on each violin shows its median.
 
-The **×** column shows the left time divided by the time for that column. A value above
+The **Speedup** column shows the left time divided by the time for that column. A value above
 one means that the comparison dataset was faster. Both the comparison flame graph and the
 table use the global query selection. A query key combines the input workload with its unit
 label or query fingerprint. Each speedup uses only keys with observations on both sides.

@@ -89,7 +89,7 @@ def configure(args):
         if (key == 'with_text' and not isinstance(value, bool)) or (key != 'with_text' and not isinstance(value, str)):
             raise ValueError('Invalid report option ' + key)
         setattr(args, key, value)
-    if args.timeline not in ('unit', 'wall'):
+    if args.timeline not in ('auto', 'unit', 'wall'):
         raise ValueError('Invalid timeline arrangement')
     args.group_by = 'dataset'
     for key in ('unit', 'title', 'layout'):

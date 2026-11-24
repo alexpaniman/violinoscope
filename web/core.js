@@ -26,6 +26,16 @@
 
   X.$ = (id) => document.getElementById(id);
   X.esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  X.highlightMatch = (name, query) => {
+    if (!query) return X.esc(name);
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');
+    let html = '', start = 0;
+    for (const match of name.matchAll(pattern)) {
+      html += X.esc(name.slice(start,match.index))+'<mark>'+X.esc(match[0])+'</mark>';
+      start = match.index+match[0].length;
+    }
+    return html+X.esc(name.slice(start));
+  };
   X.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   X.n1 = (v) => (Math.round(v * 10) / 10).toString();
   const datasetColors = new Map((meta.report?.inputs || []).map(input => [input.id,input.color]));
@@ -103,7 +113,7 @@
     // The tab and each tab's mode; view is what they put on screen: violins, flame (the flame chart by time or the
     // flame graph, heavy), timeline (the waterfall) or spans (the table, as a list or a tree).
     tab: 'violins', tl: 'chart', phaseView: 'violins', prof: 'table', view: 'violins', mode: 'share', linear: false, flame: 'time',
-    timeline: meta.sampled_cpu || meta.timeline === 'unit' ? 'unit' : 'wall',
+    timeline: M.initialTimeline(meta, data.units),
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
     sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, spansMode: 'table', tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
@@ -244,7 +254,7 @@
     return occCache.get(key);
   };
 
-  const prepared = new Map(), colCache = new Map();
+  const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
   X.prepareKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
   X.prepare = (mode, linear) => {
     const key = X.prepareKey(mode, linear);
@@ -295,11 +305,16 @@
     for (const [id, units] of view.outlines) {
       const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
       const columns = cols.map((col,c) => {
+        const key = JSON.stringify([id,keyOf("outline")(c)]);
         function series(read) {
           const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
           return {side:sign, density:R.kde(values.map(scale.fwd)), median:R.quantile(values,0.5), values};
         }
-        const measured = series(value), changed = scenario && series(scenario);
+        if (!outlineCache.has(key)) {
+          if (outlineCache.size >= 1000) outlineCache.clear();
+          outlineCache.set(key,series(value));
+        }
+        const measured = outlineCache.get(key), changed = scenario && series(scenario);
         const different = changed && (changed.values.length !== measured.values.length ||
           changed.values.some((v,i) => v !== measured.values[i]));
         return {measured, simulated:different ? changed : null};
@@ -537,12 +552,13 @@
   };
   function prepareTracks(unit) {
     const {flat:f,names,flow} = X.rawSpans(unit), top = new Int16Array(X.TRACKS.length).fill(-1);
-    const depths = Array.from({length:X.TRACKS.length}, () => []);
+    const depths = new Array(X.TRACKS.length);
     for (const r of flow.asyncRows) {
       const fr = flow.root[r];
       const track = trackIndex.get(names[f[fr*5]]), lane = f[fr*5+4] >>> 10;
       top[track] = Math.max(top[track],lane);
-      depths[track][lane] = Math.max(depths[track][lane] || 0,flow.depth[r]+1);
+      const lanes = depths[track] ||= [];
+      lanes[lane] = Math.max(lanes[lane] || 0,flow.depth[r]+1);
     }
     trackLanes[unit] = top; trackDepths[unit] = depths;
   }
@@ -619,7 +635,7 @@
   // Display time, for the views that lay compilations out where they ran: the runs one after another with RUN_GAP
   // between them; within each, real time in busy stretches, and each idle stretch over GAP_MIN shown as GAP_SHOWN,
   // marked. units: by run, then in time order. Each run maps its own times: toD(t) and back, toR(d).
-  const GAP_MIN = 10000, GAP_SHOWN = 1500, RUN_GAP = 1500;
+  const GAP_SHOWN = 1500, RUN_GAP = 1500;
   function runFold(run, r0, d0) {
     const gaps = [], base = d0 - r0;
     const toD = (t) => {
@@ -676,7 +692,7 @@
         cur = runFold(k, start, d);
         runs.push(cur);
         end = start;
-      } else if (start - end > GAP_MIN) gaps.push(cur.fold(end, start));
+      } else if (start - end > M.GAP_MIN) gaps.push(cur.fold(end, start));
       end = Math.max(end, u.at + hi);
     }
     close();
@@ -705,7 +721,7 @@
     const xOf = (d) => (d - d0) / (d1 - d0) * px, out = [];
     fold.runs.forEach((r, k) => {
       if (r.d1 < d0 || r.d0 > d1) return;
-      const x = Math.max(0, xOf(r.d0)), end = k < fold.breaks.length ? Math.min(px, xOf(fold.breaks[k])) : px;
+      const x = Math.max(0, xOf(r.d0)) + 6, end = k < fold.breaks.length ? Math.min(px, xOf(fold.breaks[k])) : px;
       const text = X.fitText(X.runTitle(r.run), 11, 500, end - x - 10);
       if (text) out.push({ x, w: X.textWidth(text, 11, 500), text, run: r.run });
     });
