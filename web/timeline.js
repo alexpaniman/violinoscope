@@ -40,9 +40,15 @@
     root.tabIndex = 0;
     root.addEventListener('scroll', () => schedule());
     root.addEventListener('wheel', e => {
-      if (!M || e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (!M || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       const g = scrollGeometry(), scale = e.deltaMode === 1 ? ROW : e.deltaMode === 2 ? g.view : 1;
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        const delta = Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        const [a,b] = X.nav.win(), shift = delta*scale*(b-a)/Math.max(1,gridEl.clientWidth);
+        X.nav.set(a+shift,b+shift);
+        return;
+      }
       scrollToOffset(g.v + e.deltaY * scale);
       schedule();
     }, {passive:false});
@@ -88,6 +94,8 @@
       pickedHere = true;
       X.select(unit, { keepWindow: true });
       pickedHere = false;
+      const t=treeOf(unit);
+      if (t) X.spans.pick(hi ? t.names[t.flat[row*5]] : null);
       X.flame.highlightSpan(hi ? unit : null, hi ? row : null);
       schedule();
     });

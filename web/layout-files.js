@@ -23,7 +23,7 @@
     const doc = typeof input==='string' ? JSON.parse(input) : clone(input);
     if (doc.format!=='violinoscope-layout') return validate(doc);
     if(doc.version===4 || doc.version===5){
-      const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources']:[])];
+      const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources','restIndex']:[])];
       const children=(list,path)=>{const counts=new Map();return list.map(c=>{const kind=c.span!==undefined?'span':'group',key=JSON.stringify([kind,c[kind]]),nth=(counts.get(key)||0)+1;counts.set(key,nth);return node(c,false,[...path,[kind,c[kind],nth]]);});};
       const node=(n,root=false,path=[])=>{if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).some(k=>!fields.includes(k)))throw Error('Invalid tree node');return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children||[],path)};};
       return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections||[],['projections'])}});
@@ -51,7 +51,7 @@
     return validate({unit:doc.unit,name:doc.name,layout:s});
   }
   function encode(input){
-    const doc=validate(input),node=n=>{const out={id:n.id,...(n.span?{span:n.span}:{group:n.group})};if(n.name)out.name=n.name;for(const key of ['scope','sources'])if(n[key])out[key]=clone(n[key]);for(const flag of ['open','hidden','rest'])if(n[flag]!==undefined)out[flag]=n[flag];if(n.children.length)out.children=n.children.map(node);return out;};
+    const doc=validate(input),node=n=>{const out={id:n.id,...(n.span?{span:n.span}:{group:n.group})};if(n.name)out.name=n.name;for(const key of ['scope','sources'])if(n[key])out[key]=clone(n[key]);for(const flag of ['open','hidden','rest','restIndex'])if(n[flag]!==undefined)out[flag]=n[flag];if(n.children.length)out.children=n.children.map(node);return out;};
     return {format:'violinoscope-layout',version:5,name:doc.name,unit:doc.unit,...(doc.layout.nextId!==undefined?{nextId:doc.layout.nextId}:{}),...(doc.view?{view:doc.view}:{}),tree:node(doc.layout.main),...(doc.layout.projections.length?{projections:doc.layout.projections.map(node)}:{})};
   }
   const missing=doc=>{const names=new Set(),visit=n=>{if(n.span&&n.span!==window.ViolinTree.GAP&&!(n.sources||[n.span]).some(s=>X.layout.hasName(s)))names.add(n.span);n.children.forEach(visit);};const s=validate(doc).layout;visit(s.main);s.projections.forEach(visit);return [...names];};

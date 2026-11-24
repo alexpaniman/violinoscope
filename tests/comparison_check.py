@@ -91,7 +91,7 @@ async def check(browser, path):
     assert await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value.count') == 1
     await page.click('[data-tab=violins]')
     await page.click('[data-phase-view=table]')
-    assert not await page.locator('#scales').is_visible()
+    assert not await page.locator('#v-scale').is_visible()
     await page.click('[data-stat=mean]')
     assert await page.locator('[data-phase="Request"] td.num').all_inner_texts() == ['20 ms','12 ms','1.67×','15 ms','1.33×']
     await page.evaluate('TX.select(null)')
@@ -108,13 +108,13 @@ async def check(browser, path):
     value=await overview.locator('[data-phase="part"] td.num').first.inner_text()
     assert value == await page.evaluate('TX.fmtPct(4*0.2/180)'),value
     await page.click('[data-phase-view=violins]')
-    assert await page.locator('#scales').is_visible()
+    assert await page.locator('#v-scale').is_visible()
     labels=await page.locator('#v-over g').filter(has=page.locator('title')).all_text_contents()
     assert any('observations · total100%' in label for label in labels),labels
-    await page.click('[data-stat=mean]')
+    await page.select_option('#v-stat','mean')
     assert 'observations · mean100%' in await page.locator('#v-over').text_content()
     await page.click('[data-mode=ms]')
-    await page.click('[data-stat=median]')
+    await page.select_option('#v-stat','median')
     await page.click('[data-phase-view=table]')
     assert await root.locator('td.num').all_inner_texts()==['45 ms','40 ms','1.54×','25 ms','1.6×']
     original=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
@@ -129,6 +129,13 @@ async def check(browser, path):
         if direction=='none': assert ids==original
     await overview.locator('[data-sort="ratio:dataset:A"]').click()
     await overview.locator('[data-level="none"]').click()
+    assert not await overview.locator('[data-phase="step"]').count()
+    field=overview.get_by_role('searchbox',name='Find a phase')
+    await field.fill('stEp')
+    assert await overview.locator('[data-phase="step"] mark').inner_text()=='Step'
+    assert await overview.locator('[data-phase="part"]').is_visible()
+    assert await page.evaluate("!TX.layout.open('part')")
+    await field.press('Escape')
     assert not await overview.locator('[data-phase="step"]').count()
     await overview.locator('[data-level="more"]').click()
     assert await overview.locator('[data-phase="step"]').is_visible()

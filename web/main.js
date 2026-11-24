@@ -110,15 +110,14 @@
     press('#statistics button', d => d.stat === S.stat);
     press('#views button', (d) => d.tab === S.tab);
     press('#modes button', (d) => d.mode === S.mode);
-    press('#scales button', (d) => (d.linear === 'true') === S.linear);
+    $('v-stat').value = S.stat;
+    $('v-scale').value = S.linear ? 'linear' : 'curved';
     press('#tl-modes button', (d) => d.tl === S.tl);
     press('#timeline-order button', (d) => d.timeline === S.timeline);
     press('#prof-modes button', (d) => d.prof === S.prof);
     for (const mode of ['callers', 'callees']) document.querySelector(`#prof-modes [data-prof="${mode}"]`).hidden = S.name === null && S.profileRoot === null;
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
-    const curved = document.querySelector('#scales [data-linear="false"]');
-    curved.textContent = S.mode === 'share' ? 'Square root' : 'Log';
-    curved.title = S.mode === 'share' ? 'Square root: spreads out the small shares, and still shows 0% (L)' : 'Logarithmic (L)';
+    $('v-scale').options[0].textContent = S.mode === 'share' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView) || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
     if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
   }
@@ -657,18 +656,19 @@
     document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { S.mode = b.dataset.mode; X.render(); }));
     document.querySelectorAll('#phase-modes button').forEach(b => b.addEventListener('click', () => X.go('violins', b.dataset.phaseView)));
     document.querySelectorAll('#statistics button').forEach(b => b.addEventListener('click', () => { S.stat = b.dataset.stat; X.render(); }));
-    document.querySelectorAll('#scales button').forEach((b) => b.addEventListener('click', () => { S.linear = b.dataset.linear === 'true'; X.render(); }));
+    $('v-stat').addEventListener('change', e => { S.stat = e.target.value; X.render(); });
+    $('v-scale').addEventListener('change', e => { S.linear = e.target.value === 'linear'; X.render(); });
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
     document.querySelectorAll('#timeline-order button').forEach(b => b.addEventListener('click', () => X.nav.arrange(b.dataset.timeline)));
     document.querySelectorAll('#prof-modes button').forEach((b) => b.addEventListener('click', () => X.go('profile', b.dataset.prof)));
     document.querySelectorAll('#table-modes button').forEach((b) => b.addEventListener('click', () => { S.tableTree = b.dataset.tree === 'true'; X.spans.invalidate(); X.render(); }));
     $('name-text').addEventListener('click', () => X.go('profile', 'callers'));
     $('name-clear').addEventListener('click', () => X.spans.pick(null));
-    X.on('name', renderNameChip);
+    X.on('name', () => {renderNameChip();syncControls();});
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '#controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {

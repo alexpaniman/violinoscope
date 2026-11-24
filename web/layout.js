@@ -498,17 +498,16 @@
     const n = node(id);
     if (!n || n.hidden) return false;
     for (let p = modelParent(id); p && p !== ROOT2; p = modelParent(p))
-      if (!node(p).hidden && !node(p).open) return false;
+      if (!node(p).open) return false;
     return true;
   }
   function kids(id) {
     const out = [];
-    for (const n of tree.children(normal(id))) {
-      if (n.hidden) {
-        out.push(...kids(n.id));
-      } else out.push(n.id);
+    for (const child of tree.displayOrder(normal(id))) {
+      if (isRest(child)) { if (!node(id)?.hidden) out.push(child); }
+      else if (!node(child).hidden) out.push(child);
+      else if (node(child).open) out.push(...kids(child));
     }
-    if (node(id)?.span && node(id).rest) out.push(V.rest(normal(id)));
     return out;
   }
   const signature = () =>
@@ -1122,52 +1121,34 @@
   }
   let visiblePathOwners = new Int32Array(0),
     visibleRouteOwners = new Int32Array(0);
-  function apply() {
-    recompute();
+  function displayColumns(includeClosed = false) {
     const cols = [];
-    const visit = (n, parent, depth, second) => {
+    function visitChildren(owner, parent, depth, second) {
+      for (const id of tree.displayOrder(owner)) {
+        if (isRest(id)) {
+          cols.push({id, label:label(id), parent, depth, merged:false, second, analysis:analysisOf(owner)});
+          continue;
+        }
+        visit(node(id),parent,depth,second);
+      }
+    }
+    function visit(n,parent,depth,second) {
       if (n.hidden) {
-        n.children.forEach((c) => visit(c, parent, depth, second));
+        if (n.open) for (const c of n.children) visit(c,parent,depth,second);
         return;
       }
-      cols.push({
-        id: n.id,
-        label: label(n.id),
-        parent,
-        depth,
-        merged: n.group !== undefined,
-        async: flowOf(n.id),
-        dependency: dependency(n.id),
-        independent: independent(n.id),
-        second,
-        analysis: analysisOf(n.id),
-      });
-      if (n.open) {
-        n.children.forEach((c) => visit(c, n.id, depth + 1, second));
-        if (n.span && n.rest)
-          cols.push({
-            id: V.rest(n.id),
-            label: label(V.rest(n.id)),
-            parent: n.id,
-            depth: depth + 1,
-            merged: false,
-            second,
-            analysis: analysisOf(n.id),
-          });
-      }
-    };
-    tree.state.main.children.forEach((n) => visit(n, X.ROOT, 1, false));
-    if (tree.state.main.rest)
-      cols.push({
-        id: V.rest(rootKey()),
-        label: label(V.rest(rootKey())),
-        parent: X.ROOT,
-        depth: 1,
-        second: false,
-        analysis: 'main',
-      });
+      cols.push({id:n.id, label:label(n.id), parent, depth, merged:n.group !== undefined,
+        async:flowOf(n.id), dependency:dependency(n.id), independent:independent(n.id), second, analysis:analysisOf(n.id)});
+      if (n.open || includeClosed) visitChildren(n.id,n.id,depth+1,second);
+    }
+    visitChildren(rootKey(),X.ROOT,1,false);
     const N1 = cols.length;
-    tree.state.projections.forEach((n) => visit(n, ROOT2, 1, true));
+    tree.state.projections.forEach(n => visit(n,ROOT2,1,true));
+    return {cols,N1};
+  }
+  function apply() {
+    recompute();
+    const {cols,N1} = displayColumns();
     data.columns = cols;
     let family = 0;
     const families = new Map();
@@ -1366,7 +1347,7 @@
   }
   function moveTo(id, parent, before = null) {
     parent = normal(parent);
-    if (independent(id) && parent !== ROOT2 && treeOf(parent) === 1)
+    if (!isRest(id) && independent(id) && parent !== ROOT2 && treeOf(parent) === 1)
       throw Error('Independent work belongs in Projections');
     return tree.move(id, parent, before);
   }
@@ -1416,6 +1397,8 @@
     sourceKey: (id) => node(id)?.span || id,
     scopeOf: analysisOf,
     kids,
+    displayColumns,
+    displayOrder: id => tree.displayOrder(normal(id)),
     configuredChildren: (id) => tree.children(normal(id)).map((n) => n.id),
     hidden: (id) => hiddenCandidates(id).filter((n) => !n.rest).length,
     hiddenCandidates,
@@ -1433,7 +1416,8 @@
     hasConfiguredChildren: id => !!(node(id)?.children.length || node(id)?.rest),
     setDepth: change((limit) => {
       function visit(n, depth) {
-        if (n.children.length || n.rest) n.open = depth < limit;
+        if (n.hidden && !n.open) return;
+        if (!n.hidden && (n.children.length || n.rest)) n.open = depth < limit;
         for (const child of n.children) visit(child, depth + (n.hidden ? 0 : 1));
       }
       tree.state.main.children.forEach(n => visit(n, 1));

@@ -1,7 +1,7 @@
 // Named libraries share one menu. The caller owns its entries and their contents.
 (function () {
   const X = window.TX;
-  X.presetMenu = function ({button, menu, prefix, title, entries, active, choose, rename, remove, reorder, actions, note}) {
+  X.presetMenu = function ({button, menu, prefix, title, entries, active, choose, rename, remove, reorder, actions, note, toggleLock}) {
     const attr = action => 'data-'+prefix+'-'+action;
     const find = (action,i) => menu.querySelector(`[${attr(action)}="${i}"]`);
     const close = () => { menu.hidden=true; button.setAttribute('aria-expanded','false'); };
@@ -12,7 +12,7 @@
       menu.style.left=X.clamp(box.right-menu.offsetWidth,8,Math.max(8,innerWidth-menu.offsetWidth-8))+'px';
       menu.style.maxHeight=Math.max(60,innerHeight-box.bottom-14)+'px';
     }
-    const iconButton = (action,icon,label,i='') => `<button type="button" class="quiet-btn" ${attr(action)}="${i}" aria-label="${X.esc(label)}" title="${X.esc(label)}">${X.icon(icon)}</button>`;
+    const iconButton = (action,icon,label,i='',disabled=false) => `<button type="button" class="quiet-btn" ${disabled?'disabled':''} ${attr(action)}="${i}" aria-label="${X.esc(label)}" title="${X.esc(label)}">${X.icon(icon)}</button>`;
     let html='', drag=null;
     function render(force=false) {
       if (menu.hidden || (!force && (drag || menu.querySelector('input')))) return;
@@ -20,7 +20,8 @@
       const rows=list.map((item,i)=>`<div class="layout-row${item.id===selected?' on':''}" ${attr('row')}="${i}">
         <span class="layout-grip" ${attr('drag')}="${i}" title="Drag to reorder · Alt+↑/↓ on the name">${X.icon('grip-vertical')}</span>
         <button type="button" class="layout-choice" ${attr('load')}="${i}" aria-pressed="${item.id===selected}" title="${X.esc(item.name)}">${X.esc(item.name)}</button>
-        ${iconButton('rename','pencil','Rename '+item.name,i)}${iconButton('delete','trash-2','Remove '+item.name,i)}</div>`).join('');
+        ${toggleLock ? `<button type="button" class="quiet-btn" ${attr('lock')}="${i}" aria-pressed="${!!item.locked}" title="${item.locked?'Unlock':'Lock'} ${X.esc(item.name)}" aria-label="${item.locked?'Unlock':'Lock'} ${X.esc(item.name)}">${X.icon(item.locked?'lock-keyhole':'lock-keyhole-open')}</button>` : ''}
+        ${iconButton('rename','pencil','Rename '+item.name,i,!!item.locked)}${iconButton('delete','trash-2','Remove '+item.name,i,!!item.locked)}</div>`).join('');
       const next=`<div class="layout-head"><b>${title}</b>${actions().map(([name,icon,label])=>iconButton(name,icon,label)).join('')}${iconButton('close','x','Close '+title.toLowerCase())}</div>
         <div class="layout-list">${rows}</div>${message?'<p class="layout-note">'+X.esc(message)+'</p>':''}`;
       if (force || next!==html) {
@@ -62,6 +63,7 @@
       const b=e.target.closest('button'); if (!b) return;
       const index=a=>Number(b.getAttribute(attr(a)));
       if (b.hasAttribute(attr('load'))) choose(entries()[index('load')].id);
+      else if (b.hasAttribute(attr('lock'))) toggleLock(entries()[index('lock')].id);
       else if (b.hasAttribute(attr('rename'))) return edit(index('rename'));
       else if (b.hasAttribute(attr('delete'))) remove(entries()[index('delete')].id);
       else if (b.hasAttribute(attr('close'))) {close();button.focus();return;}

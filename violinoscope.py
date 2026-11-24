@@ -501,7 +501,7 @@ def main():
     ap.add_argument('-o', '--output', default='violinoscope.html', help='HTML file (default: violinoscope.html), or a directory')
     ap.add_argument('--layout', help='Saved layout JSON to use as the report’s default')
     ap.add_argument('--report', help='Report manifest declaring stable inputs, layout and dataset views')
-    ap.add_argument('--timeline', choices=['unit', 'wall'], default='wall', help='Initial timeline arrangement: concatenate units or retain wall clock timing (default: wall)')
+    ap.add_argument('--timeline', choices=['auto', 'unit', 'wall'], default='auto', help='Initial timeline arrangement (auto uses unit order for overlaps or long idle gaps)')
     ap.add_argument('--split-data', action='store_true', help='Keep data in separate files (requires directory output)')
     ap.add_argument('--parent-relation-attr', default='parent.relation', help='Child attribute marking independent work with value spawn')
     ap.add_argument('--flow-attr', default='span.flow', help='Legacy attribute marking a separate flow with value async')

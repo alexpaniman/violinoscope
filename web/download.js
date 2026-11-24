@@ -21,7 +21,7 @@
   // Nothing in a script may end it early.
   const inScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1');
   async function build() {
-    const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.current() : {unit:X.UNIT,layout:X.layout.state()}) };
+    const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const summary = JSON.parse(X.summaryText);
     summary.meta.datasetPresets = X.report.exportState();
     summary.meta.timeline = X.S.timeline;
@@ -65,6 +65,7 @@
     ctx.scale(k, k);
     ctx.fillStyle = T.bg;
     ctx.fillRect(0, 0, W, H);
+    X.violins.finishDots();
     const layers = ['v-under', 'v-dots', 'v-over', 'v-heat'].map((id) => $(id));
     const images = await Promise.all(layers.map((el) => (el.tagName.toLowerCase() === 'svg' ? svgImage(el) : null)));
     ctx.save();

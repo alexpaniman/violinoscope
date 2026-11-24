@@ -150,6 +150,7 @@
   }
   X.nav.place = place;
 
+  let strip = null;
   function draw() {
     if (!shown()) return;
     const T = X.T, w = canvas.clientWidth, h = STRIP, vv = window.visualViewport;
@@ -163,13 +164,21 @@
     if (heavy()) X.flame.drawMini(ctx, w, h, T);
     else {
       const m = model(), n = m.units.length;
-      ctx.fillStyle = T.line;
-      for (const d of m.breaks) ctx.fillRect(Math.round(xOf(d)), 0, 1, h);
-      m.units.forEach((i, k) => {
-        const u = data.units[i];
-        ctx.fillStyle = T[X.sideKey(u.g)] || T.ink;
-        ctx.fillRect(xOf(m.start[i]), 3 + k / Math.max(1, n - 1) * (h - 8), Math.max(1, u.ms / (b0 - a0) * w), 2);
-      });
+      if (!strip || strip.model!==m || strip.scheme!==T.scheme || strip.width!==canvas.width || strip.height!==canvas.height || strip.w!==w) {
+        const image=document.createElement('canvas');
+        image.width=canvas.width; image.height=canvas.height;
+        const g=image.getContext('2d');
+        g.setTransform(ctx.getTransform());
+        g.fillStyle = T.line;
+        for (const d of m.breaks) g.fillRect(Math.round(xOf(d)), 0, 1, h);
+        m.units.forEach((i, k) => {
+          const u = data.units[i];
+          g.fillStyle = T[X.sideKey(u.g)] || T.ink;
+          g.fillRect(xOf(m.start[i]), 3 + k / Math.max(1, n - 1) * (h - 8), Math.max(1, u.ms / (b0 - a0) * w), 2);
+        });
+        strip={image,model:m,scheme:T.scheme,width:canvas.width,height:canvas.height,w};
+      }
+      ctx.drawImage(strip.image,0,0,w,h);
       if (S.sel !== null && m.pos.has(S.sel)) {
         ctx.fillStyle = T.sel;
         ctx.fillRect(Math.round(xOf(m.start[S.sel])), 0, 1.5, h);

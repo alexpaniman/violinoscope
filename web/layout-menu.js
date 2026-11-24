@@ -7,7 +7,21 @@
   const selected=()=>library.find(d=>d.id===active);
   const current=()=>({unit:X.UNIT,name:selected()?.name || 'Layout',layout:X.layout.state(),view:X.readView()});
   const store=()=>{try{localStorage.setItem(key(),JSON.stringify({library,active}));}catch(_){X.toast('Browser storage is unavailable; copy a layout to keep it');}};
-  function saveCurrent() { const doc=selected();if(doc && !applying){doc.layout=X.layout.state();doc.view=X.readView();store();} }
+  function saveCurrent() {
+    const doc=selected();
+    if (!doc || applying) return;
+    const layout=X.layout.state(), view=X.readView();
+    if (doc.locked) {
+      if (JSON.stringify(layout)===JSON.stringify(doc.layout)) return;
+      const base=doc.name+' copy';
+      let name=base, n=2;
+      while (library.some(d=>d.name===name)) name=base+' '+n++;
+      const copy={unit:doc.unit,id:newId(),name,layout,view};
+      library.splice(library.indexOf(doc)+1,0,copy); active=copy.id;
+      X.toast('Editing '+name);
+    } else {doc.layout=layout;doc.view=view;}
+    store();
+  }
   function render() {
     $('layouts').disabled=!X.layout.ready;
     $('layouts').title=selected()?.name || 'Layouts';
@@ -16,7 +30,7 @@
   function apply(doc) {
     if(doc.unit!==X.UNIT)throw Error(`This layout is for ${doc.unit}; this page contains ${X.UNIT}`);
     saveCurrent();applying=true;
-    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;doc.layout=X.layout.state();X.render();}
+    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;X.render();}
     finally {applying=false;}
     store();render();
   }
@@ -57,6 +71,11 @@
       entries:()=>library,active:()=>active,choose:id=>{try {apply(library.find(d=>d.id===id));} catch(err) {X.toast(err.message);}},
       rename:(id,name)=>{library.find(d=>d.id===id).name=name;store();render();},
       remove:id=>{library=library.filter(d=>d.id!==id);if(active===id)active=null;store();render();},
+      toggleLock:id=>{
+        const doc=library.find(d=>d.id===id);
+        if (!doc.locked && id===active) saveCurrent();
+        doc.locked=!doc.locked;store();render();
+      },
       reorder, actions:()=>[
         ['clear','trash-2','Clear layout',()=>X.layout.fresh()],
         ['new','plus','Save as a new layout',create],
@@ -74,14 +93,29 @@
       if(!X.layout.ready)return;
       if(!initialized){
         initialized=true;
-        try{const saved=JSON.parse(localStorage.getItem(key())||'{}');library=(saved.library||[]).map(d=>({...X.layoutFiles.decode(d),id:d.id||newId()}));active=library.find(d=>d.id===saved.active||d.name===saved.active)?.id||null;}catch(_){library=[];}
+        try{const saved=JSON.parse(localStorage.getItem(key())||'{}');library=(saved.library||[]).map(d=>({...X.layoutFiles.decode(d),id:d.id||newId(),locked:d.locked===true}));active=library.find(d=>d.id===saved.active||d.name===saved.active)?.id||null;}catch(_){library=[];}
         const saved=window.EXPLORER_LAYOUT;
-        if(saved?.layout)try{const doc={...X.layoutFiles.decode({...saved,name:saved.name||'Default'}),id:X.meta.report?'report-default':newId()};if(X.meta.report){library=library.filter(d=>d.id!==doc.id);library.unshift(doc);active=doc.id;}else if(!library.length){library.push(doc);active=doc.id;}}catch(e){X.toast(`Couldn’t read saved layout: ${e.message}`);}
+        if (saved?.layout) try {
+          const doc=X.layoutFiles.decode({...saved,name:saved.name || 'Default'});
+          const report=X.meta.report;
+          doc.id=saved.id || (report ? 'report:'+report.layout_sha256 : newId());
+          doc.locked=saved.locked===true;
+          if (report) {
+            // Older reports used one shared ID for all default layouts.
+            const previous=library.find(d=>d.id===doc.id) || library.find(d=>d.id==='report-default' &&
+              JSON.stringify(d.layout)===JSON.stringify(doc.layout));
+            if (previous) {
+              doc.locked=previous.locked;
+              library.splice(library.indexOf(previous),1);
+            }
+            library.unshift(doc);active=doc.id;
+          } else if (!library.length) {library.push(doc);active=doc.id;}
+        } catch(e) {X.toast(`Couldn’t read saved layout: ${e.message}`);}
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();
     };
     X.on('layout',ready);ready();
   }
-  X.layouts={init,current,importFile,importText};
+  X.layouts={init,current,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
 })();

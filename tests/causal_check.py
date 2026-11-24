@@ -70,7 +70,7 @@ async def main():
                   return [Math.abs(bar.y+bar.height/2-rect.y-rect.height/2),getComputedStyle(line).backgroundColor];
                 }""")
                 assert center <= 0.5, center
-                assert color == ('rgb(25, 27, 32)' if theme=='light' else 'rgb(245, 246, 248)'), color
+                assert color == 'rgb(255, 255, 255)', color
             widths = await page.locator('.tl-row.root').evaluate("e=>[e.querySelector('.tl-bar'),e.querySelector('.tl-critical')].map(s=>parseFloat(s.style.width))")
             assert abs(widths[0]-widths[1])<.01,widths
             await page.click('[data-level="all"]')

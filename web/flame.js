@@ -137,14 +137,19 @@
       const sums = Array.from({ length: ROWS }, () => new Map());
       // Its asynchronous lanes, by track, each with the part of the longest span on it.
       const lanes = new Map();
-      X.eachSpan(i,s => {
-        if (s.lane < 0) {
-          if (s.flowDepth < ROWS) sums[s.flowDepth].set(s.part,(sums[s.flowDepth].get(s.part)||0)+s.dur);
-          return;
+      const {flat,flow,names} = X.rawSpans(i);
+      for (let r=0; r<flow.root.length; r++) {
+        const root=flow.root[r], depth=flow.depth[r], dur=flat[r*5+3];
+        if (!root) {
+          if (depth >= ROWS) continue;
+          const part=X.layout.partOfRow(i,r), counts=sums[depth];
+          counts.set(part,(counts.get(part)||0)+dur);
+        } else {
+          const track=X.trackIndex.get(names[flat[root*5]]), lane=flat[root*5+4] >>> 10;
+          const k=`${track}:${lane}:${depth}`;
+          if (!lanes.has(k) || lanes.get(k)[1]<dur) lanes.set(k,[X.layout.partOfRow(i,r),dur]);
         }
-        const k = `${s.track}:${s.lane}:${s.flowDepth}`;
-        if (!lanes.has(k) || lanes.get(k)[1] < s.dur) lanes.set(k, [s.part, s.dur]);
-      });
+      }
       while (sums.length && !sums[sums.length-1].size) sums.pop();
       d = sums.map((m, depth) => depth === 0 ? -2 : [...m].sort((a,b)=>b[1]-a[1])[0]?.[0] ?? -1);
       d.lanes = [...lanes].map(([k, [part]]) => [...k.split(':').map(Number), part]);
@@ -385,9 +390,12 @@
   function visible(line) {
     let lo = 0, hi = line.units.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (line.reach[m] < win.d0) lo = m + 1; else hi = m; }
-    let end = lo;
-    while (end < line.units.length && line.enter[end] <= win.d1) end++;
-    return [lo, end];
+    let end = lo, upper = line.units.length;
+    while (end < upper) {
+      const mid=(end+upper) >>> 1;
+      if (line.enter[mid] <= win.d1) end=mid+1; else upper=mid;
+    }
+    return [lo,end];
   }
 
   const detailed = (i, scale) => {
@@ -881,7 +889,12 @@
       if (b.heavy.node.name) X.spans.pick(S.name === b.heavy.node.name ? null : b.heavy.node.name);
     } else if (b) {
       X.select(b.i, { keepWindow: true });
-      if (b.r >= 0) { spanHi = { unit: b.i, row: b.r }; X.panelShowSpan(b.i, b.r); }
+      if (b.r >= 0) {
+        spanHi = {unit:b.i,row:b.r};
+        X.panelShowSpan(b.i,b.r);
+        const raw=X.rawSpans(b.i);
+        if (raw) X.spans.pick(raw.names[raw.flat[b.r*5]]);
+      }
       request();
     } else if (py > X.contentTop() + AXIS) {
       X.select(null, { keepWindow: true });
@@ -912,7 +925,7 @@
     const scale = e.deltaMode === 1 ? ROWH : e.deltaMode === 2 ? Math.max(1, H - X.contentTop() - AXIS) : 1;
     const dx = e.deltaX * scale, dy = e.deltaY * scale;
     if (e.ctrlKey || e.metaKey) { zoomAt(px, Math.exp(dy * 0.004)); return true; }
-    if (Math.abs(dx) > Math.abs(dy) || e.shiftKey) { pan(e.shiftKey ? dy : dx); return true; }
+    if (Math.abs(dx) > Math.abs(dy) || e.shiftKey) { pan(Math.abs(dx) >= Math.abs(dy) ? dx : dy); return true; }
     scrollTo(scrollY + dy);
     X.hideTip();
     return true;

@@ -96,7 +96,8 @@ async def delayed_tail(browser, folder, errors):
         ''')
         await page.goto(url)
         await page.wait_for_function('window.releaseTail && TX.chunksLoaded()===1')
-        await page.evaluate("TX.go('timeline','chart');TX.nav.win()")
+        await page.evaluate("TX.go('timeline','chart')")
+        await page.click('[data-timeline=wall]')
         assert await page.evaluate('TX.nav.model().dMax') == 33100
         if zoomed:
             await page.evaluate('TX.nav.set(33020,33080)')
@@ -183,6 +184,8 @@ async def main():
                 await row.hover()
                 expected = 'Starts a separate logical flow' if name == 'Resolve' else 'Within a separate logical flow'
                 assert expected in await page.locator('#tip').inner_text()
+                await row.locator('.nm').click()
+                assert await page.evaluate('TX.S.name') == name
             # Focused graphs use the normal profile renderer and keep flow boundaries.
             await page.evaluate("TX.select(null);TX.spans.pick('Await table metadata');TX.go('profile','callees')")
             actual = await page.evaluate("""() => {
@@ -204,6 +207,9 @@ async def main():
             assert await page.evaluate('TX.flame.profileModel().total')==10
             with tempfile.TemporaryDirectory(prefix='violinoscope-tails-') as tails:
                 tail_page = await opened(browser, tail_fixture(Path(tails)), errors)
+                assert await tail_page.evaluate('TX.S.timeline')=='unit'
+                await tail_page.evaluate("TX.go('timeline','chart')")
+                await tail_page.click('[data-timeline=wall]')
                 bounds = await tail_page.evaluate('''() => {
                   const n=TX.nav.model();return {end:n.dMax,runs:n.runs.map(r=>[r.d0,r.d1]),gaps:n.gaps.length,win:TX.nav.win()};
                 }''')
@@ -223,11 +229,11 @@ async def main():
                 await tail_page.wait_for_timeout(100)
                 assert await tail_page.locator('.tl-row .nm', has_text='Long cleanup').count() == 2  # Zoom keeps both runs in the row list.
                 await tail_page.evaluate('TX.nav.showUnit(12)')
-                await tail_page.wait_for_timeout(300)
+                await tail_page.wait_for_function('TX.nav.win()[0] <= 33000 && TX.nav.win()[1] >= 38000')
                 window = await tail_page.evaluate('TX.nav.win()')
                 assert window[0] <= 33000 and window[1] >= 38000, window
                 await tail_page.evaluate('TX.nav.fitAll()')
-                await tail_page.wait_for_timeout(300)
+                await tail_page.wait_for_function('TX.nav.win()[0] <= 0 && TX.nav.win()[1] >= 38000')
                 window = await tail_page.evaluate('TX.nav.win()')
                 assert window[0] <= 0 and window[1] >= 38000, window
                 await tail_page.close()

@@ -104,6 +104,23 @@ async def main():
             assert factor in await page.evaluate('__drawn')
             colors=await page.evaluate("()=>{const s=getComputedStyle(document.documentElement);return [s.getPropertyValue('--tip-bg').trim(),s.getPropertyValue('--tip-fg').trim()]}")
             assert colors==['#2b3039','#f1f3f6']
+            await page.click('#layouts')
+            current=page.locator('[data-layout-row].on')
+            original=await current.locator('[data-layout-load]').inner_text()
+            original_tree=await page.evaluate('TX.layout.state()')
+            await current.locator('[data-layout-lock]').click()
+            assert await current.locator('[data-layout-lock]').get_attribute('aria-pressed')=='true'
+            await page.evaluate('TX.layout.fresh()')
+            assert await current.locator('[data-layout-load]').inner_text()==original+' copy'
+            await page.get_by_role('button',name=original,exact=True).click()
+            assert await page.evaluate('TX.layout.state()')==original_tree
+            await page.reload()
+            await page.wait_for_function('window.TX?.layout.ready && TX.violins.G')
+            await page.click('#layouts')
+            assert await current.locator('[data-layout-lock]').get_attribute('aria-pressed')=='true'
+            assert await current.locator('[data-layout-load]').inner_text()==original
+            await current.locator('[data-layout-lock]').click()
+            assert await current.locator('[data-layout-lock]').get_attribute('aria-pressed')=='false'
             await context.close()
         await browser.close()
     assert not errors,errors
