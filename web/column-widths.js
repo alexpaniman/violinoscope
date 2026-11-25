@@ -57,7 +57,7 @@
   }
 
   function table(table,view) {
-    const headers=Array.from(table.tHead.rows[0].cells).filter(h=>getComputedStyle(h).display!=='none');
+    const headers=Array.from(table.tHead.rows[0].cells).filter(h=>!h.classList.contains('table-fill') && getComputedStyle(h).display!=='none');
     const keys=headers.map(h=>h.dataset.sort || h.querySelector('[data-sort]').dataset.sort);
     const sizes=widths(view);
     let group=table.querySelector('colgroup');
@@ -69,11 +69,11 @@
       const w=headers.map((h,k)=>sizes.get(keys[k]) ?? h.getBoundingClientRect().width);
       group.replaceChildren(...w.map(value=>{
         const col=document.createElement('col'); col.style.width=value+'px'; return col;
-      }));
+      }),document.createElement('col'));
       table.classList.add('resized');
-      table.style.width=w.reduce((a,b)=>a+b,0)+'px'; table.style.minWidth='0';
+      table.style.minWidth=w.reduce((a,b)=>a+b,0)+'px';
     }
-    headers.forEach((h,k)=>{
+    headers.slice(0,-1).forEach((h,k)=>{
       const key=keys[k], name=(h.querySelector('[data-sort]') || h).textContent.replace(/[↑↓]/g,'').trim();
       handleIn(h,name,()=>h.getBoundingClientRect().width,
         value=>{sizes.set(key,X.clamp(Math.round(value),56,1600)); apply();},

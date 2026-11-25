@@ -107,7 +107,22 @@ async def check(browser, path):
     assert await root.locator('td.num').all_inner_texts() == ['100%','100%','1.54×','100%','1.6×']
     value=await overview.locator('[data-phase="part"] td.num').first.inner_text()
     assert value == await page.evaluate('TX.fmtPct(4*0.2/180)'),value
+    await page.click('[data-mode=parent]')
+    assert await root.locator('td.num').first.inner_text()=='N/A'
+    assert await overview.locator('[data-phase="step"] td.num').first.inner_text()=='100%'
+    assert await overview.locator('[data-phase="parse"] td.num').first.inner_text()=='50%'
     await page.click('[data-phase-view=violins]')
+    await page.evaluate("TX.layout.hide('part'); TX.setFactor('step',0.5)")
+    vals=await page.evaluate("""()=>{
+      const cols=TX.columnsFor(), c=cols.findIndex(col=>col.id==='step');
+      return [TX.valueFn(cols,'parent',true)(0,c),TX.valueFn(cols,'parent',false)(0,c)];
+    }""")
+    assert vals==[1,1],vals
+    await page.evaluate("TX.setFactor('step',0);")
+    assert await page.evaluate("""()=>{const cols=TX.columnsFor(); return Number.isNaN(
+      TX.valueFn(cols,'parent',false)(0,cols.findIndex(col=>col.id==='step')));}""")
+    await page.evaluate("TX.setFactor('step',1); TX.layout.unskip('part')")
+    await page.click('[data-mode=share]')
     assert await page.locator('#v-scale').is_visible()
     labels=await page.locator('#v-over g').filter(has=page.locator('title')).all_text_contents()
     assert any('observations · total100%' in label for label in labels),labels
@@ -147,19 +162,25 @@ async def check(browser, path):
     pooled=await page.evaluate("TX.comparison.phase(TX.layout.rootKey()).left")
     assert abs(pooled-((10+30+15)/3+(60+35)/2)/2)<1e-9
     await page.get_by_label('P',exact=True).select_option('off')
-    assert await overview.locator('thead th').count()==2
+    assert await overview.locator('thead th[scope=col]').count()==2
     await page.click('[data-tab=profile]')
     assert await page.locator('[data-prof=compare]').is_disabled()
     await page.get_by_label('A',exact=True).select_option('marker')
     await page.get_by_label('M',exact=True).select_option('off')
     await page.click('[data-tab=violins]')
-    assert await overview.locator('thead th').count()==2
+    assert await overview.locator('thead th[scope=col]').count()==2
     assert not await overview.locator('th.phase-ratio').count()
     await page.get_by_label('M',exact=True).select_option('left')
     await page.click('[data-tab=profile]')
     await page.get_by_label('Other',exact=True).select_option('right')
     await page.click('[data-prof=compare]')
-    assert await page.evaluate('TX.flame.profileModel().sync.rects.length') == 0
+    v=await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value')
+    assert v['independent'] and v['count']==0 and abs(v['speed']-(160/3)/85)<1e-9, v
+    assert await page.locator('#legend .compare-excluded select[data-g=A]').count()==1
+    assert await page.evaluate("TX.T.left!==TX.T.right && TX.T[TX.sideKey('A')]!==TX.T.left")
+    await page.evaluate("TX.select(TX.data.units.findIndex(u=>u.g==='M' && u.l==='q1'))")
+    assert await page.evaluate('TX.flame.profileModel().sync.rects.length')==0
+    await page.evaluate('TX.select(null)')
     assert not await page.locator('#flame select').count()
     await select.click()
     await page.locator('[data-preset-load="0"]').click()

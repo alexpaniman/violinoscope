@@ -38,7 +38,8 @@
   };
   X.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   X.n1 = (v) => (Math.round(v * 10) / 10).toString();
-  const datasetColors = new Map((meta.report?.inputs || []).map(input => [input.id,input.color]));
+  const datasetColors = new Map((meta.report?.inputs || []).map(input => [input.id,input.color?.toLowerCase()]));
+  const requestedColors = new Set(datasetColors.values());
   const displayNames = new Map(data.groups.map(({id}) => [id, NAMES.get(id) || id]));
   // Older manifests can reuse a short name. Resolve only the conflicting names.
   for (;;) {
@@ -132,13 +133,6 @@
       S.side[g.id] = side;
     }
   }
-  const initialColors = new Map();
-  if (!meta.report) {
-    for (const side of ['left','right']) {
-      const initial = data.groups.filter(g => S.side[g.id] === side);
-      if (initial.length === 1) initialColors.set(initial[0].id,side);
-    }
-  }
   // The flame graph and the spans only include or leave out a group; including it again puts it back where it was.
   const lastSide = new Map();
   X.included = (g) => S.side[g] !== 'off';
@@ -216,7 +210,7 @@
       else for(const v of [0.01,0.1,1,10,100,1000,10000,100000])if(v>=lo&&v<=hi)ticks.push({v,label:X.decade(v)});
       return {fwd,lo:fwd(lo),hi:fwd(hi),ticks};
     }
-    if (mode === 'share') {
+    if (mode !== 'ms') {
       if (top > 1) {
         const step = X.niceStep(top, 6), hi = Math.ceil(top / step) * step, ticks = [];
         for (let v = 0; v <= hi; v += step) ticks.push({v, label: `${Math.round(v * 100)}%`});
@@ -237,10 +231,29 @@
     const ticks = [0.01, 0.1, 1, 10, 100, 1000, 10000, 100000].filter((v) => v <= top * 1.6).map((v) => ({ v, label: X.decade(v) }));
     return { fwd: (v) => Math.log10(Math.max(v, X.MS_FLOOR)), lo: Math.log10(X.MS_FLOOR * 0.8), hi: Math.log10(Math.max(top, 0.1) * 1.6), ticks };
   }
-  X.valueFn = (cols, mode, measured) => (i, c) => {
-    if(!cols[c].root && !X.layout.availability(cols[c].id)[i])return NaN;
-    const ms = X.colMs(i, cols[c], measured);
-    return mode === 'share' ? ms / X.totalMs(i, measured) : ms;
+  X.denominator = (col, mode, measured=true) => {
+    if (mode==='share') return i=>X.totalMs(i,measured);
+    const parent=col.root ? null : X.layout.modelParent(col.id);
+    if (!parent || parent===X.ROOT2) return ()=>NaN;
+    if (parent===X.layout.rootKey()) return !measured && proj ? proj.timesOf(parent) : i=>data.units[i].ms;
+    const available=X.layout.availability(parent);
+    if (!measured && proj) {
+      const read=proj.timesOf(parent);
+      return i=>available[i] ? read(i) : NaN;
+    }
+    const times=X.layout.msOf(parent);
+    return i=>available[i] ? times[i] : NaN;
+  };
+  X.valueFn = (cols, mode, measured) => {
+    const available=cols.map(col=>col.root ? null : X.layout.availability(col.id));
+    const denominators=mode==='ms' ? null : cols.map(col=>X.denominator(col,mode,measured));
+    return (i,c)=>{
+      if (available[c] && !available[c][i]) return NaN;
+      const ms=X.colMs(i,cols[c],measured);
+      if (!denominators) return ms;
+      const denominator=denominators[c](i);
+      return denominator>0 ? ms/denominator : NaN;
+    };
   };
 
   // Occupancy depends only on which units are in view and the columns, so it is kept across measures and scenarios.
@@ -265,9 +278,9 @@
     const scenario = proj ? X.valueFn(cols, mode, false) : null;
     const visible = X.allInView();
     let top = 1, above = 0;
-    if (mode === 'share') {
+    if (mode !== 'ms') {
       for (let c = 0; c < cols.length; c++) {
-        if (!cols[c].async) continue;
+        if (mode==='share' && !cols[c].async) continue;
         for (const i of visible) top = Math.max(top, value(i,c) || 0, scenario?.(i,c) || 0);
       }
     } else if (mode === 'ms') {
@@ -294,7 +307,11 @@
     const markers = [...view.markers].map(([g, units]) => ({ g, units, shape: 'o', key: `dataset:${g}` }));
     // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
     // what-if, each column's projected time depends on the others, so only within one layout.
-    const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${proj ? `${X.scenarioKey()}|${X.layout.version}` : ''}`;
+    const parentKeys=mode==='parent' ? cols.map(col=>{
+      const id=!col.root && X.layout.modelParent(col.id);
+      return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
+    }) : [];
+    const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${proj ? `${X.scenarioKey()}|${X.layout.version}` : ''}`;
     const spec = {
       columns: cols, value, scale, left: view.left, right: view.right, markers, seed: 0, panels: { timeline: true }, cache: colCache, colKey: keyOf('m'),
       occupancy: (c, half) => (cols[c].root ? null : X.occupancyOf(cols[c].base, half === 'left' ? view.left : view.right, `${vk}|${half}`)),
@@ -350,16 +367,17 @@
       t[k] = cs.getPropertyValue(`--${k}`).trim();
     }
     t.scheme = cs.getPropertyValue('--scheme').trim() === 'dark' ? 'dark' : 'light';
-    for (const {id} of data.groups) {
-      if (initialColors.has(id)) {
-        t['dataset:'+id] = t[initialColors.get(id)];
-        continue;
+    const used = new Set([t.left,t.right].map(c=>c.toLowerCase()));
+    // Allocate accents in identity order, independent of the active preset or legend order.
+    for (const {id} of [...data.groups].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {
+      const preferred = datasetColors.get(id)?.toLowerCase();
+      if (preferred && !used.has(preferred)) {
+        t['dataset:'+id]=preferred; used.add(preferred); continue;
       }
-      if (datasetColors.get(id)) {
-        t['dataset:'+id] = datasetColors.get(id);
-        continue;
-      }
-      // Hash the identity so adding or moving a dataset preserves its colour.
+      const accent=[t.m0,t.m1,t.m2,t.m3].find(color=>!used.has(color) &&
+        !requestedColors.has(color));
+      if (accent) { t['dataset:'+id]=accent; used.add(accent); continue; }
+      // Derive an additional accent from the stable dataset ID.
       let hash = 2166136261;
       for (const ch of id) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
       const hue = (hash >>> 0) * 0.61803398875 % 1;
@@ -369,11 +387,9 @@
         const v = light - 0.72 * Math.min(light, 1-light) * Math.max(-1, Math.min(k-3,9-k,1));
         return Math.round(255*v).toString(16).padStart(2,'0');
       };
-      t['dataset:'+id] = '#'+[0,8,4].map(channel).join('');
-    }
-    for (const side of ['left','right']) {
-      const filled = data.groups.filter(g => S.side[g.id] === side);
-      if (filled.length === 1) t[side] = t['dataset:'+filled[0].id];
+      let color='#'+[0,8,4].map(channel).join('');
+      while(used.has(color)) color='#'+((parseInt(color.slice(1),16)+0x619b35)&0xffffff).toString(16).padStart(6,'0');
+      t['dataset:'+id]=color; used.add(color);
     }
     const shades = PART_SHADES[t.scheme];
     t.cols = data.columns.map((c, k) => {

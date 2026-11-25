@@ -4,12 +4,13 @@
   const X = window.TX, S = X.S, region = X.$('phase-overview');
   function samples(col, units, mode, stat) {
     const available = col.root ? null : X.layout.availability(col.id);
+    const denominator = mode==='ms' ? null : X.denominator(col,mode);
     const values = stat === 'median' ? [] : null;
     let sum = 0, duration = 0, count = 0;
     for (const i of units) {
       if (available && !available[i]) continue;
-      const ms = col.times ? col.times[i] : X.colMs(i,col,true), total = X.data.units[i].ms;
-      if (mode === 'share' && stat !== 'total' && !total) continue;
+      const ms = col.times ? col.times[i] : X.colMs(i,col,true), total = denominator ? denominator(i) : 0;
+      if (denominator && !(total>0)) continue;
       const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
       sum += value;
       duration += total;
@@ -17,11 +18,11 @@
       if (values) values.push(value);
     }
     const value = !count ? NaN : values ? X.median(values) : stat === 'mean' ? sum/count :
-      mode === 'share' ? (duration ? sum/duration : NaN) : sum;
+      mode !== 'ms' ? (duration ? sum/duration : NaN) : sum;
     return {value, count};
   }
   function format(value, mode) {
-    return Number.isFinite(value) ? mode === 'share' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
+    return Number.isFinite(value) ? mode !== 'ms' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
   }
   X.phaseStats = {samples, format};
 
@@ -32,7 +33,7 @@
         const match = X.comparison.queryKey(S.sel);
         units = units.filter(i => match === null ? i === S.sel : X.comparison.queryKey(i) === match);
       }
-      out.push({key, name, units, queries:X.comparison.byQuery(units).queries});
+      out.push({key, name, units, queries:X.comparison.byQuery(units)});
     }
     for (const side of ['left','right']) {
       const name = X.sideNames(side);
@@ -42,21 +43,24 @@
       if (['marker','leftOutlines','rightOutlines'].includes(S.side[id]))
         add('dataset:'+id, X.groupName(id), view.outlines.get(id) || view.markers.get(id) || []);
     }
+    const left=out.find(g=>g.key==='left');
+    if(left) for(const group of out) if(group!==left) group.comparison=X.comparison.align(left.queries,group.queries);
     return out;
   }
   // Each shared query has one vote. For totals, sum the per-query mean times:
   // duplicate samples on one side must not manufacture a speedup.
-  function paired(col, left, other) {
-    const l = [], r = [], stat = S.stat === 'median' ? 'median' : 'mean';
-    for (const [key, units] of other.queries) {
-      if (!left.queries.has(key)) continue;
-      const a = samples(col, left.queries.get(key), 'ms', stat).value;
-      const b = samples(col, units, 'ms', stat).value;
-      if (Number.isFinite(a) && Number.isFinite(b)) { l.push(a); r.push(b); }
+  function ratioOf(col, comparison) {
+    const {independent,groups,pairs}=comparison;
+    const sides=[[],[]], stat=S.stat==='median' ? 'median' : 'mean';
+    for (const pair of independent ? groups : pairs) {
+      const v=pair.map(units=>samples(col,units,'ms',stat).value);
+      if (!independent && !v.every(Number.isFinite)) continue;
+      v.forEach((n,i)=>{if (Number.isFinite(n)) sides[i].push(n);});
     }
-    const sum = values => values.reduce((a,b) => a+b, 0);
-    const reduce = stat === 'median' ? X.median : sum;
-    return {speed:l.length ? reduce(l)/reduce(r) : NaN, count:l.length};
+    const [left,right]=sides.map(values=>stat==='median' ? X.median(values) :
+      values.reduce((sum,n)=>sum+n,0)/values.length);
+    return {speed:left/right, independent, count:independent ? 0 : sides[0].length,
+      leftCount:sides[0].length,rightCount:sides[1].length};
   }
   function continuity(id, units) {
     let positive = 0, scattered = 0;
@@ -86,7 +90,7 @@
       for (const group of columns) {
         const observed = samples(col, group.units, S.mode, S.stat);
         row.cells.set(group.key, {...observed, mark:continuity(id,group.units)});
-        if (left && group !== left) row.cells.set('ratio:'+group.key, paired(col,left,group));
+        if (left && group !== left) row.cells.set('ratio:'+group.key, ratioOf(col,group.comparison));
       }
       if (!children.has(col.parent)) children.set(col.parent,[]);
       children.get(col.parent).push(row);
@@ -121,6 +125,9 @@
     }
     if (!columns.length) { region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
+    const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
+      Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
+    const widths=[nameWidth];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
     function header(key, name, title, cls) {
       const dir = order?.key === key ? order.dir : 0;
@@ -129,7 +136,9 @@
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {
-      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode==='share'?'share':'time'} for ${group.name}`,'num phase-group'));
+      widths.push(Math.max(120,Math.ceil(X.textWidth(group.name,12,500))+78));
+      if (left && group!==left) widths.push(92);
+      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}`,'num phase-group'));
       if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
     }
     function visit(parent) {
@@ -145,19 +154,20 @@
           tds.push(`<td class="num phase-group" title="${count} observations"><span class="phase-value">${format(value,S.mode)}${mark}</span></td>`);
           if (left && group !== left) {
             const ratio = cells.get('ratio:'+group.key);
-            const method = S.stat==='median' ? 'median of query medians' : 'sum of query means';
-            tds.push(`<td class="num phase-ratio" title="Left / ${X.esc(group.name)} time · ${method} · ${ratio.count} matched queries">${X.comparison.speed(ratio)}</td>`);
+            const method = S.stat==='median' ? 'median of query medians' : 'mean of query means';
+            tds.push(`<td class="num phase-ratio" title="Left / ${X.esc(group.name)} time · ${method} · ${X.comparison.basis(ratio)}">${X.comparison.speed(ratio)}</td>`);
           }
         }
-        rows.push(`<tr data-phase="${X.esc(id)}">${tds.join('')}</tr>`);
+        rows.push(`<tr data-phase="${X.esc(id)}">${tds.join('')}<td class="table-fill" aria-hidden="true"></td></tr>`);
         visit(col.id);
       }
     }
     visit(null);
     visit(X.ROOT2);
     const filter = `<div class="spans-scope table-scope"><input class="spans-find" type="search" aria-label="Find a phase" placeholder="Find a phase" spellcheck="false" autocomplete="off" value="${X.esc(search)}"></div>`;
-    if (!rows.length) rows.push(`<tr><td colspan="${headers.length}">No matching phases</td></tr>`);
-    const html = `${filter}<table class="spans-table phase-table"><thead><tr>${headers.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    if (!rows.length) rows.push(`<tr><td colspan="${headers.length+1}">No matching phases</td></tr>`);
+    const cols=widths.map(w=>`<col style="width:${w}px">`).join('');
+    const html = `${filter}<table class="spans-table phase-table" style="min-width:${widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}<col></colgroup><thead><tr>${headers.join('')}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
     if (html !== markup || !region.firstElementChild) {
       const focused = region.contains(document.activeElement) && document.activeElement.matches('.spans-find');
       const caret = focused ? document.activeElement.selectionStart : 0;

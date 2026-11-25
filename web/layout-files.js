@@ -7,7 +7,7 @@
   const D = window.ViolinDefinitions;
   function view(v) {
     if(!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).some(k=>!['mode','stat','linear','range','axisMs'].includes(k)))throw Error('Invalid layout view');
-    if(v.mode!==undefined && !['share','ms'].includes(v.mode))throw Error('Invalid measure');
+    if(v.mode!==undefined && !['share','parent','ms'].includes(v.mode))throw Error('Invalid measure');
     if(v.stat!==undefined && !['median','mean','total'].includes(v.stat))throw Error('Invalid statistic');
     if(v.linear!==undefined && typeof v.linear!=='boolean')throw Error('Invalid scale');
     for(const key of ['range','axisMs'])if(v[key]!=null && (!Array.isArray(v[key]) || v[key].length!==2 || !v[key].every(Number.isFinite) || !(0<=v[key][0] && v[key][0]<v[key][1])))throw Error('Invalid '+key);

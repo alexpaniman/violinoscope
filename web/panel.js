@@ -90,7 +90,7 @@
     const w = card.offsetWidth;
     let left;
     if (c >= 0) {
-      const x = G.xOf(c), room = G.widths[c] / 2 + 10;
+      const x = G.xOf(c), room = G.colW / 2 + 10;
       left = x + room + w < stage.width - 12 ? x + room : x - room - w;
     } else left = anchor.left - stage.left;
     left = clamp(left, 12, stage.width - w - 12);

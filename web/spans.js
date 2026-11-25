@@ -332,22 +332,24 @@
     const countWidth = key => Math.max(84, X.fmtInt(rows.reduce((n,r) => Math.max(n,r[key] || 0),0)).length * 8 + 28);
     const counts = (tree ? ['n'] : ['n','callers','callees']).map(countWidth);
     const widths = [...(compact ? [] : [180]), timeWidth, timeWidth, ...counts, ...(one ? [timeWidth,timeWidth] : [])];
-    const cols = `<col>${widths.map(w => `<col style="width:${w}px">`).join('')}`;
-    const table = `<table class="spans-table${compact ? ' compact' : ''}${tree ? ' tree' : ''}" style="min-width:${220+widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}</colgroup><thead><tr>${head}</tr></thead><tbody></tbody></table>`;
+    const nameWidth=Math.max(220, Math.min(440, Math.ceil(rows.reduce((w,r)=>
+      Math.max(w, Math.min(400,r.name.length*7)+(tree ? Math.min(r.depth || 0,14)*12 : 0)),0))+36));
+    const cols = `<col style="width:${nameWidth}px">${widths.map(w => `<col style="width:${w}px">`).join('')}<col>`;
+    const table = `<table class="spans-table${compact ? ' compact' : ''}${tree ? ' tree' : ''}" style="min-width:${nameWidth+widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}</colgroup><thead><tr>${head}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody></tbody></table>`;
     const rowHtml = (r) => `<tr data-name="${esc(r.name)}"${tree ? ` data-path="${esc(r.path)}"` : ''}${S.name !== r.name ? (r.context ? ' class="context"' : '')
         : !tree || !S.namePath || S.namePath === r.path ? ' class="here"' : ' class="on"'}>`
         + `<td class="name">${tree ? `<div class="cell">${guide(r, T, !!q)}` : ''}${swatch(r)}<span class="nm"${r.part >= 0 ? ` title="${esc(data.columns[r.part].label)}"` : ''}>${X.highlightMatch(r.name,q)}</span>${glyphs(r)}${tree ? '</div>' : ''}</td>`
         + `<td class="part"${(r.partList || []).length > 1 ? ` title="${esc(r.partList.map((p) => data.columns[p].label).join(', '))}"` : ''}>${esc((r.partList || (r.part >= 0 ? [r.part] : [])).map((p) => data.columns[p].label).join(', '))}</td>`
         + `${time(r.self, maxSelf)}${time(r.total, maxTotal)}<td class="num count">${X.fmtInt(r.n)}</td>`
         + (tree ? '' : `<td class="num count">${X.fmtInt(r.callers)}</td><td class="num count">${X.fmtInt(r.callees)}</td>`)
-        + `${one ? oneTime(r.one && r.one.self, maxOneSelf) + oneTime(r.one && r.one.total, maxOneTotal) : ''}</tr>`;
+        + `${one ? oneTime(r.one && r.one.self, maxOneSelf) + oneTime(r.one && r.one.total, maxOneTotal) : ''}<td class="table-fill" aria-hidden="true"></td></tr>`;
     // Typing in the filter goes on in the new one.
     const typing = document.activeElement && document.activeElement.matches('[data-find]') ? document.activeElement.selectionStart : null;
     body.innerHTML = `<div class="spans-wrap"><div class="spans-scope table-scope">${scope}</div>${table}`
       + (q && !rows.length ? `<p class="spans-none">No span is called anything with “${esc(S.spansQuery.trim())}” in it.</p>` : '') + '</div>';
     if (typing !== null) { const f = body.querySelector('[data-find]'); f.focus(); f.setSelectionRange(typing, typing); }
     root.scrollTop = scrollTop;
-    const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?5:7)+(one?2:0)-(compact?1:0);
+    const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?6:8)+(one?2:0)-(compact?1:0);
     let previous=-1;
     drawRows=(position=root.scrollTop)=>{
       const offset=tbody.getBoundingClientRect().top-root.getBoundingClientRect().top+root.scrollTop;

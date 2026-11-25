@@ -1018,19 +1018,25 @@
       col = new Float64Array(X.NU * NC),
       own = new Float64Array(X.NU * P),
       eff = Float64Array.from(data.columns, (c) => (independent(c.id) || isRest(c.id) ? 1 : effective(c.id)));
+    function integrateAt(i, iv) {
+      let n = lengthOf(iv) - overlap(iv, [0, units[i].L]);
+      for (let k = 0; k < iv.length; k += 2)
+        for (const [a, b, f] of segments[i])
+          if (b > iv[k] && a < iv[k + 1]) n += Math.max(0, Math.min(b, iv[k + 1]) - Math.max(a, iv[k])) * f;
+      return n;
+    }
+    const phaseMs=(i,id)=>{
+      const fixed=fixedIntervals(i,id);
+      return (lengthOf(fixed)+integrateAt(i,subtract(intervals(i,id),fixed)))/1000;
+    };
+    const actualTotal = new Float64Array(X.NU);
     for (let i = 0; i < X.NU; i++) {
-      const integrate = (iv) => {
-        let n = lengthOf(iv) - overlap(iv, [0, units[i].L]);
-        for (let k = 0; k < iv.length; k += 2)
-          for (const [a, b, f] of segments[i])
-            if (b > iv[k] && a < iv[k + 1]) n += Math.max(0, Math.min(b, iv[k + 1]) - Math.max(a, iv[k])) * f;
-        return n;
-      };
-      total[i] = Math.max(1e-3, integrate([0, units[i].L]) / 1000);
+      const integrate=iv=>integrateAt(i,iv);
+      actualTotal[i]=integrate([0, units[i].L])/1000;
+      total[i] = Math.max(1e-3,actualTotal[i]);
       for (let k = 0; k < NC; k++) {
         const id = data.columns[k].id;
-        col[i * NC + k] =
-          (lengthOf(fixedIntervals(i, id)) + integrate(subtract(intervals(i, id), fixedIntervals(i, id)))) / 1000;
+        col[i * NC + k] = phaseMs(i,id);
       }
       let taken = [];
       const order = Array.from({ length: N1 }, (_, k) => k).sort(
@@ -1043,7 +1049,16 @@
       }
       own[i * P + N1] = integrate(outside(taken, units[i].L)) / units[i].L;
     }
-    const value = { total, col, own, eff, P, segments };
+    const hidden = new Map();
+    function timesOf(id) {
+      if (id===rootKey()) return i=>actualTotal[i];
+      const k=data.columnIndex.get(id);
+      if (k!==undefined) return i=>col[i*NC+k];
+      if (!hidden.has(id)) hidden.set(id,Float64Array.from(units,(_,i)=>phaseMs(i,id)));
+      const values=hidden.get(id);
+      return i=>values[i];
+    }
+    const value = { total, col, own, eff, P, segments, timesOf };
     scenarioCache = { key, value };
     return value;
   }

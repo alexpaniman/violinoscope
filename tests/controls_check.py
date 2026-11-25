@@ -33,13 +33,7 @@ async def main():
             await page.select_option('#v-scale','linear')
             await page.select_option('#v-stat','mean')
             assert await page.evaluate("TX.S.linear && TX.S.stat==='mean'")
-            index = await page.evaluate("TX.violins.G.p.cols.findIndex(c=>c.id==='parse')")
-            handle = page.locator(f'[data-width-col="{index}"]')
-            width = await page.evaluate('(c)=>TX.violins.G.widths[c]',index)
-            await drag(page,handle,48)
-            assert abs(await page.evaluate('(c)=>TX.violins.G.widths[c]',index)-width-48)<2
-            await handle.press('Home')
-            assert abs(await page.evaluate('(c)=>TX.violins.G.widths[c]',index)-width)<1
+            assert not await page.locator('#violins [role=separator]').count()
             await page.evaluate("TX.setFactor('parse',.5)")
             await page.locator('#v-factors button').first.click()
             field = page.get_by_role('textbox',name='Factor')
@@ -51,6 +45,11 @@ async def main():
             for tab,mode,table in [('violins','table','#phase-overview table'),('profile','table','#spans table')]:
                 await page.evaluate('([tab,mode])=>TX.go(tab,mode)',[tab,mode])
                 head=page.locator(table+' th').first
+                assert not await page.locator(table+' th:not(.table-fill)').last.get_by_role('separator').count()
+                assert await page.locator(table).evaluate("""t=>{
+                  const p=t.parentElement,s=getComputedStyle(p);
+                  return t.offsetWidth>=p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)-1;
+                }""")
                 handle=head.get_by_role('separator')
                 before=(await head.bounding_box())['width']
                 await drag(page,handle,40)

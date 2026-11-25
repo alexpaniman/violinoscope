@@ -117,7 +117,7 @@
     press('#prof-modes button', (d) => d.prof === S.prof);
     for (const mode of ['callers', 'callees']) document.querySelector(`#prof-modes [data-prof="${mode}"]`).hidden = S.name === null && S.profileRoot === null;
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
-    $('v-scale').options[0].textContent = S.mode === 'share' ? 'Square root' : 'Log';
+    $('v-scale').options[0].textContent = S.mode !== 'ms' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView) || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
     if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
     if ($('timeline-order').hidden) $('timeline-order').open=false;
@@ -203,10 +203,11 @@
     for (const u of data.units) if (!r || (u.ms >= r[0] && u.ms <= r[1])) counts.set(u.g, (counts.get(u.g) || 0) + 1);
     for (const g of X.report.groups()) {
       const role = S.side[g.id], name = X.groupName(g.id), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(g.id);
+      const excluded = S.tab==='profile' && S.prof==='compare' && role!=='left' && role!=='right';
       const color = role === 'off' ? X.T.faint : X.T[X.sideKey(g.id)];
       const options = Object.entries(X.report.roles).map(([value,label]) =>
         '<option value="'+value+'"'+(value === role ? ' selected' : '')+'>'+label+'</option>').join('');
-      parts.push('<label class="lg dataset-role'+(role === 'off' ? ' off' : '')+'" title="'+esc(title)+'">'+
+      parts.push('<label class="lg dataset-role'+(role === 'off' ? ' off' : excluded ? ' compare-excluded' : '')+'" title="'+esc(excluded ? title+' · Excluded from comparison' : title)+'">'+
         glyph(role,color)+'<span class="name">'+esc(name)+'</span><span class="n">'+X.fmtInt(counts.get(g.id) || 0)+'</span>'+
         '<select aria-label="'+esc(name)+'" data-g="'+esc(g.id)+'">'+options+'</select></label>');
     }
@@ -677,7 +678,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.violin-grip, .plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
