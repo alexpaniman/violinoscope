@@ -359,6 +359,7 @@
       tbody.innerHTML=spacer(first)+rows.slice(first,end).map(rowHtml).join('')+spacer(rows.length-end);
     };
     drawRows(scrollTop);
+    X.columnWidths.table(body.querySelector('table'),'spans');
     root.scrollTop=scrollTop;
   }
 

@@ -97,6 +97,7 @@ async def delayed_tail(browser, folder, errors):
         await page.goto(url)
         await page.wait_for_function('window.releaseTail && TX.chunksLoaded()===1')
         await page.evaluate("TX.go('timeline','chart')")
+        await page.click('#timeline-order summary')
         await page.click('[data-timeline=wall]')
         assert await page.evaluate('TX.nav.model().dMax') == 33100
         if zoomed:
@@ -119,6 +120,17 @@ async def main():
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
             page = await opened(browser, url, errors)
+            assert await page.evaluate("""()=>TX.data.units.every((_,i)=>{
+              const {tree,flat,names,flow}=TX.rawSpans(i), lanes=[];
+              for (const r of flow.asyncRows) {
+                const k=flow.root[r]*5, t=TX.trackIndex.get(names[flat[k]]), lane=flat[k+4]>>>10;
+                const depth=lanes[t] ||= [];
+                depth[lane]=Math.max(depth[lane] || 0,flow.depth[r]+1);
+              }
+              return tree.timeline && TX.mainDepthOf(i)===flow.mainDepth &&
+                TX.spanExtent(i).every((v,k)=>Math.abs(v-flow.extent[k])<1e-9) &&
+                TX.TRACKS.every((_,t)=>JSON.stringify(lanes[t]||[])===JSON.stringify(TX.trackDepthsOf(i)[t]||[]));
+            })""")
             actual = await page.evaluate('''() => {
               const T=TX.layout,root=T.rootKey(),pick=n=>'~pick:'+encodeURIComponent(n),phase=T.add([pick('Annotate IO')],root)[0],join=T.add([pick('Await table metadata')],phase)[0],copy=T.copyOver(join);window.flowTest={phase,join};
               const rows=TX.spansOf(0).rows, request=rows.find(s=>s.name==='Resolve'), child=rows.find(s=>s.name==='Decode');
@@ -209,6 +221,7 @@ async def main():
                 tail_page = await opened(browser, tail_fixture(Path(tails)), errors)
                 assert await tail_page.evaluate('TX.S.timeline')=='unit'
                 await tail_page.evaluate("TX.go('timeline','chart')")
+                await tail_page.click('#timeline-order summary')
                 await tail_page.click('[data-timeline=wall]')
                 bounds = await tail_page.evaluate('''() => {
                   const n=TX.nav.model();return {end:n.dMax,runs:n.runs.map(r=>[r.d0,r.d1]),gaps:n.gaps.length,win:TX.nav.win()};

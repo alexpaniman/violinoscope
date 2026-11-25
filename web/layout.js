@@ -714,6 +714,7 @@
         f: units.map((u, i) => frames(iv[i], u.L)),
         c: metrics.get(id)?.count || new Int32Array(X.NU),
       };
+    d.repeated = d.c.some(count => count > 1);
     nodeCache.set(id, d);
     return d;
   }
@@ -1146,7 +1147,38 @@
     tree.state.projections.forEach(n => visit(n,ROOT2,1,true));
     return {cols,N1};
   }
+  // Most views read a phase across many units. Keep that column in its measured
+  // order. Materialize a unit row only for consumers that need all its phases.
+  let rowView, projectedRows = [];
+  function unitRow(i) {
+    if (projectedRows[i]) return projectedRows[i];
+    const {columns, parents, mainCount} = rowView;
+    const s = Float64Array.from(columns, col => col.s[i]), o = s.slice();
+    const c = Int32Array.from(columns, col => col.c[i]), f = columns.map(col => col.f[i]);
+    let covered = 0;
+    for (let k=0;k<s.length;k++) {
+      if (parents[k] >= 0) o[parents[k]] -= s[k];
+      else if (k < mainCount) covered += s[k];
+    }
+    for (let k=0;k<o.length;k++) o[k] = Math.max(0,o[k]);
+    const p = new Float64Array(mainCount+1);
+    p.set(o.subarray(0,mainCount)); p[mainCount] = Math.max(0,1-covered);
+    return projectedRows[i] = {s,o,c,f,p};
+  }
+  function setRowView(columns,parents,mainCount) {
+    if (!rowView) {
+      data.units.forEach((unit,i) => {
+        for (const key of ['s','o','c','f','p']) {
+          Object.defineProperty(unit,key,{enumerable:true,configurable:true,get:()=>unitRow(i)[key]});
+        }
+      });
+    }
+    rowView = {columns,parents,mainCount};
+    projectedRows = [];
+    data.measuredColumns = columns;
+  }
   function apply() {
+    const previousVersion = numericVersion, previousColumns = data.columns;
     recompute();
     const {cols,N1} = displayColumns();
     data.columns = cols;
@@ -1160,47 +1192,17 @@
       .slice(0, N1)
       .map((c) => ({ id: c.id, label: c.label, family: families.get(c.id), from: [c.id] }))
       .concat([{ id: '~none', label: 'Under no violin', family: 'other', from: [] }]);
-    const NC = cols.length,
-      made = cols.map((c) => nodeData(c.id)),
-      positions = new Map(cols.map((c, k) => [c.id, k])),
-      parents = cols.map((c) => positions.get(c.parent) ?? -1),
-      counts = new Uint8Array(NC);
-    for (let i = 0; i < X.NU; i++) {
-      const u = data.units[i],
-        s = u.s?.length === NC ? u.s : new Float64Array(NC),
-        o = u.o?.length === NC ? u.o : new Float64Array(NC),
-        c = u.c?.length === NC ? u.c : new Int32Array(NC),
-        fr = u.f?.length === NC ? u.f : new Array(NC),
-        p = u.p?.length === N1 + 1 ? u.p : new Float64Array(N1 + 1);
-      for (let k = 0; k < NC; k++) {
-        s[k] = o[k] = made[k].s[i];
-        fr[k] = made[k].f[i];
-        c[k] = made[k].c[i];
-        if (c[k] > 1) counts[k] = 1;
-      }
-      // The allocation already makes sibling subtrees disjoint. Visible own time
-      // is coverage minus direct visible children, including any revealed Rest.
-      // Hidden intermediate nodes are lifted by visit(), so the same rule holds.
-      let covered = 0;
-      for (let k = 0; k < NC; k++) {
-        if (parents[k] >= 0) o[parents[k]] -= s[k];
-        else if (k < N1) covered += s[k];
-      }
-      for (let k = 0; k < NC; k++) {
-        o[k] = Math.max(0, o[k]);
-        if (k < N1) p[k] = o[k];
-      }
-      p[N1] = Math.max(0, 1 - covered);
-      u.s = s;
-      u.o = o;
-      u.c = c;
-      u.f = fr;
-      u.p = p;
+    const positions = new Map(cols.map((c,k) => [c.id,k]));
+    const changed = previousVersion !== numericVersion;
+    if (!rowView || changed || cols.length !== previousColumns.length ||
+        cols.some((c,k) => c.id !== previousColumns[k].id || c.parent !== previousColumns[k].parent)) {
+      const made = cols.map(c=>nodeData(c.id));
+      setRowView(made,cols.map(c=>positions.get(c.parent) ?? -1),N1);
+      X.countFor = new Map();
+      made.forEach((col,k)=>{ if (col.repeated) X.countFor.set(k,k); });
     }
-    X.countFor = new Map();
-    counts.forEach((v, k) => {
-      if (v) X.countFor.set(k, k);
-    });
+    const ownershipChanged = changed || cols.length !== previousColumns.length ||
+      previousColumns.some(col=>!positions.has(col.id));
     const at = new Map(cols.map((c, k) => [c.id, k]));
     visibleRouteOwners = new Int32Array(routes.length).fill(-1);
     visiblePathOwners = new Int32Array(paths.length).fill(-1);
@@ -1218,7 +1220,7 @@
     X.reindex();
     X.tokens();
     save();
-    X.emit('layout');
+    X.emit('layout',{ownershipChanged});
   }
   const saved = () => window.EXPLORER_LAYOUT || null,
     storeKey = () => `violinoscope.tree.${rootKey()}`;

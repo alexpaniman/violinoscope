@@ -25,6 +25,10 @@
       + X.foldButtons() + '</span><button class="tl-critical-toggle" aria-pressed="false" title="Highlight the recorded critical path; ordinary calls are assumed sequential">Critical path</button></div><div class="tl-ticks" title="Time since the first span in view began; each run counts from its own"></div></div></div>'
       + '<div class="tl-rows"><div class="tl-grid"></div><div class="tl-layer"></div></div>';
     head = root.firstChild;
+    const sizes=X.columnWidths.widths('waterfall');
+    X.columnWidths.handleIn(head.querySelector('.tl-headcell'),'Span',
+      ()=>head.querySelector('.tl-headcell').getBoundingClientRect().width,
+      width=>{sizes.set('name',width); render();},()=>{sizes.delete('name'); render();});
     head.querySelector('.tl-critical-toggle').setAttribute('aria-pressed', String(critical));
     if (X.meta.sampled_cpu) {
       head.querySelector('.tl-critical-toggle').hidden = true;
@@ -286,7 +290,9 @@
   function render() {
     if (S.view !== 'timeline') return;
     root.style.top = `${X.contentTop()}px`;
-    root.style.setProperty('--name', `${clamp(Math.round(root.clientWidth * 0.3), 240, 420)}px`);
+    const automatic=clamp(Math.round(root.clientWidth*.3),240,420);
+    const requested=X.columnWidths.widths('waterfall').get('name') ?? automatic;
+    root.style.setProperty('--name',`${clamp(requested,120,Math.max(120,root.clientWidth-120))}px`);
     if (!M || M.key !== X.nav.model().key) { M = build(); X.prefetchChunks(); }
     bringUp();
     draw();

@@ -67,8 +67,7 @@
       line.units.push(i); line.d0.push(d); line.d1.push(e);
       line.reach.push(Math.max(line.reach.at(-1) ?? -Infinity, d + X.spanExtent(i)[1]));
       line.end = e;
-      const raw = X.rawSpans(i);
-      if (raw) line.depth = Math.max(line.depth, raw.flow.mainDepth + 1);
+      line.depth = Math.max(line.depth, X.mainDepthOf(i)+1);
       if (X.TRACKS.length) X.trackDepthsOf(i)?.forEach((lanes, k) => lanes.forEach((depth, lane) => {
         trackDepths[k][lane] = Math.max(trackDepths[k][lane] || 0, depth);
       }));
@@ -95,13 +94,28 @@
   // they are in, from the summary's parts until then.
   const dominant = new Map();
   const chartCache = new Map();
+  let chartRows = 0, ownershipVersion = 0;
+  // Keep geometry across edits. A row's phase ID survives a change in column order.
+  function visiblePart(unit,sp,row) {
+    if (sp.ownershipVersion !== ownershipVersion) {
+      sp.phaseIds = new Array(sp.flow.root.length);
+      sp.ownershipVersion = ownershipVersion;
+    }
+    if (sp.phaseIds[row] === undefined) {
+      const part = X.layout.partOfRow(unit,row);
+      sp.phaseIds[row] = data.columns[part]?.id ?? null;
+    }
+    return data.columnIndex.get(sp.phaseIds[row]) ?? -1;
+  }
   function chartSpans(i) {
-    if (chartCache.has(i)) return chartCache.get(i);
+    if (chartCache.has(i)) {
+      const cached=chartCache.get(i);
+      chartCache.delete(i); chartCache.set(i,cached); return cached;
+    }
     const raw = X.rawSpans(i);
     if (!raw) return null;
-    const {flat:f,flow} = raw, parts = new Int32Array(f.length/5), levels = [];
+    const {flat:f,flow} = raw, levels = [];
     for (let r=0; r<f.length/5; r++) {
-      parts[r] = X.layout.partOfRow(i,r);
       if (!flow.root[r]) (levels[flow.depth[r]] ||= []).push(r);
     }
     const index = levels.map(rows => {
@@ -110,8 +124,14 @@
       rows.forEach((r,k)=>{reach[k]=Math.max(k ? reach[k-1] : -Infinity,f[r*5+2]+f[r*5+3]);});
       return {rows:Int32Array.from(rows),reach};
     });
-    const value = {...raw, levels:index, parts, asyncRows:flow.asyncRows, maxDepth:flow.mainDepth, links:raw.tree.links || []};
-    chartCache.set(i,value); return value;
+    const value = {...raw, levels:index, asyncRows:flow.asyncRows, maxDepth:flow.mainDepth, links:raw.tree.links || []};
+    const n=flow.root.length;
+    while (chartRows+n>100000 && chartCache.size) {
+      const first=chartCache.keys().next().value;
+      chartRows-=chartCache.get(first).flow.root.length;
+      chartCache.delete(first);
+    }
+    chartRows+=n; chartCache.set(i,value); return value;
   }
   function* visibleRows(sp, l, a, scale) {
     const f = sp.flat, lo = (LEFT-a)/scale*1000, hi = (W-RIGHT-a)/scale*1000;
@@ -164,6 +184,10 @@
       }
       d.lanes = [];
     }
+    // The winner belongs to a phase. Its display column can move on the next edit.
+    const identity = part => part < 0 ? part : data.columns[part].id;
+    d.lanes = d.lanes.map(([track,lane,depth,part])=>[track,lane,depth,identity(part)]);
+    for (let depth=0;depth<d.length;depth++) d[depth]=identity(d[depth]);
     dominant.set(i, d);
     return d;
   }
@@ -625,6 +649,7 @@
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
     const root = T.scheme === 'dark' ? '#4a505a' : '#a9b0ba';
     const dim = S.name !== null;
+    const colorOf = id => T.cols[data.columnIndex.get(id)] || T.unowned;
     const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
     // Pixel-wide compilations are many small rectangles: gathered per colour and filled as one path each.
     const batch = new Map();
@@ -639,13 +664,13 @@
         lastPx[0] = px;
         const dom = dominantOf(i);
         for (let d = 0; d < dom.length && d < ROWS; d++) {
-          rect(dom[d] === -2 ? root : dom[d] >= 0 ? T.cols[dom[d]] : T.unowned, px, l.y0 + d * ROWH, Math.max(1, w), ROWH - 1);
+          rect(dom[d] === -2 ? root : colorOf(dom[d]), px, l.y0 + d * ROWH, Math.max(1, w), ROWH - 1);
         }
         hot.bars.push({ i, x0: px, x1: px + Math.max(1, w), y0: l.y0, y1: l.y0 + dom.length * ROWH, r: -1 });
         if (lanes) {
           for (const [track, lane, depth, part] of dom.lanes) {
             const tr = lanes.tracks[track];
-            if (tr && tr.offsets[lane] !== undefined) rect(part >= 0 ? T.cols[part] : T.unowned, px, tr.y0 + (tr.offsets[lane] + depth) * laneH, 1, laneH - gapY);
+            if (tr && tr.offsets[lane] !== undefined) rect(colorOf(part), px, tr.y0 + (tr.offsets[lane] + depth) * laneH, 1, laneH - gapY);
           }
         }
         if (sel) { ctx.strokeStyle = T.sel; ctx.lineWidth = 2; ctx.strokeRect(px - 1, l.y0 - 1, Math.max(2, w) + 2, ROWH + 1); }
@@ -668,7 +693,7 @@
         for (const r of visibleRows(sp,l,a,scale)) {
           const fr=flow.root[r];
           s.start=f[r*5+2]/1000; s.dur=f[r*5+3]/1000; s.name=names[f[r*5]];
-          s.part=sp.parts[r]; s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
+          s.part=visiblePart(i,sp,r); s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
           s.lane=fr>0?f[fr*5+4]>>>10:-1; s.track=fr>0?X.trackIndex.get(names[f[fr*5]]):-1;
           const async = s.lane >= 0, tr = async && lanes ? lanes.tracks[s.track] : null;
           if (async && (!tr || tr.offsets[s.lane] === undefined)) continue;
@@ -997,6 +1022,10 @@
     zoomToSpan,
     invalidate() { M = null; },
     // Spans count toward other columns now: their colours, merged again.
-    layoutChanged() { dominant.clear(); chartCache.clear(); M = null; if (S.view === 'flame') request(); },
+    layoutChanged(ownershipChanged) {
+      if (ownershipChanged) { dominant.clear(); ownershipVersion++; }
+      if (M) { M.heavy=null; M.merged=null; }
+      if (S.view === 'flame') request();
+    },
   };
 })();

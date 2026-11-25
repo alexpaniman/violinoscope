@@ -120,6 +120,7 @@
     $('v-scale').options[0].textContent = S.mode === 'share' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView) || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
     if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
+    if ($('timeline-order').hidden) $('timeline-order').open=false;
   }
 
   // The span picked, wherever it was picked: shown in every tab, as a selected compilation is.
@@ -659,7 +660,15 @@
     $('v-stat').addEventListener('change', e => { S.stat = e.target.value; X.render(); });
     $('v-scale').addEventListener('change', e => { S.linear = e.target.value === 'linear'; X.render(); });
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
-    document.querySelectorAll('#timeline-order button').forEach(b => b.addEventListener('click', () => X.nav.arrange(b.dataset.timeline)));
+    const orderMenu=$('timeline-order');
+    orderMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+      X.nav.arrange(b.dataset.timeline); orderMenu.open=false; orderMenu.querySelector('summary').focus();
+    }));
+    orderMenu.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && orderMenu.open) {
+        e.stopPropagation(); orderMenu.open=false; orderMenu.querySelector('summary').focus();
+      }
+    });
     document.querySelectorAll('#prof-modes button').forEach((b) => b.addEventListener('click', () => X.go('profile', b.dataset.prof)));
     document.querySelectorAll('#table-modes button').forEach((b) => b.addEventListener('click', () => { S.tableTree = b.dataset.tree === 'true'; X.spans.invalidate(); X.render(); }));
     $('name-text').addEventListener('click', () => X.go('profile', 'callers'));
@@ -668,7 +677,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.violin-grip, .plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
@@ -717,6 +726,7 @@
       $('legend').querySelector('select[data-g="'+CSS.escape(control.dataset.g)+'"]')?.focus();
     });
     document.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('#timeline-order')) orderMenu.open=false;
       if (!$('keys').hidden && !e.target.closest('#keys')) toggleKeys(false);
       if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) toggleRange(false);
       if (S.card !== null && !e.target.closest('#card-pop, #v-add') && !e.target.closest('[data-col]')) X.panel.closeCard();
@@ -812,11 +822,11 @@
     X.render();
     // Every span tree, which the violins are built from; until then the Phases tab says how far reading has got.
     X.on('chunk', () => { if (!X.layout.ready && S.view === 'violins') X.schedule(X.render); });
-    X.on('layout', () => {
+    X.on('layout', ({ownershipChanged} = {}) => {
       renderWhatif();
       X.violins.invalidate();
       X.spans.invalidate();
-      X.flame.layoutChanged();
+      X.flame.layoutChanged(ownershipChanged !== false);
       RC = null;
       X.render();
       X.panel.renderCard();

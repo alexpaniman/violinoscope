@@ -231,6 +231,30 @@ def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.rela
     return {'total_ms': (hi - lo) / 1e6, 'start_ns': lo, 'tree': tree, 'links': links, 'spans': [s for s, _ in inside]}
 
 
+def timeline_index(tree, unit_ms, tracks, lane_of, unit):
+    """Unit extent in nanoseconds, main depth, then sparse (track, lane, depth count) triples."""
+    levels = []
+    lanes = {}
+    lo = hi = main_depth = 0
+    for row, (name, parent, start, duration, flags) in enumerate(tree):
+        if parent < 0:
+            track, lane, depth = -1, 0, 0
+        elif flags & 1:
+            track, lane, depth = tracks[name], lane_of[unit, row], 0
+        else:
+            track, lane, parent_depth = levels[parent]
+            depth = parent_depth + 1
+        levels.append((track, lane, depth))
+        if track < 0:
+            main_depth = max(main_depth, depth)
+        else:
+            lanes[track, lane] = max(lanes.get((track, lane), 0), depth + 1)
+        lo = min(lo, round(start * 1000))
+        hi = max(hi, round((start + duration) * 1000))
+    return [lo, None if hi == round(unit_ms * 1e6) else hi, main_depth,
+            *(v for (track, lane), count in sorted(lanes.items()) for v in (track, lane, count))]
+
+
 def first_attr(spans, key):
     for s in spans:
         if key in s['attrs']:
@@ -424,6 +448,7 @@ def write_bundle(args, unit, records, failures, runs):
         write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', doc)
     elif not os.path.exists(os.path.join(out, 'data', 'layout.js')):
         write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', None)
+    track_ids = {track["name"]: i for i, track in enumerate(tracks)}
     for k in range(0, len(records), CHUNK):
         chunk_names, chunk_index = [], {}
         trees = []
@@ -435,7 +460,8 @@ def write_bundle(args, unit, records, failures, runs):
                     chunk_names.append(name)
                 # Low bits retain flow/error/causal flags; bits 10+ store the separate-flow lane.
                 rows += [chunk_index[name], parent, start, dur, flags | (lane_of.get((i, row), 0) << 10)]
-            trees.append({'rows': rows, 'links': r.get('links', []), 'text': r.get('text', '')})
+            index = timeline_index(r['tree'], units[i]['ms'], track_ids, lane_of, i)
+            trees.append({'rows': rows, 'timeline': index, 'links': r.get('links', []), 'text': r.get('text', '')})
         with open(os.path.join(out, 'data', f'trees-{k // CHUNK:04d}.js'), 'w') as f:
             f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k // CHUNK}]=')
             json.dump({'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees}, f, separators=(',', ':'))

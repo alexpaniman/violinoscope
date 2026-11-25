@@ -47,6 +47,7 @@ async def main():
             ''')
             assert await page.evaluate('TX.S.timeline')=='unit'
             await page.evaluate("TX.go('timeline','waterfall')")
+            await page.click('#timeline-order summary')
             await page.click('[data-timeline=wall]')
             await page.wait_for_timeout(100)
             initial = await page.evaluate("""()=>{
@@ -127,6 +128,7 @@ async def main():
                 assert abs(await page.evaluate("chartText.find(r=>r.text==='Concurrent lane 3').y")-y)<1
             original = await page.evaluate('JSON.stringify(TX.data.units)')
             await page.evaluate('TX.select(null,{keepWindow:true})')
+            await page.click('#timeline-order summary')
             await page.click('[data-timeline="unit"]')
             await page.wait_for_timeout(100)
             assert await page.evaluate("chartText.every(r=>!r.text.startsWith('Concurrent lane'))")
@@ -138,6 +140,7 @@ async def main():
             await page.evaluate('(i)=>TX.flame.zoomToSpan(i,0)',target)
             await page.wait_for_timeout(350)
             assert await page.evaluate('chartText.some(r=>r.text.includes("unit-02"))')
+            await page.click('#timeline-order summary')
             await page.click('[data-timeline="wall"]')
             await page.wait_for_timeout(100)
             assert await page.evaluate("chartText.some(r=>r.text.startsWith('Concurrent lane'))")

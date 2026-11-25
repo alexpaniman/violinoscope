@@ -66,7 +66,7 @@
     const acc = new Float64Array(B);
     if (!units.length) return acc;
     for (const i of units) {
-      const f = data.units[i].f[col];
+      const f = data.measuredColumns ? data.measuredColumns[col].f[i] : data.units[i].f[col];
       let at = 0;
       for (let j = 0; j < f.length; j += 2) {
         const a = (at + f[j]) * scale, b = (at + f[j] + f[j + 1]) * scale;
