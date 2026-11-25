@@ -50,6 +50,13 @@ async def main():
                   const p=t.parentElement,s=getComputedStyle(p);
                   return t.offsetWidth>=p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)-1;
                 }""")
+                assert await page.locator(table).evaluate("""t=>{
+                  const first=t.tHead.rows[0].cells[0], body=t.tBodies[0].querySelector('tr[data-phase],tr[data-name]').cells[0];
+                  const handle=first.querySelector('.column-grip'), grip=handle.getBoundingClientRect();
+                  const r=body.getBoundingClientRect();
+                  return Math.abs(grip.right-parseFloat(getComputedStyle(handle,'::after').right)-r.right)<.6 && first.offsetHeight===body.offsetHeight &&
+                    getComputedStyle(first).backgroundColor===getComputedStyle(document.body).backgroundColor;
+                }""")
                 handle=head.get_by_role('separator')
                 before=(await head.bounding_box())['width']
                 await drag(page,handle,40)

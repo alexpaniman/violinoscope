@@ -8,7 +8,7 @@ from playwright.async_api import async_playwright
 from browser_check import ARGS
 
 
-async def sample(browser, report, preset, view, profile):
+async def sample(browser, report, preset, view, profile, settle):
     page = await browser.new_page(viewport={'width': 1500, 'height': 900}, offline=True)
     try:
         await page.goto(report.resolve().as_uri(), timeout=180000)
@@ -19,6 +19,8 @@ async def sample(browser, report, preset, view, profile):
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
         }""", [preset, view])
+        if settle:
+            await page.wait_for_timeout(settle)
         cdp = await page.context.new_cdp_session(page)
         await cdp.send('Performance.enable')
         async def cpu():
@@ -69,7 +71,7 @@ async def run(args):
         browser = await p.chromium.launch(args=ARGS)
         for i in range(args.repeat):
             for report in args.reports[i % len(args.reports):] + args.reports[:i % len(args.reports)]:
-                values = await sample(browser, report, args.preset, args.view, args.profile)
+                values = await sample(browser, report, args.preset, args.view, args.profile, args.settle)
                 print(report.name, i, values['cpu_ms'], [round(t) for t in values['frames']], flush=True)
                 samples.append({'report': str(report), **values})
         await browser.close()
@@ -83,5 +85,6 @@ if __name__ == '__main__':
     parser.add_argument('--view', choices=['chart','flame'], default='chart')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--profile', action='store_true')
+    parser.add_argument('--settle', type=int, default=0, help='Wait this many ms after opening the view before starting to zoom')
     parser.add_argument('--output', type=Path, required=True)
     asyncio.run(run(parser.parse_args()))

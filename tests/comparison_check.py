@@ -115,13 +115,15 @@ async def check(browser, path):
     await page.evaluate("TX.layout.hide('part'); TX.setFactor('step',0.5)")
     vals=await page.evaluate("""()=>{
       const cols=TX.columnsFor(), c=cols.findIndex(col=>col.id==='step');
-      return [TX.valueFn(cols,'parent',true)(0,c),TX.valueFn(cols,'parent',false)(0,c)];
+      const ms=TX.data.units[0].ms;
+      return [TX.valueFn(cols,'parent',true)(0,c),0.2/ms,
+              TX.valueFn(cols,'parent',false)(0,c),0.1/(ms-0.1)];
     }""")
-    assert vals==[1,1],vals
-    await page.evaluate("TX.setFactor('step',0);")
+    assert abs(vals[0]-vals[1])<1e-9 and abs(vals[2]-vals[3])<1e-9,vals
+    await page.evaluate("TX.layout.unskip('part'); TX.setFactor('step',0)")
     assert await page.evaluate("""()=>{const cols=TX.columnsFor(); return Number.isNaN(
       TX.valueFn(cols,'parent',false)(0,cols.findIndex(col=>col.id==='step')));}""")
-    await page.evaluate("TX.setFactor('step',1); TX.layout.unskip('part')")
+    await page.evaluate("TX.setFactor('step',1)")
     await page.click('[data-mode=share]')
     assert await page.locator('#v-scale').is_visible()
     labels=await page.locator('#v-over g').filter(has=page.locator('title')).all_text_contents()
@@ -223,7 +225,8 @@ async def check(browser, path):
     await page.locator('[data-preset-close]').click()
     await page.click('#range-chip')
     box=await page.locator('#range-resize').bounding_box()
-    old_w=await page.locator('#range-svg').evaluate('el=>el.clientWidth')
+    svg=page.locator('#range-svg')
+    old_w,old_h=await svg.evaluate('el=>[el.clientWidth,el.clientHeight]')
     await page.mouse.move(box['x']+5,box['y']+5)
     await page.mouse.down()
     await page.mouse.move(box['x']-120,box['y']+55,steps=5)
@@ -234,6 +237,8 @@ async def check(browser, path):
     png=path/'time.png'
     await (await pending.value).save_as(png)
     assert png.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n'
+    await page.locator('#range-resize').dblclick()
+    await page.wait_for_function('([w,h])=>{const s=document.getElementById("range-svg");return s.clientWidth===w && s.clientHeight===h}',arg=[old_w,old_h])
     blob=await page.evaluate("async () => (await TX.download.build()).text()")
     (path/'copy.html').write_text(blob)
     await page.goto((path/'copy.html').as_uri())

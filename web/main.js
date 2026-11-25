@@ -512,7 +512,16 @@
     };
     grip.onpointermove=e=>{if(sizing)resize(sizing.w+sizing.x-e.clientX,sizing.h+e.clientY-sizing.y);};
     grip.onpointerup=grip.onpointercancel=grip.onlostpointercapture=()=>{sizing=null;};
+    function reset() {
+      cardSize.width=null;
+      cardSize.extraHeight=0;
+      card.style.removeProperty('width');
+      placeCard();
+      renderCard();
+    }
+    grip.ondblclick=reset;
     grip.onkeydown=e=>{
+      if (e.key==='Home') { e.preventDefault(); reset(); return; }
       const step={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowDown:[0,28],ArrowUp:[0,-28]}[e.key];
       if(step){e.preventDefault();resize(card.offsetWidth+step[0],cardSize.extraHeight+step[1]);}
     };

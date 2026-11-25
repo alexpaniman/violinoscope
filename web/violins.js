@@ -230,7 +230,7 @@
     const statLabel = S.stat[0].toUpperCase()+S.stat.slice(1);
     const width = label=>Math.ceil(X.textWidth(label,11.5,500))+18;
     const axisCenter=(V.y0+V.y1)/2, titleWidth=X.textWidth(axisTitle,11.5,500);
-    const scaleWidth=width(axisLabel), statWidth=width(statLabel);
+    const scaleWidth=Math.ceil(X.textWidth(axisLabel,11.5,600))+25, statWidth=width(statLabel);
     const scaleStart=axisCenter-(titleWidth+8-scaleWidth)/2;
     const controls=[
       {id:'v-scale',label:axisLabel,x:18,y:scaleStart,angle:-90,w:scaleWidth},
@@ -238,8 +238,10 @@
     ];
     o.push(`<g transform="translate(18 ${n1(scaleStart+8)}) rotate(-90)">${txt(0,0,axisTitle,{anchor:'end',base:'central',fill:T.muted,weight:500})}</g>`);
     for (const c of controls) {
+      const scale=c.id==='v-scale';
       o.push(`<g transform="translate(${n1(c.x)} ${n1(c.y)}) rotate(${c.angle})">`,
-        txt(3,0,c.label,{base:'central',fill:T.muted,size:11.5,weight:500}),
+        scale ? '<rect x="0" y="-10" width="'+c.w+'" height="20" rx="5" fill="'+T.raised+'" stroke="'+T.line+'"/>' : '',
+        txt(scale?6:3,0,c.label,{base:'central',fill:scale?T.ink:T.muted,size:11.5,weight:scale?600:500}),
         `<g transform="translate(${c.w-13} -5.5)" style="color:${T.muted}">${X.icon('chevron-down',11)}</g></g>`);
     }
     o.push(`<path d="M${AX} ${n1(V.y1)}H${n1(END)}" stroke="${T.line}"/>`);
