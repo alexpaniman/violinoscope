@@ -65,7 +65,7 @@ positive observation has one continuous interval. Three dots indicate a gap in a
 
 **Share | Share of parent | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
 and below the violins. Each observation counts once. Total share divides the sum of the
-phase times by the sum of the corresponding unit times. **Share of parent** uses the saved layout parent, including a hidden parent. Mean and median use the ratios for individual units. Total divides the two sums over the same units. A missing or zero parent duration has no ratio. A root with no parent shows **N/A**. A what-if curve uses projected times for both the phase and its parent. The scale changes the violin axis.
+phase times by the sum of the corresponding unit times. **Share of parent** uses the nearest visible ancestor in the layout. Mean and median use the ratios for individual units. Total divides the two sums over the same units. A missing or zero parent duration has no ratio. A root with no parent shows **N/A**. A what-if curve uses projected times for both the phase and its parent. The scale changes the violin axis.
 Choose the statistic below the violins and the scale beside the vertical axis. The horizontal mark on each violin shows its median.
 
 The **Speedup** column shows the left time divided by the time for that column. A value above

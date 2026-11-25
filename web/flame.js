@@ -73,10 +73,12 @@
     for (const i of units) {
       const d = nav.start[i], e = d + data.units[i].ms;
       let line = S.timeline === 'unit' ? lines[0] : lines.find((l) => l.end <= d);
-      if (!line) { line = { units: [], d0: [], d1: [], reach: [], end: -Infinity, depth:ROWS }; lines.push(line); line.number = lines.length; }
+      if (!line) { line = { units: [], d0: [], d1: [], extent: [], reach: [], end: -Infinity, depth:ROWS }; lines.push(line); line.number = lines.length; }
       pos.set(i, { line, j: line.units.length });
       line.units.push(i); line.d0.push(d); line.d1.push(e);
-      line.reach.push(Math.max(line.reach.at(-1) ?? -Infinity, d + X.spanExtent(i)[1]));
+      const [start, end] = X.spanExtent(i);
+      line.extent.push(Math.max(e - d, end - start));
+      line.reach.push(Math.max(line.reach.at(-1) ?? -Infinity, d + end));
       line.end = e;
       line.depth = Math.max(line.depth, X.mainDepthOf(i)+1);
       if (X.TRACKS.length) X.trackDepthsOf(i)?.forEach((lanes, k) => lanes.forEach((depth, lane) => {
@@ -104,6 +106,19 @@
   // A compilation a pixel wide shows, at each depth, the part that takes most of its time there: from its spans once
   // they are in, from the summary's parts until then.
   const dominant = new Map();
+  function summaryDominants(i) {
+    const colors = [-2, -1, -1, -1], best = new Float64Array(3);
+    for (let k=0;k<X.NC;k++) {
+      const depth=X.depthIdx[k];
+      if (depth>=best.length) continue;
+      const time=data.measuredColumns ? data.measuredColumns[k].s[i] : data.units[i].s[k];
+      if (time<=best[depth]) continue;
+      best[depth]=time;
+      colors[depth + 1] = data.columns[k].id;
+    }
+    colors.lanes = [];
+    return colors;
+  }
   const chartCache = new Map();
   let chartRows = 0, ownershipVersion = 0;
   // Keep geometry across edits. A row's phase ID survives a change in column order.
@@ -170,6 +185,9 @@
   function dominantOf(i) {
     let d = dominant.get(i);
     if (d && (d.spans || !X.hasSpans(i))) return d;
+    // Zoom can expose units that shared a pixel in the last overview. Use
+    // their measured phase totals until the gesture settles.
+    if (zooming) return d || summaryDominants(i);
     if (X.hasSpans(i)) {
       const sums = Array.from({ length: ROWS }, () => new Map());
       // Its asynchronous lanes, by track, each with the part of the longest span on it.
@@ -192,14 +210,9 @@
       d.lanes = [...lanes].map(([k, [part]]) => [...k.split(':').map(Number), part]);
       d.spans = true;
     } else {
-      const u = data.units[i];
-      d = [-2];
-      for (let depth = 0; depth < 3; depth++) {
-        let best = -1, bv = 0;
-        for (let k = 0; k < X.NC; k++) if (X.depthIdx[k] === depth && u.s[k] > bv) { bv = u.s[k]; best = k; }
-        d.push(best);
-      }
-      d.lanes = [];
+      d = summaryDominants(i);
+      dominant.set(i, d);
+      return d;
     }
     // The winner belongs to a phase. Its display column can move on the next edit.
     const identity = part => part < 0 ? part : data.columns[part].id;
@@ -445,13 +458,10 @@
     return [lo,end];
   }
 
-  const detailed = (i, scale) => {
-    const [lo, hi] = X.spanExtent(i);
-    return Math.max(data.units[i].ms, hi - lo) * scale >= (zooming && i!==S.sel && S.name===null ? 28 : 3);
-  };
+  let geometry;
+  function layout(top = X.contentTop()+AXIS) {
+    if (geometry?.model===M && geometry.top===top && geometry.height===H && geometry.scroll===scrollY) return geometry;
 
-  function layout() {
-    const top = X.contentTop() + AXIS;
     let y = top + 6 - scrollY;
     // Zoom changes only the horizontal scale. Lane positions and depths belong to the filtered recording.
     const lines = M.lines.map((line) => {
@@ -481,11 +491,12 @@
       lanes = { head, h, tracks, total };
       y = ty;
     }
-    return { top, bottom: y + scrollY + 12, lines, lanes };
+    return geometry={model:M,top,height:H,scroll:scrollY,bottom:y+scrollY+12,lines,lanes};
   }
 
   function paint() {
     if (S.view !== 'flame' || !M) return;
+    if (S.flame==='time' && M.nav!==X.nav.model()) model();
     const T = X.T;
     ctx.setTransform(...X.toView(X.fitCanvas(canvas, W, H, X.layerView(root, W, H))));
     ctx.clearRect(0, 0, W, H);
@@ -503,7 +514,7 @@
     ctx.textBaseline = 'middle';
     if (S.flame === 'heavy') paintHeavy(top, X_, T);
     else {
-      let L = layout();
+      let L = layout(top);
       if (pendingFocus) {
         const {unit, row} = pendingFocus, line = M.pos.get(unit)?.line;
         const l = L.lines.find(l => l.line === line), sp = l && chartSpans(unit);
@@ -609,7 +620,9 @@
       ctx.fillRect(xL, Math.round(L.lanes.head) - 0.5, xR - xL, 1);
       ctx.fillStyle = T.muted;
       ctx.font = `400 10.5px ${X.SANS}`;
-      for (const tr of L.lanes.tracks) if (tr) ctx.fillText(tr.name, xL, tr.head + TRACK_HEAD / 2);
+      for (const tr of L.lanes.tracks) {
+        if (tr && tr.head>=L.top-TRACK_HEAD && tr.head<=H) ctx.fillText(tr.name,xL,tr.head+TRACK_HEAD/2);
+      }
     }
     ctx.font = `500 11px ${X.SANS}`;
     flows = null;
@@ -620,7 +633,7 @@
         ctx.fillText(`Concurrent lane ${l.line.number}`, xL, l.y0 - 4);
         ctx.font = `500 11px ${X.SANS}`;
       }
-      if (L.lanes || (l.y0 <= H && l.y0 + l.depth * ROWH >= L.top)) paintLine(l, L.lanes, X_, scale, T, xL, xR);
+      if (L.lanes || (l.y0 <= H && l.y0 + l.depth * ROWH >= L.top)) paintLine(l, L.lanes, X_, scale, T, xL, xR, L.top);
     }
     paintFlows(T);
   }
@@ -663,9 +676,19 @@
     ctx.fill();
   }
 
-  function paintLine(l, lanes, X_, scale, T, xL, xR) {
+  let palette, trackFills;
+  const labelInk = new Map();
+  function shade(T,color) {
+    if (palette!==T) { palette=T; trackFills=new Map(); }
+    if (!trackFills.has(color)) trackFills.set(color,X.mix(color,T.bg,0.8));
+    return trackFills.get(color);
+  }
+  function ink(fill) {
+    if (!labelInk.has(fill)) labelInk.set(fill,X.inkOn(fill));
+    return labelInk.get(fill);
+  }
+  function paintLine(l, lanes, X_, scale, T, xL, xR, top) {
     const line = l.line;
-    const top = X.contentTop()+AXIS;
     const firstDepth=Math.max(0,Math.floor((top-l.y0)/ROWH)), lastDepth=Math.ceil((H-l.y0)/ROWH);
     const [lo, end] = visible(line);
     // The last pixel drawn on each row, so spans thinner than a pixel draw once per pixel: a compilation a pixel
@@ -674,6 +697,8 @@
     const root = T.scheme === 'dark' ? '#4a505a' : '#a9b0ba';
     const dim = S.name !== null;
     const colorOf = id => T.cols[data.columnIndex.get(id)] || T.unowned;
+    const detailThreshold=(zooming && !dim ? 52 : 3)/scale;
+    const labelThreshold=zooming ? 48 : 26;
     const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
     // Pixel-wide compilations are many small rectangles: gathered per colour and filled as one path each.
     const batch = new Map();
@@ -681,20 +706,22 @@
     for (let j = lo; j < end; j++) {
       const i = line.units[j], a = X_(line.d0[j]), b = X_(line.d1[j]), w = b - a;
       const sel = i === S.sel;
-      if (!detailed(i, scale)) {
+      if (line.extent[j] < (sel ? 3/scale : detailThreshold)) {
         // A pixel-wide compilation: its biggest part at each of the first levels, and a mark on each of its lanes.
         const px = Math.floor(a);
         if (px === lastPx[0]) continue;
         lastPx[0] = px;
         const dom = dominantOf(i);
-        for (let d = 0; d < dom.length && d < ROWS; d++) {
+        for (let d = firstDepth; d < Math.min(lastDepth,dom.length,ROWS); d++) {
           rect(dom[d] === -2 ? root : colorOf(dom[d]), px, l.y0 + d * ROWH, Math.max(1, w), ROWH - 1);
         }
         hot.bars.push({ i, x0: px, x1: px + Math.max(1, w), y0: l.y0, y1: l.y0 + dom.length * ROWH, r: -1 });
         if (lanes) {
           for (const [track, lane, depth, part] of dom.lanes) {
             const tr = lanes.tracks[track];
-            if (tr && tr.offsets[lane] !== undefined) rect(colorOf(part), px, tr.y0 + (tr.offsets[lane] + depth) * laneH, 1, laneH - gapY);
+            if (!tr || tr.offsets[lane]===undefined) continue;
+            const y=tr.y0+(tr.offsets[lane]+depth)*laneH;
+            if (y+laneH>=top && y<=H) rect(colorOf(part),px,y,1,laneH-gapY);
           }
         }
         if (sel) { ctx.strokeStyle = T.sel; ctx.lineWidth = 2; ctx.strokeRect(px - 1, l.y0 - 1, Math.max(2, w) + 2, ROWH + 1); }
@@ -715,16 +742,16 @@
         if (sel && w > 60) flows = { pos: new Map(), links: sp.links };
         const s = {}, {flat:f,flow,names} = sp;
         for (const r of visibleRows(sp,a,scale,firstDepth,lastDepth,sel && flows)) {
+          const sx=a+f[r*5+2]*scale/1000, bw=f[r*5+3]*scale/1000, ex=sx+bw;
+          if (ex<xL || sx>xR) continue;
           const fr=flow.root[r];
-          s.start=f[r*5+2]/1000; s.dur=f[r*5+3]/1000; s.name=names[f[r*5]];
+          s.dur=f[r*5+3]/1000; s.name=names[f[r*5]];
           s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
           s.lane=fr>0?f[fr*5+4]>>>10:-1; s.track=fr>0?X.trackIndex.get(names[f[fr*5]]):-1;
           const async = s.lane >= 0, tr = async && lanes ? lanes.tracks[s.track] : null;
           if (async && (!tr || tr.offsets[s.lane] === undefined)) continue;
-          const sx = a + s.start * scale, ex = sx + s.dur * scale;
-          if (ex < xL || sx > xR) continue;
           const flowRow = async ? tr.offsets[s.lane] + s.flowDepth : 0;
-          const bw = ex - sx, row = async ? 1 + l.depth + tr.base + flowRow : 1 + s.depth;
+          const row = async ? 1 + l.depth + tr.base + flowRow : 1 + s.depth;
           const y = async ? tr.y0 + flowRow * laneH : l.y0 + s.depth * ROWH, h = async ? laneH - gapY : ROWH - 1;
           if (y+h<top || y>H) continue;
           if (sel && flows) flows.pos.set(r, { x0: sx, x1: ex, y: y + h / 2 });
@@ -732,12 +759,12 @@
           // Separate logical flows are hollow; ordinary descendants keep their nesting within that flow.
           s.part=visiblePart(i,sp,r);
           const color = s.depth === 0 ? root : s.part >= 0 ? T.cols[s.part] : async ? T.faint : T.unowned;
-          const hollow = async && bw >= 4 && h >= 5, fill = hollow ? X.mix(color, T.bg, 0.8) : color;
+          const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
           if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
           ctx.fillStyle = fill;
           ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), h);
           if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), h - 1.2); }
-          if (bw > 26 && h >= 11) {
+          if (Math.min(ex,xR)-Math.max(sx,xL)>labelThreshold && h>=11) {
             let tx = Math.max(sx, xL) + 4;
             const label = s.depth === 0 ? `${data.units[i].l} · ${X.fmtMs(s.dur)}` : s.name;
             if (s.depth === 0 && Math.min(ex, xR) - tx > 40) {
@@ -748,7 +775,7 @@
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) { ctx.fillStyle = X.inkOn(fill); ctx.fillText(t, tx, y + h / 2); }
+            if (t) { ctx.fillStyle = ink(fill); ctx.fillText(t, tx, y + h / 2); }
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
@@ -888,8 +915,9 @@
       const node = b.heavy.node, k = b.heavy.k, h = M.heavy, root = node.depth === 0 && !node.async, part = node.part >= 0 ? data.columns[node.part].label : '';
       if(h.comparison) {
         const {format,speed}=X.comparison,v=node.value;
+        const direction = v.speed>1 ? 'Right faster' : v.speed<1 ? 'Right slower' : v.speed===1 ? 'Same time' : 'No comparable time';
         return [node.name,h.comparison.left+' · '+format(v.left),h.comparison.right+' · '+format(v.right),
-          speed(v)+' · '+X.comparison.basis(v),'Width · '+format(node.weight)+' mean time across both sides'];
+          direction+' · '+speed(v),X.comparison.basis(v),'Width · '+format(node.weight)+' mean time across both sides'];
       }
       const who = h.unit !== null ? data.units[h.unit].l : null, dur = h.dur(k), n = h.n(k);
       const lines = [root && !h.focus ? who || 'All in view' : node.name, `${X.fmtMs(dur)} · ${X.fmtPct(dur / h.total)}${who ? ` of ${who}` : ''}`];

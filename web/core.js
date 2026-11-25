@@ -233,9 +233,9 @@
   }
   X.denominator = (col, mode, measured=true) => {
     if (mode==='share') return i=>X.totalMs(i,measured);
-    const parent=col.root ? null : X.layout.modelParent(col.id);
+    const parent=col.parent;
     if (!parent || parent===X.ROOT2) return ()=>NaN;
-    if (parent===X.layout.rootKey()) return !measured && proj ? proj.timesOf(parent) : i=>data.units[i].ms;
+    if (parent===X.ROOT) return !measured && proj ? proj.timesOf(X.layout.rootKey()) : i=>data.units[i].ms;
     const available=X.layout.availability(parent);
     if (!measured && proj) {
       const read=proj.timesOf(parent);
@@ -308,7 +308,7 @@
     // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
     // what-if, each column's projected time depends on the others, so only within one layout.
     const parentKeys=mode==='parent' ? cols.map(col=>{
-      const id=!col.root && X.layout.modelParent(col.id);
+      const id=col.parent;
       return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
     }) : [];
     const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${proj ? `${X.scenarioKey()}|${X.layout.version}` : ''}`;
