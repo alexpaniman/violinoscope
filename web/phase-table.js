@@ -162,6 +162,7 @@
       const focused = region.contains(document.activeElement) && document.activeElement.matches('.spans-find');
       const caret = focused ? document.activeElement.selectionStart : 0;
       region.innerHTML = markup = html;
+      X.columnWidths.table(region.querySelector('table'),'phases');
       if (focused) {
         const input = region.querySelector('.spans-find');
         input.focus({preventScroll:true}); input.setSelectionRange(caret,caret);

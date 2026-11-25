@@ -10,7 +10,8 @@
   'use strict';
   const X = window.TX, S = X.S, R = X.R, data = X.data;
   const { $, esc, clamp, n1, txt } = X;
-  const HALF = R.HALF, RIGHT = 20, AX = 90, MIN_COL = 32, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const HALF = R.HALF, RIGHT = 20, AX = 132, MIN_COL = 32, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const CONTROL_W = 106, CONTROL_LEFT = AX - CONTROL_W - 10;
   const DOT_R = DOT / 2;  // as the GPU draws it
   const COUNT = 10.5;  // the size of a merged violin's count of spans
 
@@ -39,9 +40,12 @@
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { stepFactor(e.key === 'ArrowUp' ? 1 : -1); e.preventDefault(); return; }
       if (e.key !== 'Enter') return;
       const v = Number(e.target.value.trim().replace(/^[x×*]\s*/i, '').replace(',', '.'));
-      if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= 0 && v <= 100) X.setFactor(menuId, v);
-      else { e.target.classList.add('bad'); setTimeout(() => e.target.classList.remove('bad'), 700); }
-      e.target.select();
+      if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= 0 && v <= 100) {
+        const id=menuId;
+        closeMenu(); X.setFactor(id,v);
+        pills.querySelector('[data-pill="'+G.p.cols.findIndex(col=>col.id===id)+'"]')?.focus();
+      }
+      else { e.target.classList.add('bad'); e.target.select(); setTimeout(() => e.target.classList.remove('bad'), 700); }
       e.preventDefault();
     });
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
@@ -56,7 +60,7 @@
   function render(opts) {
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
-    const TOP = X.contentTop() + 8;
+    const TOP = X.contentTop() + 43;
     clampZoom(W, H, TOP);
     if (!X.layout.ready) { loading(W, H, TOP); return; }
     const p = X.prepare(S.mode, S.linear);
@@ -69,8 +73,14 @@
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL), END = AX + (n + gap) * colW;
-    const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
+    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const sizes=X.columnWidths.widths('violins'), widths=p.cols.map(col=>sizes.get(col.id) ?? colW);
+    let END=AX;
+    const starts=widths.map((width,c)=>{
+      if (c===two) END+=gap*colW;
+      const start=END; END+=width; return start;
+    });
+    const xOf=c=>starts[c]+widths[c]/2, rightOf=c=>starts[c]+widths[c];
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
     const depth = p.cols.map((col) => (col.root ? 0 : X.depthIdx[col.base] + 1));
@@ -95,14 +105,14 @@
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
     const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
-    const MED = 32, HEAD = 18, BOTTOM = 14;
+    const MED = 40, HEAD = 18, BOTTOM = 14;
     const rest = Math.max(200, H - TOP - MED - treeH - HEAD - BOTTOM);
     const tlH = clamp(rest * 0.25, 64, 180), vH = rest - tlH;
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);
     const nodeY = (d) => TR.y0 + NODE0 + d * ROW;
-    const half = HALF * colW;
+    const halfOf = c => HALF * widths[c];
 
     // Under: bands, grid, violins.
     const u = [];
@@ -110,7 +120,7 @@
     let band = 0;
     p.cols.forEach((col, c) => {
       if (col.root || depth[c] !== 1) return;
-      if (band++ % 2 === 0) u.push(`<rect x="${n1(xOf(c) - colW / 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.band}"/>`);
+      if (band++ % 2 === 0) u.push(`<rect x="${n1(starts[c])}" y="${n1(V.y0 - 8)}" width="${n1(rightOf(ends[c])-starts[c])}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.band}"/>`);
     });
     for (const t of sc.ticks) {
       const y = yOfU(sc.fwd(t.v));
@@ -120,7 +130,7 @@
     const outline = (c, h) => {
       const g = h.density;
       let d = '';
-      for (let i = 0; i < g.grid.length; i++) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
+      for (let i = 0; i < g.grid.length; i++) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * halfOf(c))} ${n1(yOfU(g.grid[i]))}`;
       return d;
     };
     const area = (c, h) => {
@@ -133,7 +143,7 @@
         if (!h || !Number.isFinite(h.median) || bare(c)) return;
         // Constant values and small samples have no density. Draw their median tick.
         const y = n1(yOfU(sc.fwd(h.median)));
-        const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * half * 0.8)}`;
+        const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * halfOf(c) * 0.8)}`;
         u.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
       }
       for (const side of ['left', 'right']) {
@@ -156,14 +166,14 @@
       // Dots: every compilation the same size; single-query groups as rings. A dot stays inside its half: off the
       // middle line, its edge at most on the outline. Where the violin is thinner than a dot, the dot sits in the
       // middle of what there is.
-      const offset = (wi, qi) => {
+      const offset = (wi, qi, half) => {
         const room = wi * half;
         return room > 2 * DOT_R ? DOT_R + qi * (room - 2 * DOT_R) : room / 2;
       };
       // A half's dots are spread to fill its violin evenly, so its outline carries the density and the dots a texture.
       // Their opacity is set so that, overlaps included, they cover about half of the violin: many dots each faint,
       // a few each strong.
-      const alphaOf = (h) => {
+      const alphaOf = (h,half) => {
         const g = h.density;
         if (!g) return 0.9;
         let area = 0;
@@ -183,10 +193,10 @@
         let m = 0;
         const at = new Int32Array(X.NU).fill(-1);
         for (const hk of ['left', 'right']) {
-          const h = p.model.cols[c].halves[hk], rgb = rgbOf[hk], alpha = alphaOf(h);
+          const h = p.model.cols[c].halves[hk], rgb = rgbOf[hk], alpha = alphaOf(h,halfOf(c));
           for (let i = 0; i < h.units.length; i++) {
             const ok = Number.isFinite(h.u[i]) && !bare(c);
-            const x = xOf(c) + h.side * offset(h.w[i], h.q[i]), y = ok ? yOfU(clamp(h.u[i], sc.lo, sc.hi)) : V.y1;
+            const x = xOf(c) + h.side * offset(h.w[i], h.q[i],halfOf(c)), y = ok ? yOfU(clamp(h.u[i], sc.lo, sc.hi)) : V.y1;
             pos[2 * k] = x; pos[2 * k + 1] = y;
             rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? Math.round(alpha * 255) : 0;
             size[k] = DOT;
@@ -231,13 +241,19 @@
         const h = p.model.cols[c].halves[hk];
         if (!Number.isFinite(h.median) || bare(c)) continue;
         const y = clamp(yOfU(sc.fwd(h.median)), V.y0, V.y1);
-        med += `M${n1(xOf(c))} ${n1(y)}H${n1(xOf(c) + h.side * half * 0.92)}`;
+        med += `M${n1(xOf(c))} ${n1(y)}H${n1(xOf(c) + h.side * halfOf(c) * 0.92)}`;
       }
     }
     o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
     const axisLabel = S.linear ? 'Linear' : S.mode === 'share' ? 'Square root' : 'Log';
-    o.push(txt(AX - 10, V.y0 - 12, axisLabel+' ▾', { anchor:'end', base:'central', fill:T.muted, size:11 }));
-    o.push(txt(AX - 10, MD.y0 + 13, S.stat[0].toUpperCase()+S.stat.slice(1)+' ▾', { anchor: 'end', base: 'central', fill: T.muted, size: 11 }));
+    function plotControl(y,label) {
+      const x=CONTROL_LEFT;
+      o.push(`<rect x="${x}" y="${n1(y-13)}" width="${CONTROL_W}" height="26" rx="6" fill="${T.surface}" stroke="${T.line}"/>`,
+        txt(x+9,y,label,{base:'central',fill:T.ink,size:12,weight:500}),
+        `<g transform="translate(${x+CONTROL_W-21} ${n1(y-7)})" style="color:${T.muted}">${X.icon('chevron-down',14)}</g>`);
+    }
+    plotControl(V.y0-28,axisLabel);
+    plotControl(MD.y0+19,S.stat[0].toUpperCase()+S.stat.slice(1));
     for (let c = 0; c < n; c++) {
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
@@ -246,18 +262,22 @@
         if (!summaries.has(S.stat)) summaries.set(S.stat, X.phaseStats.samples(p.cols[c],h.units,S.mode,S.stat));
         const {value,count} = summaries.get(S.stat);
         const label = X.phaseStats.format(value,S.mode);
-        const room = colW-3, width = X.textWidth(label,11.5,500);
+        const room = widths[c]-3, width = X.textWidth(label,11.5,500);
         const fit = width > room ? ` textLength="${n1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
         o.push(`<g><title>${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>');
       });
     }
+    for (let c=0;c<n;c++) {
+      const x=rightOf(c);
+      o.push(`<g class="violin-grip" data-width-col="${c}"><rect x="${n1(x-3)}" y="${MD.y0}" width="6" height="${MED}" fill="transparent"/><path d="M${n1(x)} ${n1(MD.y0+11)}v17" stroke="${T.line}"/></g>`);
+    }
     let lines = '';
     // The + comes after everything under the column, where what it adds usually goes.
-    const plusAt = (c) => xOf(ends[c]) + colW / 2;
+    const plusAt = (c) => rightOf(ends[c]);
     // Several +s in one place: the deepest stays, and each one above it goes a step further along its own line.
     const deepest = new Map();
     p.cols.forEach((col, c) => { if (more[c]) { const at = Math.round(plusAt(c)); deepest.set(at, Math.max(deepest.has(at) ? deepest.get(at) : 0, depth[c])); } });
-    const plusX = (c) => plusAt(c) + Math.min((deepest.get(Math.round(plusAt(c))) - depth[c]) * 9, Math.max(0, colW / 2 - 12));
+    const plusX = (c) => plusAt(c) + Math.min((deepest.get(Math.round(plusAt(c))) - depth[c]) * 9, Math.max(0, widths[ends[c]] / 2 - 12));
     p.cols.forEach((col, c) => {
       const y = nodeY(depth[c]), ch = visKids[c];
       if (ch.length) {
@@ -313,7 +333,16 @@
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
     const deferDots = G && G.layoutVersion !== X.layout.version;
-    G = { W, H, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    G = { W, H, n, two, colW, starts, widths, rightOf, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, halfOf, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    for (const handle of over.querySelectorAll('[data-width-col]')) {
+      const c=Number(handle.dataset.widthCol), col=p.cols[c];
+      const resize=value=>{
+        if (value===null) sizes.delete(col.id); else sizes.set(col.id,clamp(Math.round(value),24,480));
+        lastKey=null; render();
+        over.querySelector(`[data-width-col="${c}"]`)?.focus({preventScroll:true});
+      };
+      X.columnWidths.bind(handle,col.label,()=>widths[c],resize,()=>resize(null),()=>Z.z);
+    }
     pendingDots = drawDots;
     if (deferDots) {
       $('v-dots').hidden = true;
@@ -344,10 +373,10 @@
 
   // The old look: per column, how many compilations are in the part at each moment, darker for more.
   function drawHeat() {
-    const { W, H, n, xOf, half, TL, p, END, colW } = G, T = X.T;
+    const { W, H, n, xOf, halfOf, TL, p, END, rightOf } = G, T = X.T;
     const ctx = heat.getContext('2d');
     // The whole compilation runs from start to end: no strip of its own.
-    const from = p.cols[0] && p.cols[0].root ? xOf(0) + colW / 2 : AX;
+    const from = p.cols[0] && p.cols[0].root ? rightOf(0) : AX;
     ctx.setTransform(...X.toView(X.fitCanvas(heat, W, H, view(W, H))));
     ctx.clearRect(0, 0, W, H);
     const h = TL.y1 - TL.y0, B = R.BINS;
@@ -358,6 +387,7 @@
     ctx.stroke();
     for (let c = 0; c < n; c++) {
       if (p.cols[c].root) continue;
+      const half=halfOf(c);
       const occ = p.model.cols[c].occupancy;
       for (const [hk, x0] of [['left', xOf(c) - half], ['right', xOf(c)]]) {
         const o = occ && occ[hk];
@@ -387,7 +417,7 @@
       ctx.globalAlpha = a;
       ctx.fillStyle = T.ink;
       ctx.beginPath();
-      ctx.roundRect(G.xOf(c) - G.colW / 2, G.V.y0 - 8, G.colW, G.TR.y0 + G.labelY - G.V.y0 + 8, 6);
+      ctx.roundRect(G.starts[c], G.V.y0 - 8, G.widths[c], G.TR.y0 + G.labelY - G.V.y0 + 8, 6);
       ctx.fill();
       ctx.globalAlpha = 1;
     };
@@ -441,7 +471,7 @@
       ctx.globalAlpha = strong ? 0.75 : 0.85;
       G.p.cols.forEach((col, c) => {
         if (col.root) return;
-        const f = u.f[col.base], hw = G.half * 0.5;
+        const f = u.f[col.base], hw = G.halfOf(c) * 0.5;
         let pos = 0;
         for (let j = 0; j < f.length; j += 2) {
           const a = pos + f[j], b = a + f[j + 1];
@@ -458,10 +488,12 @@
 
   // The column across from x on the layer, none in the gap before the second tree.
   function colOfX(lx) {
-    let u = (lx - AX) / G.colW;
-    if (G.two >= 0 && u >= G.two) { if (u < G.two + GAP) return null; u -= GAP; }
-    const c = Math.floor(u);
-    return c >= 0 && c < G.n ? c : null;
+    let lo=0, hi=G.n;
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if (G.rightOf(mid)<=lx) lo=mid+1; else hi=mid;
+    }
+    return lo<G.n && lx>=G.starts[lo] ? lo : null;
   }
   // In layer coordinates; within 7 px on screen, or a dot's own size when zoomed in close.
   function nearestDot(px, py) {
@@ -690,10 +722,11 @@
     pad.style.transform = `translate(${Math.round(Z.x + P.x * Z.z)}px, ${Math.round(Z.y + P.y * Z.z)}px)`;
     pad.style.width = `${Math.round(P.w * Z.z)}px`;
     pad.style.height = `${Math.round(P.h * Z.z)}px`;
-    for (const [id,y] of [['v-stat',G.MD.y0+13], ['v-scale',G.V.y0-12]]) {
+    for (const [id,y] of [['v-stat',G.MD.y0+19], ['v-scale',G.V.y0-28]]) {
       const control = $(id);
       control.hidden = false;
-      control.style.transform = `translate(${Z.x+(AX-77)*Z.z}px,${Z.y+(y-10)*Z.z}px) scale(${Z.z})`;
+      control.style.width = CONTROL_W+'px';
+      control.style.transform = `translate(${Z.x+CONTROL_LEFT*Z.z}px,${Z.y+(y-13)*Z.z}px) scale(${Z.z})`;
     }
     placePills();
   }
@@ -755,13 +788,13 @@
   function insertionSlots() {
     const slots = [], cols = G.p.cols;
     const add = (parent, children, y, end) => {
-      children.forEach((c) => slots.push({ parent, before: cols[c].id, x: G.xOf(c) - G.colW / 2, y }));
+      children.forEach((c) => slots.push({ parent, before: cols[c].id, x: G.starts[c], y }));
       slots.push({ parent, before: null, x: end, y });
     };
     cols.forEach((col, c) => {
       if (X.layout.isRest(col.id) || (!col.root && !X.layout.open(col.id))) return;
       const children = cols.flatMap((child, j) => X.layout.modelParent(child.id) === (col.root ? X.layout.rootKey() : col.id) ? [j] : []);
-      add(col.root ? X.layout.rootKey() : col.id, children, G.nodeY(G.depth[c]), G.xOf(G.ends[c])+G.colW/2);
+      add(col.root ? X.layout.rootKey() : col.id, children, G.nodeY(G.depth[c]), G.rightOf(G.ends[c]));
     });
     // Hidden intermediate parents still own their children. Keep their sibling
     // insertion targets, alongside targets on the visible containing branch.
@@ -772,9 +805,9 @@
       if (!hidden.has(parent)) hidden.set(parent, []);
       hidden.get(parent).push(c);
     });
-    for (const [parent, children] of hidden) add(parent, children, G.nodeY(Math.max(0, G.depth[children[0]] - 1)), G.xOf(G.ends[children.at(-1)]) + G.colW / 2);
+    for (const [parent, children] of hidden) add(parent, children, G.nodeY(Math.max(0, G.depth[children[0]] - 1)), G.rightOf(G.ends[children.at(-1)]));
     const projections = cols.flatMap((col, c) => col.parent === X.ROOT2 && !X.layout.isRest(col.id) ? [c] : []);
-    if (projections.length) add(X.ROOT2, projections, G.nodeY(0), G.xOf(G.ends[projections.at(-1)]) + G.colW / 2);
+    if (projections.length) add(X.ROOT2, projections, G.nodeY(0), G.rightOf(G.ends[projections.at(-1)]));
     for (const slot of slots) {
       let depth=0;
       for(let id=slot.parent;id && id!==X.ROOT2;id=X.layout.modelParent(id)) depth++;
@@ -828,7 +861,7 @@
     if (ly >= G.V.y0-8 && ly <= G.TR.y1) {
       const valid = lift.slots.filter(s => lift.allowed.has(s.parent) && s.before !== from.id);
       const nearest = valid.reduce((best,s) => !best || Math.abs(s.x-columnX) < Math.abs(best.x-columnX) ? s : best,null);
-      const radius = G.colW*.43;
+      const radius = (G.widths[colOfX(columnX)] ?? G.colW)*.43;
       if (nearest && Math.abs(nearest.x-columnX) <= radius) {
         const levels = valid.filter(s=>Math.abs(s.x-nearest.x)<.5).sort((a,b)=>b.depth-a.depth);
         const fraction = (columnX-nearest.x+radius)/(2*radius);
@@ -868,11 +901,11 @@
     } else {
       if (onto && !onto.root && onto.id !== from.id && !X.layout.isRest(onto.id)) {
         const parent = X.layout.modelParent(onto.id), siblings = X.layout.displayOrder(parent);
-        const after = Math.abs(lx - G.xOf(c)) < G.colW * .15 ? c > lift.c : lx > G.xOf(c);
+        const after = Math.abs(lx - G.xOf(c)) < G.widths[c] * .15 ? c > lift.c : lx > G.xOf(c);
         const next = siblings[siblings.indexOf(onto.id) + 1];
         const pi = cols.findIndex(col => col.id === parent || (col.root && parent === X.layout.rootKey()));
         insert({ parent, before: after ? next || null : onto.id,
-          x: after ? G.xOf(G.ends[c]) + G.colW / 2 : G.xOf(c) - G.colW / 2,
+          x: after ? G.rightOf(G.ends[c]) : G.starts[c],
           y: pi < 0 ? G.nodeY(0) : G.nodeY(G.depth[pi]) });
       }
     }

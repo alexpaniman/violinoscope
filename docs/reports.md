@@ -57,6 +57,8 @@ ratios. Hover over a span for both times and the ratio.
 **Phases → Table** shows the same tree as the violins. Each filled side gets one column.
 Each active outline or dots dataset gets its own column. Click a column header to sort
 siblings. Click again to reverse the order and a third time to restore layout order.
+Resize a column by dragging its header divider. The waterfall has a divider between the names and the time axis. In the violin plot, each divider is in the statistic row. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
+
 Search for part of a phase or span name to highlight matches. The phase search also looks inside folded branches and shows their ancestors. Clearing the search restores the original folds.
 Use the arrows beside **Phase** to fold or expand the tree. A line indicates that every
 positive observation has one continuous interval. Three dots indicate a gap in at least one.

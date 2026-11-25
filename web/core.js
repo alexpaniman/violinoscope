@@ -99,7 +99,7 @@
     X.depthIdx = X.parentIdx.map((_, k) => { let d = 0; for (let p = X.parentIdx[k]; p >= 0; p = X.parentIdx[p]) d++; return d; });
     X.rootOf = X.parentIdx.map((_, k) => { let r = k; while (X.parentIdx[r] >= 0) r = X.parentIdx[r]; return r; });
     X.subEnd = R.subtreeEnd(data.columns);
-    for (const f of [() => occCache.clear(), X.forgetPrepared, X.forgetSpans]) if (f) f();
+    for (const f of [X.forgetPrepared, X.forgetSpans]) if (f) f();
     X.project();
   };
   data.columns = [];
@@ -193,7 +193,7 @@
   X.scenarioKey = () => X.layout?.ready ? X.layout.scenarioKey(S.factors) : '';
   X.project = () => { proj = X.scenarioOn() ? X.layout.project(S.factors) : null; };
   X.proj = () => proj;
-  X.partMs = (i, k, measured) => (proj && !measured ? proj.col[i * X.NC + k] : data.units[i].s[k] * data.units[i].ms);
+  X.partMs = (i, k, measured) => (proj && !measured ? proj.col[i * X.NC + k] : data.measuredColumns[k].s[i] * data.units[i].ms);
   X.totalMs = (i, measured) => (proj && !measured ? proj.total[i] : data.units[i].ms);
 
   // ---------------------------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@
   // Occupancy depends only on which units are in view and the columns, so it is kept across measures and scenarios.
   const occCache = new Map();
   X.occupancyOf = (base, units, unitsKey) => {
-    const key = `${unitsKey}|${base}`;
+    const key = `${unitsKey}|${X.layout.sig(data.columns[base].id)}`;
     if (!occCache.has(key)) {
       if (occCache.size > 600) occCache.clear();
       occCache.set(key, M.occupancy(data, base, units));
@@ -531,9 +531,21 @@
   const trackLanes = new Array(X.NU).fill(null);
   const trackDepths = new Array(X.NU).fill(null);
   X.hasSpans = (unit) => chunks.has(data.units[unit].k);
+  function spanTree(unit) {
+    const u = data.units[unit];
+    return chunks.get(u.k)?.trees[unit - u.k * meta.chunk];
+  }
+  const extents = new Array(X.NU);
   X.spanExtent = (unit) => {
-    const u = data.units[unit], chunk = chunks.get(u.k);
-    return chunk ? X.traceFlows(chunk.trees[unit - u.k * meta.chunk]).extent : [0, u.ms];
+    if (extents[unit]) return extents[unit];
+    const tree = spanTree(unit), ms = data.units[unit].ms;
+    if (!tree) return [0,ms];
+    const index = tree.timeline;
+    return extents[unit] = index ? [index[0]/1e6, index[1] === null ? ms : index[1]/1e6] : X.traceFlows(tree).extent;
+  };
+  X.mainDepthOf = (unit) => {
+    const tree = spanTree(unit);
+    return tree ? tree.timeline?.[2] ?? X.traceFlows(tree).mainDepth : 0;
   };
   X.trackLanesOf = (unit) => {
     if (!trackLanes[unit] && X.hasSpans(unit)) prepareTracks(unit);
@@ -551,14 +563,21 @@
     return {tree, flat:tree.rows, names:chunk.names, flow:X.traceFlows(tree)};
   };
   function prepareTracks(unit) {
-    const {flat:f,names,flow} = X.rawSpans(unit), top = new Int16Array(X.TRACKS.length).fill(-1);
-    const depths = new Array(X.TRACKS.length);
-    for (const r of flow.asyncRows) {
-      const fr = flow.root[r];
-      const track = trackIndex.get(names[f[fr*5]]), lane = f[fr*5+4] >>> 10;
+    const top = new Int16Array(X.TRACKS.length).fill(-1), depths = new Array(X.TRACKS.length);
+    const index = spanTree(unit).timeline;
+    function record(track,lane,count) {
       top[track] = Math.max(top[track],lane);
       const lanes = depths[track] ||= [];
-      lanes[lane] = Math.max(lanes[lane] || 0,flow.depth[r]+1);
+      lanes[lane] = Math.max(lanes[lane] || 0,count);
+    }
+    if (index) {
+      for (let j=3; j<index.length; j+=3) record(index[j],index[j+1],index[j+2]);
+    } else {
+      const {flat,names,flow} = X.rawSpans(unit);
+      for (const r of flow.asyncRows) {
+        const offset = flow.root[r]*5;
+        record(trackIndex.get(names[flat[offset]]),flat[offset+4] >>> 10,flow.depth[r]+1);
+      }
     }
     trackLanes[unit] = top; trackDepths[unit] = depths;
   }

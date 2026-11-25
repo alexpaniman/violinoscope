@@ -75,9 +75,9 @@ button { cursor: pointer; }
 .stage { position: relative; min-width: 0; overflow: hidden; }
 .view { position: absolute; inset: 0; }
 .layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
-.plot-select { position:absolute; top:0; left:0; z-index:1; width:70px; height:20px; appearance:none; color:transparent; background:transparent; border:0; cursor:pointer; transform-origin:0 0; }
+.plot-select { position:absolute; top:0; left:0; z-index:1; height:26px; appearance:none; color:transparent; background:transparent; border:0; cursor:pointer; transform-origin:0 0; }
 .plot-select option { color:var(--ink); background:var(--bg); }
-.plot-select:focus-visible { outline:1px solid var(--sel); border-radius:4px; }
+.plot-select:focus-visible { outline:2px solid var(--left); border-radius:4px; }
 #v-over .hit, #v-over .hit * { pointer-events: all; }
 #v-over [data-col], #v-over [data-fold], #v-over [data-unextra] { cursor: pointer; }
 .hitpad { position: absolute; left: 0; top: 0; contain: strict; }
@@ -116,7 +116,11 @@ button { cursor: pointer; }
 /* The chips keep together at the right end, and wrap together when they must. */
 .controls .chips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 /* The picked span: a bar like a span's, then its name. */
-#name-text { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-right: 0; color: var(--ink); cursor: pointer; }
+#name-chip { border:1px solid var(--line); background:var(--raised); border-radius:999px; align-items:stretch; overflow:hidden; }
+#name-chip .chip, #name-chip .chip-x { display:inline-flex; align-items:center; border:0; border-radius:0; height:24px; box-sizing:border-box; line-height:1; }
+#name-chip .chip-x { justify-content:center; width:24px; padding:0; }
+#name-chip :focus-visible { outline-offset:-3px; }
+#name-text { gap:6px; color: var(--ink); cursor: pointer; }
 #name-text b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .span-glyph { width: 14px; height: 7px; border-radius: 2px; background: var(--muted); flex: none; }
 .controls .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
@@ -587,7 +591,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .phase-table th[aria-sort="none"] [data-sort] svg { opacity: .3; }
 .phase-table th[aria-sort="none"] [data-sort]:is(:hover,:focus-visible) svg { opacity: 1; }
 .phase-table .phase-leaf { padding-left: 18px; }
-.phase-table .phase-group { padding-left: 32px; white-space: nowrap; }
+.phase-table .phase-group { padding-left: 44px; white-space: nowrap; }
 .phase-table .phase-ratio { padding-left: 3px; color: var(--muted); white-space: nowrap; }
 .phase-table .phase-ratio button { min-width: 2.5em; justify-content: flex-end; }
 .phase-table .phase-value { display: inline-grid; grid-template-columns: auto 13px; align-items: center; gap: 4px; }
@@ -598,3 +602,24 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 #layout-menu .layout-row { grid-template-columns:20px minmax(0,1fr) repeat(3,28px); }
 .layout-row [data-layout-lock][aria-pressed="true"] { opacity:1; }
 .layout-row button:disabled { opacity:.25; }
+
+#timeline-order { position:relative; }
+#timeline-order summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
+#timeline-order summary::-webkit-details-marker { display:none; }
+.order-menu { position:absolute; top:calc(100% + 4px); left:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
+.order-menu button { border:0; border-radius:4px; padding:6px 12px; background:transparent; text-align:left; }
+.order-menu button:hover,.order-menu button[aria-pressed=true] { background:var(--raised); }
+.phase-table .phase-group + .phase-group, .phase-table .phase-ratio + .phase-group { border-left:1px solid var(--edge); }
+.phase-table .phase-ratio { padding-left:2px; padding-right:18px; }
+.column-grip { position:absolute; z-index:2; top:0; right:0; bottom:0; width:8px; cursor:col-resize; touch-action:none; }
+.column-grip::after { content:''; position:absolute; top:25%; bottom:25%; right:2px; width:1px; background:var(--line); }
+.column-grip:is(:hover,:focus-visible)::after { width:2px; background:var(--sel); }
+.column-guide { position:fixed; bottom:0; width:1px; background:var(--sel); z-index:12; pointer-events:none; }
+.tl-headcell { position:relative; }
+.spans-table.resized { table-layout:fixed; }
+.spans-table.resized .phase-name { min-width:0; }
+.spans-table.resized td,.spans-table.resized th { overflow:hidden; text-overflow:ellipsis; }
+
+.violin-grip { pointer-events:all; cursor:col-resize; touch-action:none; }
+.violin-grip path { opacity:.4; }
+.violin-grip:is(:hover,:focus-visible) path { opacity:1; stroke:var(--sel); stroke-width:2; }

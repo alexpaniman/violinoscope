@@ -49,7 +49,7 @@ Use **+** to explore. Drag to reorder, group siblings or extract a span to a hig
 
 The **+** picker lists spans marked **uncounted** first: adding them uses time remaining in the current scope. Spans that would redistribute time from another configured phase follow, including time counted by hidden phases. Each set is ordered by its time share.
 
-Timeline starts in **By unit** if unit spans overlap in one recording or if the gap between them is more than ten seconds. Otherwise it starts in **Wall clock**. Use the arrangement control or pass `--timeline wall` or `--timeline unit` to choose one. Shift-scroll pans horizontally. Click a span in the flame chart or waterfall to select it, or double-click to zoom. The layout icon saves and imports layouts; `--layout overview.layout.json` sets the initial layout. The picture button copies the phases view; Shift-click downloads it. Downloading the HTML keeps the current layout.
+Timeline starts in **By unit** if unit spans overlap in one recording or if the gap between them is more than ten seconds. Otherwise it starts in **Wall clock**. Open **Timeline options** (⋯) or pass `--timeline wall` or `--timeline unit` to choose one. Shift-scroll pans horizontally. Click a span in the flame chart or waterfall to select it, or double-click to zoom. The layout icon saves and imports layouts; `--layout overview.layout.json` sets the initial layout. The picture button copies the phases view; Shift-click downloads it. Downloading the HTML keeps the current layout.
 
 [Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development](docs/development.md) · [MIT license](LICENSE)
 

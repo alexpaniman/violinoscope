@@ -56,10 +56,13 @@
           <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
           <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
         </div>
-        <div class="seg" id="timeline-order" role="group" aria-label="Time arrangement" data-for="timeline" hidden>
+        <details id="timeline-order" data-for="timeline" hidden>
+          <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
+          <div class="order-menu" role="group" aria-label="Time arrangement">
           <button type="button" data-timeline="unit" title="Concatenate complete units in start order; preserve timing within each unit">By unit</button>
           <button type="button" data-timeline="wall" title="Recorded timing, with concurrent units on separate lanes">Wall clock</button>
-        </div>
+          </div>
+        </details>
         <div class="seg" id="prof-modes" role="group" aria-label="Spans" data-for="profile" hidden>
           <button type="button" data-prof="table" aria-pressed="true" title="Every span name, or every call path, with its self and total time; pick one for its callers and callees">Table</button>
           <button type="button" data-prof="flame" aria-pressed="false" title="Spans with the same path merged, heaviest first">Flame graph</button>
@@ -141,6 +144,7 @@
 <script src="nav.js"></script>
 <script src="parts.js"></script>
 <script src="flame.js"></script>
+<script src="column-widths.js"></script>
 <script src="spans.js"></script>
 <script src="timeline.js"></script>
 <script src="panel.js"></script>
