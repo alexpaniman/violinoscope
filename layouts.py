@@ -14,7 +14,7 @@ MANY = ('order', 'except', 'bounds')
 def validate_view(view):
     if not isinstance(view, dict) or set(view) - {'mode', 'stat', 'linear', 'range', 'axisMs'}:
         raise ValueError('Invalid layout view')
-    if 'mode' in view and view['mode'] not in ('share', 'ms'):
+    if 'mode' in view and view['mode'] not in ('share', 'parent', 'ms'):
         raise ValueError('Invalid measure')
     if 'stat' in view and view['stat'] not in ('median', 'mean', 'total'):
         raise ValueError('Invalid statistic')

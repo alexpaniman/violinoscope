@@ -26,6 +26,9 @@
   const profileKey = () => (S.tab === 'profile' && S.prof === 'compare') ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
   let scrollY = 0, dirty = 0, hot = null, spanHi = null, mergeTimer = 0, pendingFocus = null;
 
+  // During a zoom, keep the overview representation until a compilation is wide enough
+  // to read. Restore full span detail as soon as the wheel or animation settles.
+  let zooming=false, settle=0, lastSpan;
   function init() {
     root = $('flame');
     canvas = $('flame-canvas');
@@ -41,7 +44,15 @@
     X.on('window', opts => {
       if (opts.focus) pendingFocus = opts.focus;
       else if (opts.unit !== undefined) pendingFocus = {unit:opts.unit, row:0};
-      if (S.view === 'flame' && S.flame === 'time') request();
+      if (S.view === 'flame' && S.flame === 'time') {
+        const [a,b]=X.nav.win(), span=b-a;
+        if (lastSpan!==undefined && Math.abs(span-lastSpan)>span*1e-7) {
+          zooming=true; clearTimeout(settle);
+          settle=setTimeout(()=>{zooming=false;request();},80);
+        }
+        lastSpan=span;
+        request();
+      }
     });
   }
 
@@ -133,18 +144,24 @@
     }
     chartRows+=n; chartCache.set(i,value); return value;
   }
-  function* visibleRows(sp, l, a, scale) {
+  function* visibleRows(sp, a, scale, first, last, links) {
     const f = sp.flat, lo = (LEFT-a)/scale*1000, hi = (W-RIGHT-a)/scale*1000;
-    const first = Math.max(0,Math.floor((X.contentTop()+AXIS-l.y0)/ROWH));
-    const last = Math.min(sp.levels.length,Math.ceil((H-l.y0)/ROWH));
-    for (let depth=first; depth<last; depth++) {
+    for (let depth=first; depth<Math.min(sp.levels.length,last); depth++) {
       const line = sp.levels[depth];
       if (!line) continue;
       let left=0, right=line.rows.length;
       while (left<right) { const mid=(left+right)>>>1; if (line.reach[mid]<lo) left=mid+1; else right=mid; }
+      let lastPixel;
       for (let k=left; k<line.rows.length; k++) {
         const r=line.rows[k];
         if (f[r*5+2]>hi) break;
+        // A second subpixel span at the same depth and pixel has no separate hit target.
+        // Keep all linked rows in the selected compilation for flow endpoints.
+        if (!links && f[r*5+3]*scale < 1000) {
+          const pixel=Math.floor(a+f[r*5+2]/1000*scale);
+          if (pixel===lastPixel) continue;
+          lastPixel=pixel;
+        }
         yield r;
       }
     }
@@ -218,7 +235,8 @@
       const total=[...nodes[0].kids.values()].reduce((sum,k)=>sum+weight(k),0) || 1;
       const chart=k=>chartTree(nodes,k,weight,1/total), sync=chart(0), tracks=trackRoots.map(chart);
       const moved=!M.heavy || M.heavy.sel!==S.sel;
-      M.heavy={nodes,sync,tracks,total,comparison:c,sel:S.sel,unit:null,units:c.pairs.length,all:c.pairs.length,
+      const count=c.independent ? c.groups.length : c.pairs.length;
+      M.heavy={nodes,sync,tracks,total,comparison:c,sel:S.sel,unit:null,units:count,all:count,
         extent:Math.max(1,...tracks.map(t=>t.width))};
       if(moved)heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
       return;
@@ -311,11 +329,16 @@
   // A chart: each node as wide as its weight, children heaviest first, squeezed into their parent where they ran
   // beside each other and together outweigh it.
   function chartTree(nodes, root, weight, scale) {
-    const rects = [];
+    const rects = [], levels = [];
     let maxDepth = -1;
     const lay = (k, x0, sc) => {
       const node = nodes[k];
-      if (node.depth >= 0) { rects.push({ x0, x1: x0 + weight(k) * sc, depth: node.depth, node, k, w: weight(k) }); maxDepth = Math.max(maxDepth, node.depth); }
+      if (node.depth >= 0) {
+        const bar = { x0, x1: x0 + weight(k) * sc, depth: node.depth, node, k, w: weight(k) };
+        rects.push(bar);
+        (levels[node.depth] ||= []).push(bar);
+        maxDepth = Math.max(maxDepth, node.depth);
+      }
       const list = [...node.kids.values()].filter((j) => weight(j) > 0).sort((a, b) => weight(b) - weight(a));
       const sum = list.reduce((acc, j) => acc + weight(j), 0);
       const inner = node.depth >= 0 && sum > weight(k) ? weight(k) / sum : 1;
@@ -323,7 +346,7 @@
       for (const j of list) { lay(j, x, sc * inner); x += weight(j) * sc * inner; }
     };
     lay(root, 0, scale);
-    return { rects, maxDepth, width: rects.reduce((m, rc) => Math.max(m, rc.x1), 0) };
+    return { rects, levels, maxDepth, width: rects.reduce((m, rc) => Math.max(m, rc.x1), 0) };
   }
 
   function heavyColor(node,T) {
@@ -424,7 +447,7 @@
 
   const detailed = (i, scale) => {
     const [lo, hi] = X.spanExtent(i);
-    return Math.max(data.units[i].ms, hi - lo) * scale >= 3;
+    return Math.max(data.units[i].ms, hi - lo) * scale >= (zooming && i!==S.sel && S.name===null ? 28 : 3);
   };
 
   function layout() {
@@ -643,6 +666,7 @@
   function paintLine(l, lanes, X_, scale, T, xL, xR) {
     const line = l.line;
     const top = X.contentTop()+AXIS;
+    const firstDepth=Math.max(0,Math.floor((top-l.y0)/ROWH)), lastDepth=Math.ceil((H-l.y0)/ROWH);
     const [lo, end] = visible(line);
     // The last pixel drawn on each row, so spans thinner than a pixel draw once per pixel: a compilation a pixel
     // wide, then its depths, then its lanes.
@@ -690,10 +714,10 @@
         // Its links, once it is wide enough for them to read.
         if (sel && w > 60) flows = { pos: new Map(), links: sp.links };
         const s = {}, {flat:f,flow,names} = sp;
-        for (const r of visibleRows(sp,l,a,scale)) {
+        for (const r of visibleRows(sp,a,scale,firstDepth,lastDepth,sel && flows)) {
           const fr=flow.root[r];
           s.start=f[r*5+2]/1000; s.dur=f[r*5+3]/1000; s.name=names[f[r*5]];
-          s.part=visiblePart(i,sp,r); s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
+          s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
           s.lane=fr>0?f[fr*5+4]>>>10:-1; s.track=fr>0?X.trackIndex.get(names[f[fr*5]]):-1;
           const async = s.lane >= 0, tr = async && lanes ? lanes.tracks[s.track] : null;
           if (async && (!tr || tr.offsets[s.lane] === undefined)) continue;
@@ -706,9 +730,10 @@
           if (sel && flows) flows.pos.set(r, { x0: sx, x1: ex, y: y + h / 2 });
           if (bw < 1) { const px = Math.floor(sx); if (px === lastPx[row]) continue; lastPx[row] = px; }
           // Separate logical flows are hollow; ordinary descendants keep their nesting within that flow.
+          s.part=visiblePart(i,sp,r);
           const color = s.depth === 0 ? root : s.part >= 0 ? T.cols[s.part] : async ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? X.mix(color, T.bg, 0.8) : color;
-          ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
+          if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
           ctx.fillStyle = fill;
           ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), h);
           if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), h - 1.2); }
@@ -725,7 +750,7 @@
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
             if (t) { ctx.fillStyle = X.inkOn(fill); ctx.fillText(t, tx, y + h / 2); }
           }
-          ctx.globalAlpha = 1;
+          if (dim || fade !== 1) ctx.globalAlpha = 1;
           if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
             ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
             ctx.strokeRect(sx + 0.75, y + 0.75, Math.max(1, bw - 1.5), h - 1.5);
@@ -786,7 +811,7 @@
   // they end.
   function heavyBlock(sync, tracks, y0, X_, T) {
     const rows = Math.max(1, sync.maxDepth + 1);
-    heavyRows(sync.rects, rows, y0, X_, T);
+    heavyRows(sync.levels, rows, y0, X_, T);
     let y = y0 + rows * ROWH;
     const shown = tracks.filter((t) => t.rects.length);
     if (shown.length) {
@@ -795,47 +820,54 @@
       y += 12;
       for (const t of shown) {
         const r = t.maxDepth + 1;
-        heavyRows(t.rects, r, y, X_, T);
+        heavyRows(t.levels, r, y, X_, T);
         y += r * ROWH + 4;
       }
     }
     return y;
   }
 
-  function heavyRows(list, rows, y0, X_, T) {
+  function heavyRows(levels, rows, y0, X_, T) {
     const xL = LEFT, xR = W - RIGHT, h = M.heavy;
     ctx.font = `500 11px ${X.SANS}`;
-    const lastAt = new Float64Array(rows).fill(-1);
-    for (const rc of list) {
-      if (rc.depth >= rows) continue;
-      const sx = X_(rc.x0), ex = X_(rc.x1);
-      if (ex < xL || sx > xR) continue;
-      const bw = ex - sx;
-      if (bw < 1) { const px = Math.floor(sx); if (px === lastAt[rc.depth]) continue; lastAt[rc.depth] = px; }
-      const y = y0 + rc.depth * ROWH;
-      if (y + ROWH < X.contentTop() + AXIS || y > H) continue;
-      const node = rc.node, color = heavyColor(node, T);
-      // Asynchronous spans hollow, as in the flame chart.
-      const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color, T.bg, 0.8) : color;
-      ctx.globalAlpha = S.name !== null && S.name !== h.focus && node.name !== S.name ? 0.3 : 1;
-      ctx.fillStyle = fill;
-      ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), ROWH - 1);
-      if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
-      // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
-      // for its name has it after the bar.
-      const label = h.comparison ? node.name : node.depth === 0 && !node.async && !h.focus
-        ? (h.unit !== null ? `${data.units[h.unit].l} · ${X.fmtMs(h.total)}` : `${X.nUnits(h.units)} · ${X.fmtMs(h.total)}`)
-        : node.name;
-      const tx = Math.max(sx, xL) + 4, room = Math.min(ex, xR) - tx - 3;
-      if (node.async && node.depth === 0 && X.textWidth(label, 11, 500) > room) {
-        ctx.fillStyle = T.muted;
-        ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
-      } else if (bw > 26) {
-        const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-        if (t) { ctx.fillStyle = X.inkOn(fill); ctx.fillText(t, tx, y + ROWH / 2); }
+    const clipTop=X.contentTop()+AXIS, first=Math.max(0,Math.floor((clipTop-y0)/ROWH));
+    for (let depth=first; depth<rows && y0+depth*ROWH<=H; depth++) {
+      const line=levels[depth] || [];
+      let lo=0, hi=line.length, lastPixel=-Infinity;
+      while (lo<hi) {
+        const mid=(lo+hi)>>>1;
+        if (line[mid].x1<win.d0) lo=mid+1; else hi=mid;
       }
-      ctx.globalAlpha = 1;
-      hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });
+      for (let k=lo; k<line.length && line[k].x0<=win.d1; k++) {
+        const rc=line[k];
+        const sx = X_(rc.x0), ex = X_(rc.x1);
+        const bw = ex - sx;
+        if (bw < 1) { const px = Math.floor(sx); if (px === lastPixel) continue; lastPixel = px; }
+        const y = y0 + rc.depth * ROWH;
+
+        const node = rc.node, color = heavyColor(node, T);
+        // Asynchronous spans hollow, as in the flame chart.
+        const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color, T.bg, 0.8) : color;
+        ctx.globalAlpha = S.name !== null && S.name !== h.focus && node.name !== S.name ? 0.3 : 1;
+        ctx.fillStyle = fill;
+        ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), ROWH - 1);
+        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
+        // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
+        // for its name has it after the bar.
+        const label = h.comparison ? node.name : node.depth === 0 && !node.async && !h.focus
+          ? (h.unit !== null ? `${data.units[h.unit].l} · ${X.fmtMs(h.total)}` : `${X.nUnits(h.units)} · ${X.fmtMs(h.total)}`)
+          : node.name;
+        const tx = Math.max(sx, xL) + 4, room = Math.min(ex, xR) - tx - 3;
+        if (node.async && node.depth === 0 && X.textWidth(label, 11, 500) > room) {
+          ctx.fillStyle = T.muted;
+          ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
+        } else if (bw > 26) {
+          const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
+          if (t) { ctx.fillStyle = X.inkOn(fill); ctx.fillText(t, tx, y + ROWH / 2); }
+        }
+        ctx.globalAlpha = 1;
+        hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });
+      }
     }
   }
 
@@ -857,7 +889,7 @@
       if(h.comparison) {
         const {format,speed}=X.comparison,v=node.value;
         return [node.name,h.comparison.left+' · '+format(v.left),h.comparison.right+' · '+format(v.right),
-          speed(v)+' · '+v.count+' matched queries','Width · '+format(node.weight)+' mean time across both sides'];
+          speed(v)+' · '+X.comparison.basis(v),'Width · '+format(node.weight)+' mean time across both sides'];
       }
       const who = h.unit !== null ? data.units[h.unit].l : null, dur = h.dur(k), n = h.n(k);
       const lines = [root && !h.focus ? who || 'All in view' : node.name, `${X.fmtMs(dur)} · ${X.fmtPct(dur / h.total)}${who ? ` of ${who}` : ''}`];
@@ -987,6 +1019,7 @@
     model();
     if (S.flame === 'heavy' && M.heavy && M.heavy.sel !== S.sel) M.heavy = null;
     fitHeavy();
+    if (S.flame==='time') { const [a,b]=X.nav.win(); lastSpan=b-a; }
     request();
   }
   // Left heavy shows the merged chart where it was left, or all of it once the filters change what it merges.

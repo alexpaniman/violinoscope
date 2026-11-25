@@ -3,7 +3,7 @@
 :root {
   --bg: #ffffff; --surface: #ffffff; --raised: #f3f5f8; --ink: #171a20; --muted: #555c68; --faint: #98a0ac;
   --grid: #edf0f4; --band: #f7f8fa; --line: #cfd5de; --edge: #e2e6ec; --sel: #171a20;
-  --left: #2a78d6; --right: #eb6834; --m0: #1baf7a; --m1: #6250d6; --m2: #c98500; --m3: #e34948;
+  --left: #2a78d6; --right: #ad633f; --m0: #1baf7a; --m1: #6250d6; --m2: #c98500; --m3: #e34948;
   --tip-bg: #171a20; --tip-fg: #f4f6f9;
   --shadow: 0 1px 2px rgba(23, 30, 44, .06), 0 10px 28px rgba(23, 30, 44, .10);
   --scheme: light;
@@ -14,7 +14,7 @@
   :root:not([data-theme="light"]) {
     --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
     --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-    --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+    --left: #3987e5; --right: #de996e; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
     --tip-bg: #2b3039; --tip-fg: #f1f3f6;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
     --scheme: dark; color-scheme: dark;
@@ -23,7 +23,7 @@
 :root[data-theme="dark"] {
   --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
   --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-  --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+  --left: #3987e5; --right: #de996e; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
   --tip-bg: #2b3039; --tip-fg: #f1f3f6;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
   --scheme: dark; color-scheme: dark;
@@ -69,6 +69,7 @@ button { cursor: pointer; }
 .ov-nav button:hover:not(:disabled) { background: var(--raised); }
 .ov-nav button:disabled { color: var(--faint); box-shadow: none; }
 /* A double-click zooms the waterfall; it selects no text. */
+#timeline, #spans, #phase-overview { isolation:isolate; }
 #timeline { user-select: none; overflow-anchor: none; scroll-behavior: auto; }
 
 /* Stage and its views */
@@ -305,10 +306,15 @@ table.stats .proj td { color: var(--ink); font-weight: 600; }
 .spans-table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .spans-table .spans-spacer td { padding: 0; border: 0; }
 .spans-table th {
-  position: sticky; top: 0; z-index: 1; background: var(--band); box-shadow: inset 0 -1px 0 var(--edge);
-  text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); padding: 8px 12px 8px 0; cursor: pointer; white-space: nowrap; user-select: none;
+  position: sticky; top: 0; z-index: 1; background: var(--tip-bg); box-shadow: inset 0 -1px 0 var(--edge);
+  text-align: left; font-weight: 500; font-size: 12px; color: var(--tip-fg); padding: 8px 16px 8px 8px; cursor: pointer; white-space: nowrap; user-select: none;
 }
-.spans-table th:hover, .spans-table th.on { color: var(--ink); }
+.spans-table th:hover, .spans-table th.on, .spans-table th .tl-folds button { color: var(--tip-fg); }
+.spans-table th .tl-folds button:hover { background:color-mix(in srgb, currentColor 15%, transparent); }
+.spans-table th.mine { background:var(--tip-bg); }
+.spans-table th.table-fill { cursor:default; padding:0; }
+.spans-table td.table-fill { padding:0; }
+.dataset-role.compare-excluded { opacity:.4; }
 .spans-table th .arrow { display: inline-block; width: 1em; margin-left: 2px; }
 .spans-table th.num, .spans-table td.num { text-align: right; }
 .spans-table th.num .arrow { margin-left: 3px; }
@@ -580,9 +586,9 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 #rangecard { box-sizing:border-box; max-width:calc(100% - 16px); padding-bottom:20px; }
 #range-resize { position:absolute; left:3px; bottom:2px; cursor:nesw-resize; touch-action:none; }
 #range-resize svg { width:13px; height:13px; }
-.phase-table { table-layout:auto; width:max-content; }
+.phase-table { width:100%; }
 .spans-table mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
-.phase-table .phase-name { min-width:min(32vw, 420px); white-space: nowrap; }
+.phase-table .phase-name { white-space: nowrap; overflow:hidden; text-overflow:ellipsis; }
 .phase-table td.phase-name { padding-left: calc(8px + var(--depth) * 16px); }
 .phase-table [data-sort], .phase-table [data-toggle] {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 0;
@@ -593,6 +599,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .phase-table .phase-leaf { padding-left: 18px; }
 .phase-table .phase-group { padding-left: 44px; white-space: nowrap; }
 .phase-table .phase-ratio { padding-left: 3px; color: var(--muted); white-space: nowrap; }
+.phase-table th.phase-ratio { color:var(--tip-fg); }
 .phase-table .phase-ratio button { min-width: 2.5em; justify-content: flex-end; }
 .phase-table .phase-value { display: inline-grid; grid-template-columns: auto 13px; align-items: center; gap: 4px; }
 .phase-table tbody tr { cursor: default; }
@@ -612,14 +619,10 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .phase-table .phase-group + .phase-group, .phase-table .phase-ratio + .phase-group { border-left:1px solid var(--edge); }
 .phase-table .phase-ratio { padding-left:2px; padding-right:18px; }
 .column-grip { position:absolute; z-index:2; top:0; right:0; bottom:0; width:8px; cursor:col-resize; touch-action:none; }
-.column-grip::after { content:''; position:absolute; top:25%; bottom:25%; right:2px; width:1px; background:var(--line); }
+.column-grip::after { content:''; position:absolute; top:25%; bottom:25%; right:2px; width:1px; background:currentColor; opacity:.32; }
 .column-grip:is(:hover,:focus-visible)::after { width:2px; background:var(--sel); }
 .column-guide { position:fixed; bottom:0; width:1px; background:var(--sel); z-index:12; pointer-events:none; }
 .tl-headcell { position:relative; }
 .spans-table.resized { table-layout:fixed; }
 .spans-table.resized .phase-name { min-width:0; }
 .spans-table.resized td,.spans-table.resized th { overflow:hidden; text-overflow:ellipsis; }
-
-.violin-grip { pointer-events:all; cursor:col-resize; touch-action:none; }
-.violin-grip path { opacity:.4; }
-.violin-grip:is(:hover,:focus-visible) path { opacity:1; stroke:var(--sel); stroke-width:2; }

@@ -47,35 +47,35 @@ from deeper to shallower levels. Drop onto a sibling name to group the two phase
 **Rest** among its own siblings.
 
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
-Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
+The left fill is blue and the right fill is brown. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
 **Spans → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
 controls with Spans. The width represents the mean of the two profiles. Green means that the
 right side took less time. Orange means that it took more time. Stronger colours indicate larger
-ratios. Hover over a span for both times and the ratio.
+ratios. Hover over a span for both times and the ratio. The legend dims datasets outside the two fills.
 
 **Phases → Table** shows the same tree as the violins. Each filled side gets one column.
 Each active outline or dots dataset gets its own column. Click a column header to sort
 siblings. Click again to reverse the order and a third time to restore layout order.
-Resize a column by dragging its header divider. The waterfall has a divider between the names and the time axis. In the violin plot, each divider is in the statistic row. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
+Drag a divider between two headers to resize a table column. The waterfall has a divider between the names and the time axis. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
 
 Search for part of a phase or span name to highlight matches. The phase search also looks inside folded branches and shows their ancestors. Clearing the search restores the original folds.
 Use the arrows beside **Phase** to fold or expand the tree. A line indicates that every
 positive observation has one continuous interval. Three dots indicate a gap in at least one.
 
-**Share | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
+**Share | Share of parent | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
 and below the violins. Each observation counts once. Total share divides the sum of the
-phase times by the sum of the corresponding unit times. The scale changes the violin axis.
+phase times by the sum of the corresponding unit times. **Share of parent** uses the saved layout parent, including a hidden parent. Mean and median use the ratios for individual units. Total divides the two sums over the same units. A missing or zero parent duration has no ratio. A root with no parent shows **N/A**. A what-if curve uses projected times for both the phase and its parent. The scale changes the violin axis.
 Choose the statistic below the violins and the scale beside the vertical axis. The horizontal mark on each violin shows its median.
 
 The **Speedup** column shows the left time divided by the time for that column. A value above
 one means that the comparison dataset was faster. Both the comparison flame graph and the
 table use the global query selection. A query key combines the input workload with its unit
-label or query fingerprint. Each speedup uses only keys with observations on both sides.
+label or query fingerprint. When the cohorts share query keys, each speedup uses keys with observations on both sides.
 For Mean and Total, the ratio compares the sums of the per-query means. For Median it
 compares the medians of the per-query medians. This gives each matched query equal weight
 even when one side has more runs. The value columns include unmatched observations. An
-observed zero counts. An absent selector or a ratio without matches shows **N/A**.
+observed zero counts. When the two fills have no shared queries and the query selector is clear, each side uses its own queries. Each query has equal weight on its side. The tooltip identifies this independent comparison. An absent selector shows **N/A**.
 
 Open the unit time chart and drag its lower left corner to give the breakdown more space.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
