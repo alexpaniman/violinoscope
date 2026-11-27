@@ -20,7 +20,7 @@ Each top-level projection is an independent analysis with the same rules and no 
 
 | Action | Result |
 | --- | --- |
-| + → Spans | Add exact names from the scope, largest proposed share first. New nodes have no children. A group's picker uses its containing scope so broader members can be added. |
+| + → Spans | Browse recorded children in this scope. Searching expands the matching paths. Selecting a name checks all its occurrences in scope. New nodes have no children. A group's picker uses its containing scope so broader members can be added. |
 | + → Hidden | Reveal existing hidden nodes or Rest. |
 | Triangle | Open or close the display; measurements stay fixed. Recorded leaves have no triangle until children or Rest are configured. Rest is also available through + in a leaf's card. |
 | Hide | Keep the node in the calculation and lift its children visually. Reveal it from + or the eye on its connection; one hidden parent returns immediately, several offer a searchable list. Its previous collapse state returns. |
@@ -60,6 +60,12 @@ What-if factors scale attributed main-flow intervals. Independent measurements r
 Flame charts, waterfall, callers/callees and the table retain logical flow boundaries. Selecting a query scrolls the waterfall; zoom and selection keep its row list stable. Filtering datasets and folding branches still changes the list deliberately.
 
 Callers and Callees are separate flamegraph tabs for the selected name. All three profile graphs share click-to-select, double-click-to-zoom, pan, keyboard navigation and the minimap. The root bar identifies the focus; selecting a bar highlights it without changing that root. Click a Callers or Callees tab to focus the newly selected name. A selected query limits the graph to that query. Independent flows remain separate, on the same duration axis.
+
+## Authoring a layout
+
+The picker previews a single edit against the current layout. Selecting the same name in two recorded paths creates one scoped selector. Its numbers cover all matching paths. Both sides give each query equal weight within the current dataset and duration selection. Percent values divide weighted time by the corresponding parent or unit time. A dash means a side has no matching occurrence. A measured zero is displayed as zero. Hover or keyboard focus shows the source of the proposed time, including hidden phases, and time already owned by other selectors. The transfer amounts use mean time per query. Adding several selected names commits them together under the normal attribution rules.
+
+**Suggest layout** creates a separate preset. Each side contributes its mean share, the frequency of large shares, and peaks in the slowest tenth of units. A difference between the sides can also select a phase. The suggestion examines recorded children, passes through near-total wrappers when looking for a split, and limits the number of rows and depth. Suggested IDs use recorded paths. Each saved preset keeps the choices made at creation.
 
 ## Automatic breakdown and saved layouts
 

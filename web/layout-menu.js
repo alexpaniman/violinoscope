@@ -39,6 +39,19 @@
     const doc={...current(),id:newId(),name:'New layout'};
     library.push(doc);active=doc.id;store();render();menuUI.edit(library.length-1);
   }
+  function suggest() {
+    try {
+      const layout=X.layout.author.suggest();
+      if(!layout.main.children.length) {X.toast('No recorded phases in this selection');return;}
+      let name='Suggested layout', n=2;
+      while(library.some(d=>d.name===name))name='Suggested layout '+n++;
+      const doc={id:newId(),unit:X.UNIT,name,layout,view:X.readView()};
+      apply(doc);
+      library.push(doc);
+      store();render();
+      X.toast('Created '+name);
+    } catch(error) {X.toast(error.message);}
+  }
   async function importText(text) {
     if(text.length>5e6)throw Error('Layout file is too large');
     const doc={...X.layoutFiles.decode(text),id:newId()};
@@ -79,6 +92,7 @@
       reorder, actions:()=>[
         ['clear','trash-2','Clear layout',()=>X.layout.fresh()],
         ['new','plus','Save as a new layout',create],
+        ['suggest','panels-top-left','Suggest layout',suggest,true],
         ['import','clipboard-paste','Paste layout · Shift-click to open a file',e=>paste(e.shiftKey)],
         ['export','clipboard-copy','Copy layout · Shift-click to download a file',e=>copy(e.shiftKey)]],
       note:()=>{
