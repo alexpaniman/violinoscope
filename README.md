@@ -47,7 +47,9 @@ python3 violinoscope.py cpu.perf.txt -o cpu.html
 
 Use **+** to explore. Drag to reorder, group siblings or extract a span to a higher level. Projections give independent views. × deletes; hide preserves the calculation. Ctrl+Z undoes edits; Ctrl+Shift+Z redoes them.
 
-The **+** picker lists spans marked **uncounted** first: adding them uses time remaining in the current scope. Spans that would redistribute time from another configured phase follow, including time counted by hidden phases. Each set is ordered by its time share.
+The **+** picker opens the recorded call tree for the selected phase. Expand a branch or search for a name to see it under each recorded parent. The two columns show the predicted allocation on the left and right. Choose share of parent, share of unit, or mean time. Hover or focus a row to see which phases supply time and which keep it. Hover over a violin to see where its time would go if you removed it.
+
+**Layouts → Suggest layout** creates an editable preset from the selected datasets. It uses recorded names and favors phases with a large time share, peaks in slow units, or a large left/right difference. You can switch back to your previous layout in the same menu.
 
 Timeline starts in **By unit** if unit spans overlap in one recording or if the gap between them is more than ten seconds. Otherwise it starts in **Wall clock**. Open **Timeline options** (⋯) or pass `--timeline wall` or `--timeline unit` to choose one. Shift-scroll pans horizontally. Click a span in the flame chart or waterfall to select it, or double-click to zoom. The layout icon saves and imports layouts; `--layout overview.layout.json` sets the initial layout. The picture button copies the phases view; Shift-click downloads it. Downloading the HTML keeps the current layout.
 

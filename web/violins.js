@@ -539,8 +539,8 @@
     const unit = hit ? hit.unit : null;
     if (unit !== S.hover) { S.hover = unit; dirty = true; }
     pad.classList.toggle('on-dot', !!hit);
-    if (hit) X.tipHtml(dotTip(hit), px, py);
-    else if (lit !== null && ly >= G.V.y0 && ly <= G.V.y1) {
+    if (hit) {X.edit.highlight([]);X.tipHtml(dotTip(hit), px, py);}
+    else if (lit !== null && (col !== null || (ly >= G.V.y0 && ly <= G.V.y1))) {
       const lines = [G.p.cols[lit].label];
       const fmt = S.mode === 'ms' ? X.fmtMs : X.fmtPct;
       const median = (name, measured, simulated) => {
@@ -554,8 +554,15 @@
       for (const series of G.p.outlines) median(X.groupName(series.id),series.columns[lit].measured,series.columns[lit].simulated);
       const delta = X.comparison.phaseTip(G.p.cols[lit]);
       if (delta) lines.push(delta);
-      X.tipHtml(lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);
-    } else X.hideTip();
+      const phase=G.p.cols[lit];
+      let transfers='';
+      if (!phase.root && !X.layout.isRest(phase.id) && X.layout.modelParent(phase.id)) {
+        const preview=X.layout.author.preview(X.layout.modelParent(phase.id),phase.id,true);
+        transfers=X.edit.transferTable(preview,'Removing returns time to');
+        X.edit.highlight(preview.transfers.map(m=>m.owner));
+      } else X.edit.highlight([]);
+      X.tipHtml(lines.map(line=>'<div>'+esc(line)+'</div>').join('')+transfers,px,py);
+    } else {X.edit.highlight([]);X.hideTip();}
     showPill(col !== null ? col : lx >= AX && lx < G.END && ly >= G.V.y0 - 6 && ly <= G.V.y1 + 6 ? colOfX(lx) : null);
     const along = col !== null ? col : colAt(lx, ly);
     const treeButton = e.target.closest?.('[data-open],[data-add],[data-unhide],[data-clear-children]');
@@ -564,6 +571,7 @@
     if (dirty) X.schedule(drawHover);
   }
   function leave(e) {
+    if (!e?.target?.closest?.('#v-add')) X.edit.highlight([]);
     // Off the stage, a carried name is dropped nowhere; over the controls, it is still carried.
     if (lift) { if (!e) letGo(); return; }
     if (S.hover !== null || S.hoverCol !== null) { S.hover = null; S.hoverCol = null; X.schedule(drawHover); }

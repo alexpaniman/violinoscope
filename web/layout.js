@@ -1368,7 +1368,17 @@
       throw Error('Independent work belongs in Projections');
     return tree.move(id, parent, before);
   }
+  let authorKey, author;
   X.layout = {
+    get author() {
+      const key = JSON.stringify([version, X.viewKey(), X.S.sel]);
+      if (key !== authorKey || !author) {
+        author = X.phaseAuthoring({tree, units, paths, routes, patterns, plans, analysisCache, selects,
+          occurrenceRoute, pickerIndex, msOf, root:rootKey(), pathKey, label});
+        authorKey = key;
+      }
+      return author;
+    },
     stats: () => ({
       paths: paths.length,
       routes: routes.length,
