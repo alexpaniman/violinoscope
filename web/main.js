@@ -67,6 +67,7 @@
     else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
+    if (X.edit.open) X.edit.renderList(false);
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
   };
 
@@ -687,7 +688,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.plot-select, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #v-scroll, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {

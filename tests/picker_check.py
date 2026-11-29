@@ -48,11 +48,20 @@ async def main():
             shared = menu.locator('.tree-row').filter(has=page.locator('[data-id="~pick:Shared"]'))
             assert await shared.count() == 2
             await shared.first.hover()
-            await menu.locator('[data-measure]').select_option('ms')
+            await page.evaluate("()=>{TX.S.mode='ms';TX.render()}")
+            assert await menu.locator('select').count() == 0
+            assert await menu.locator('.add-columns svg[role=img]').count() == 2
             assert await shared.first.locator('.pct').all_text_contents() == ['80 ms', '160 ms']
+            for mode,stat,expected in [('share','median',['80%','80%']),('ms','total',['640 ms','1.28 s'])]:
+                await page.evaluate("([mode,stat])=>{Object.assign(TX.S,{mode,stat});TX.render()}",[mode,stat])
+                actual=await shared.first.locator('.pct').all_text_contents()
+                assert actual==expected,(mode,stat,actual)
+            await page.evaluate("()=>{Object.assign(TX.S,{mode:'ms',stat:'median'});TX.render()}")
             await shared.first.hover()
             assert await menu.locator('.path-match').count() == 2
             assert '2 matching paths' in await menu.locator('.add-preview').inner_text()
+            assert '→' in await menu.locator('.add-preview').inner_text()
+            assert '→' in await page.locator('.transfer-direction').all_text_contents()
             donors = await page.evaluate("""()=>TX.layout.author.preview('Request','Shared').transfers""")
             assert {m['owner']:m['ms'] for m in donors} == {'Request':[50,100],left:[30,60]}, donors
             await shared.first.locator('input').check()
@@ -84,6 +93,24 @@ async def main():
             assert await page.evaluate("TX.layout.author.forest('Request').some(row=>row.name==='Left')")
             assert await page.evaluate("TX.layout.author.suggest().main.children.length>0")
             assert await page.evaluate("TX.layout.author.preview('Request','Shared').sides") == [None,None]
+            await page.evaluate("""()=>{TX.S.side.A='left';TX.S.side.B='right';TX.layout.fresh();
+              const [left]=TX.layout.add(['~pick:Left'],'Request');
+              window.scope=TX.layout.merge([left],'Left branch');}""")
+            scope=await page.evaluate("""()=>{const roots=TX.layout.author.forest(scope),names=[];
+              function visit(row){names.push(row.name);row.children.forEach(visit);}roots.forEach(visit);
+              return [roots.map(r=>r.name),names];}""")
+            assert scope[0]==['Left'] and 'Shared' in scope[1] and 'Right' not in scope[1],scope
+            await page.evaluate("""()=>{TX.layout.fresh();
+              TX.layout.add(Array.from({length:32},(_,i)=>'~pick:Deep '+String(i).padStart(2,'0')),'Request');
+              TX.render();}""")
+            await page.set_viewport_size({'width':800,'height':700})
+            rail=page.locator('#v-scroll')
+            await rail.wait_for(state='visible')
+            await page.locator('#hitpad').dispatch_event('wheel',{'deltaY':180,'shiftKey':True,'bubbles':True})
+            await page.wait_for_function("document.querySelector('#v-scroll').scrollLeft>0")
+            await rail.evaluate('el=>el.scrollLeft=el.scrollWidth')
+            await page.wait_for_function("""()=>{const g=TX.violins.G,b=document.querySelector('#v-over').viewBox.baseVal;
+              return g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;}""")
             assert not errors, errors
             await browser.close()
     print('Tree, duplicate paths, left/right time transfers, removal, missing/zero, and saved suggestions passed')

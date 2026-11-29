@@ -418,6 +418,24 @@
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
     const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
+    const neutral=r===0 ? color : T.unowned, baseFill=async ? X.mix(neutral,T.bg,.82) : neutral;
+    let background=baseFill;
+    if (t && x1>x0 && x1>0 && x0<100) {
+      const a=t.flat[r*5+2], dur=t.flat[r*5+3], stops=[];
+      const pos=us=>((us-a)/dur*100)+'%';
+      const clock=M.nav.start[i];
+      let last=a;
+      X.layout.colors.visit(i,r,Math.max(a,(w[0]-clock)*1000),Math.min(a+dur,(w[1]-clock)*1000),(lo,hi,part)=>{
+        if (lo>last) stops.push(baseFill+' '+pos(last)+' '+pos(lo));
+        const tint=async ? X.mix(T.cols[part],T.bg,.82) : T.cols[part];
+        stops.push(tint+' '+pos(lo)+' '+pos(hi));
+        last=hi;
+      });
+      if (stops.length) {
+        if (last<a+dur) stops.push(baseFill+' '+pos(last)+' 100%');
+        background=stops.length===1 ? stops[0].split(' ')[0] : 'linear-gradient(to right,'+stops.join(',')+')';
+      }
+    }
     const isFolded = folded.get(i)?.has(r) ?? false, kids = t ? t.kids[r] : 0;
     let highlight = '';
     if (critical && t && x1 > 0 && x0 < 100) {
@@ -441,7 +459,7 @@
     return `<div class="${cls}" data-j="${j}" data-unit="${i}" data-row="${r}" style="top:${y.toFixed(1)}px">`
       + `<div class="tl-name" style="padding-left:${4 + depth * INDENT}px">${tw}${label}`
       + `${isFolded && t ? `<em>${t.size[r] - 1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
-      + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(x0)};width:${pct(Math.max(0, x1 - x0))};--c:${color};--f:${X.mix(color, T.bg, 0.82)}"></span>`
+      + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(x0)};width:${pct(Math.max(0, x1 - x0))};--c:${color};background:${background}"></span>`
       + `${highlight}${durLabel(x0, x1, X.fmtUs(end - start))}</div></div>`;
   }
 
@@ -455,12 +473,12 @@
       const top = u.p ? data.partition.map((p, q) => [p.label, u.p[q]]).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
       return [u.l, X.groupName(u.g), `${X.UNIT} ${X.fmtMs(u.ms)}`, ...top.map(([label, v]) => `${label} ${X.fmtPct(v)}`), criticalNote].filter(Boolean);
     }
-    const f = t.flat, flags = f[5 * r + 4], part = X.layout.partOfRow(i, r), dur = f[5 * r + 3] / 1000;
+    const f = t.flat, flags = f[5 * r + 4], dur = f[5 * r + 3] / 1000;
     // Self time: less what its synchronous children cover.
     let inner = 0;
     for (let q = r + 1; q < r + t.size[r]; q++) if (t.depth[q] === t.depth[r] + 1 && !(f[5 * q + 4] & 1)) inner += f[5 * q + 3] / 1000;
     const lines = [t.names[f[5 * r]], `${X.fmtMs(dur)} · self ${X.fmtMs(Math.max(0, dur - inner))}`, `from ${X.fmtMs(f[5 * r + 2] / 1000)} into ${u.l}`];
-    lines.push(part >= 0 ? data.columns[part].label : '');
+    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),i,r)));
     if (t.flow.root[r] > 0) lines.push(t.flow.start[r] ? 'Starts a separate logical flow' : 'Within a separate logical flow');
     if (criticalNote) lines.push(criticalNote);
     return lines.filter((l, k) => l || k < 3);

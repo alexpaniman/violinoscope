@@ -61,15 +61,63 @@
         );
       return weights.get(main);
     }
+    const sideUnits=sides.map(samples=>samples.map(s=>s.i));
+    let unitsByRoute;
+    function availability(present,name) {
+      if (!unitsByRoute) {
+        unitsByRoute=new Map();
+        for (const side of sideUnits) for (const i of side)
+          for (const r of new Set(units[i].rowRoute)) {
+            if (!unitsByRoute.has(r)) unitsByRoute.set(r,[]);
+            unitsByRoute.get(r).push(i);
+          }
+      }
+      const observed=new Uint8Array(units.length);
+      if (name===V.GAP) return observed.fill(1);
+      for (const r of present) for (const i of unitsByRoute.get(r) || []) observed[i]=1;
+      return observed;
+    }
+    const byPattern = new Map();
+    function durations(main) {
+      if (byPattern.has(main)) return byPattern.get(main);
+      const index = new Map();
+      for (const samples of sides) for (const {i} of samples) {
+        const unit = units[i], slices = main ? unit.slices : unit.projectionSlices;
+        const sums = new Map();
+        for (let j=0; j<slices.length; j+=3) {
+          const p=slices[j+2];
+          sums.set(p,(sums.get(p)||0)+slices[j+1]-slices[j]);
+        }
+        for (const [p,us] of sums) {
+          if (!index.has(p)) index.set(p,[]);
+          index.get(p).push(i,us/1000);
+        }
+      }
+      byPattern.set(main,index);
+      return index;
+    }
+    function statistics(parent,times,available,delta,mode,stat) {
+      const base=mode==='parent' && parent!==X.ROOT2 ? msOf(parent) : null;
+      const denominator=mode==='ms' ? null : mode==='share' ? i=>units[i].L/1000 :
+        i=>base ? base[i]+(delta?.[i] || 0) : NaN;
+      return sideUnits.map(side=>X.phaseStats.summarize(side,mode,stat,i=>times[i],denominator,available).value);
+    }
     function forest(parent) {
       if (forests.has(parent)) return forests.get(parent);
-      let scope = parent;
-      while (tree.get(scope)?.group !== undefined) scope = tree.parents.get(scope);
-      const projection = scope === X.ROOT2;
-      const plan = plans.get(tree.analysis.get(scope));
-      const anchors = new Set(plan?.matches.get(scope) || []);
+      const projection = parent === X.ROOT2;
+      const plan = plans.get(tree.analysis.get(parent));
+      const group = tree.get(parent)?.group !== undefined;
+      const anchors = new Set(plan?.matches.get(parent) || []);
+      if (group) {
+        const bases = tree.bases(parent);
+        for (const member of tree.frontier(parent))
+          for (const r of plan.matches.get(member.id) || [])
+            if (bases.has(routes[r].name)) anchors.add(r);
+      }
       const main = tree.analysis.get(parent) === 'main';
-      const existing = new Map(tree.children(parent).map((n) => [n.span, n.id]));
+      const existing = new Map();
+      for (const child of tree.children(parent))
+        if (child.span) for (const source of child.sources || [child.span]) existing.set(source,child.id);
       const entries = new Map(),
         roots = [];
       const seen = sideWeights(main);
@@ -77,14 +125,15 @@
         if (main && route.independent) continue;
         if (route.path >= 0 && !seen.some((s) => s.recorded[route.id])) continue;
         const container = entries.get(route.parent);
-        if (!container && !anchors.has(route.parent) && !(projection && route.parent < 0)) continue;
+        const atAnchor=group && anchors.has(route.id);
+        if (!container && !atAnchor && !anchors.has(route.parent) && !(projection && route.parent < 0)) continue;
         const name = route.name;
         const row = {
           route: route.id,
           name,
           label: name === V.GAP ? 'Not covered by spans' : name,
           existingId: existing.get(name),
-          pick: existing.has(name) || tree.get(parent)?.span === name ? null : V.pick(name),
+          pick: atAnchor || existing.has(name) || tree.get(parent)?.span === name ? null : V.pick(name),
           children: [],
         };
         entries.set(route.id, row);
@@ -92,6 +141,30 @@
       }
       const sort = (rows) => rows.sort((a, b) => compare(a.label, b.label) || a.route - b.route);
       for (const row of entries.values()) sort(row.children);
+      if (group) {
+        // Adding a name can change the base of a union. Keep the whole selection
+        // inside the group's recorded branches, including other uses of that name.
+        const outside = new Set(routes.filter(r => !entries.has(r.id) && !anchors.has(r.id) &&
+          (!main || !r.independent) && seen.some(s => s.recorded[r.id])).map(r => r.name));
+        const eligible=new Map();
+        function fits(row) {
+          if (!row.pick || !outside.has(row.name)) return true;
+          if (!eligible.has(row.name)) {
+            const candidate=preview(parent,row.name);
+            eligible.set(row.name,!candidate.error && candidate.selection.every(r=>entries.has(r)));
+          }
+          return eligible.get(row.name);
+        }
+        function scoped(rows) {
+          return rows.flatMap(row => {
+            row.children = scoped(row.children);
+            if (fits(row)) return [row];
+            row.pick=null;
+            return row.children.length ? [row] : [];
+          });
+        }
+        roots.splice(0, roots.length, ...scoped(roots));
+      }
       const result = sort(roots);
       forests.set(parent, result);
       return result;
@@ -154,11 +227,24 @@
       const denominators = sides.map((samples) =>
         parentMs ? samples.reduce((sum, s) => sum + parentMs[s.i] * s.weight, 0) : 0,
       );
+      const selectedPatterns = [], changedParent = [], transferPatterns = new Map(), retainedPatterns = new Map();
+      function remember(map,owner,p) {
+        if (!map.has(owner)) map.set(owner,[]);
+        map.get(owner).push(p);
+      }
       for (const p of remove ? patterns.keys() : index.touched(changed)) {
         const previous = beforeId(p),
           next = ownerOf(patterns[p]);
         const kept =
           !remove && next !== id && next && patterns[p].some((entry) => presentSet.has(occurrenceRoute(entry)));
+        if ((!remove && next===id) || (remove && affected.has(previous))) selectedPatterns.push(p);
+        if (parentMs && !remove) {
+          const delta=Number(inParent(trial,next))-Number(inParent(tree,previous));
+          if (delta) changedParent.push([p,delta]);
+        }
+        if (kept) remember(retainedPatterns,next,p);
+        if (previous!==next && (remove ? affected.has(previous) : next===id))
+          remember(transferPatterns,remove ? next : previous,p);
         for (let side = 0; side < 2; side++) {
           const ms = weights[side].duration[p];
           if (!ms) continue;
@@ -204,7 +290,33 @@
           }))
           .sort((a, b) => Math.max(...b.ms) - Math.max(...a.ms) || compare(a.label, b.label));
       const activeMatches = matches.filter((r) => routes[r].path < 0 || weights.some((s) => s.recorded[r]));
+      const summaries = new Map();
+      let observed, delta;
       const result = {
+        display(mode,stat,kind='candidate',owner=null) {
+          const key=JSON.stringify([kind,owner,mode,stat]);
+          if (!summaries.has(key)) {
+            const times=new Float64Array(units.length);
+            const index=durations(main);
+            function add(target,p,factor) {
+              const entries=index.get(p) || [];
+              for(let k=0;k<entries.length;k+=2) target[entries[k]]+=entries[k+1]*factor;
+            }
+            const subset=kind==='candidate' ? selectedPatterns :
+              (kind==='retained' ? retainedPatterns : transferPatterns).get(owner) || [];
+            for(const p of subset) add(times,p,1);
+            if (!delta && mode==='parent' && changedParent.length) {
+              delta=new Float64Array(units.length);
+              for(const [p,factor] of changedParent) add(delta,p,factor);
+            }
+            observed ||= remove ? X.layout.availability(id) : availability(present,name);
+            summaries.set(key,statistics(parent,times,observed,delta,mode,stat));
+          }
+          return summaries.get(key);
+        },
+        selection: present,
+        removing: remove,
+        phase: remove ? label(id) : trial.label(id),
         active: sides.map((s) => s.length > 0),
         sides: values,
         transfers: summarize(transfers),
@@ -219,28 +331,11 @@
       return result;
     }
     const currentValues = new Map();
-    function current(parent, id) {
-      if (!currentValues.has(id)) {
-        const values = msOf(id),
-          observed = X.layout.availability(id),
-          base = parent === X.ROOT2 ? null : msOf(parent);
-        currentValues.set(
-          id,
-          sides.map((samples) => {
-            if (!samples.some((s) => observed[s.i])) return null;
-            let ms = 0,
-              unit = 0,
-              within = 0;
-            for (const { i, weight } of samples) {
-              ms += values[i] * weight;
-              unit += (units[i].L / 1000) * weight;
-              within += (base ? base[i] : units[i].L / 1000) * weight;
-            }
-            return { ms, unit: unit ? ms / unit : 0, parent: within ? ms / within : 0 };
-          }),
-        );
-      }
-      return currentValues.get(id);
+    function current(parent, id, mode, stat) {
+      const key=JSON.stringify([parent,id,mode,stat]);
+      if (!currentValues.has(key))
+        currentValues.set(key,statistics(parent,msOf(id),X.layout.availability(id),null,mode,stat));
+      return currentValues.get(key);
     }
     function suggestedLayout() {
       const state = suggest(root, paths, units, reference);

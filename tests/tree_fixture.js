@@ -50,6 +50,8 @@ function fixture(extra = {}) {
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/flows.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/definition-model.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tree-model.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/phase-colors.js`, 'utf8'), context);
+  X.rawSpans = i => ({flat:trees[i].rows,flow:X.traceFlows(trees[i])});
   vm.runInNewContext(source, context);
   events.get('chunk')(0);
   const T = X.layout,

@@ -120,19 +120,7 @@
     return colors;
   }
   const chartCache = new Map();
-  let chartRows = 0, ownershipVersion = 0;
-  // Keep geometry across edits. A row's phase ID survives a change in column order.
-  function visiblePart(unit,sp,row) {
-    if (sp.ownershipVersion !== ownershipVersion) {
-      sp.phaseIds = new Array(sp.flow.root.length);
-      sp.ownershipVersion = ownershipVersion;
-    }
-    if (sp.phaseIds[row] === undefined) {
-      const part = X.layout.partOfRow(unit,row);
-      sp.phaseIds[row] = data.columns[part]?.id ?? null;
-    }
-    return data.columnIndex.get(sp.phaseIds[row]) ?? -1;
-  }
+  let chartRows = 0;
   function chartSpans(i) {
     if (chartCache.has(i)) {
       const cached=chartCache.get(i);
@@ -192,13 +180,12 @@
       const sums = Array.from({ length: ROWS }, () => new Map());
       // Its asynchronous lanes, by track, each with the part of the longest span on it.
       const lanes = new Map();
-      const {flat,flow,names} = X.rawSpans(i);
+      const raw=X.rawSpans(i), {flat,flow,names}=raw;
       for (let r=0; r<flow.root.length; r++) {
         const root=flow.root[r], depth=flow.depth[r], dur=flat[r*5+3];
         if (!root) {
           if (depth >= ROWS) continue;
-          const part=X.layout.partOfRow(i,r), counts=sums[depth];
-          counts.set(part,(counts.get(part)||0)+dur);
+          X.layout.colors.accumulate(sums[depth],i,r,raw);
         } else {
           const track=X.trackIndex.get(names[flat[root*5]]), lane=flat[root*5+4] >>> 10;
           const k=`${track}:${lane}:${depth}`;
@@ -285,11 +272,14 @@
     M.heavy = Object.assign({}, M.merged, { unit: null, sel: S.sel, dur: (k) => nodes[k].dur, inner: (k) => nodes[k].inner, n: (k) => nodes[k].n });
     if (S.sel !== null && M.pos.has(S.sel) && X.hasSpans(S.sel)) {
       const sp = X.spansOf(S.sel), own = new Float64Array(nodes.length), inner = new Float64Array(nodes.length);
+      const mixes = new Map();
       const count = new Float64Array(nodes.length), map = new Int32Array(sp.rows.length);
       sp.rows.forEach((s, r) => {
         const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s), k = nodes[p].kids.get(s.name);
         map[r] = k;
         own[k] += s.dur;
+        if (!mixes.has(k)) mixes.set(k,new Map());
+        X.layout.colors.accumulate(mixes.get(k),S.sel,r);
         count[k]++;
         if (p === pk) inner[pk] += s.dur;
       });
@@ -298,7 +288,7 @@
       total = total || 1;
       const mine = (k) => own[k], sync = chart(0, mine, 1 / total), tracks = roots.map((r) => chart(r, mine, 1 / total));
       Object.assign(M.heavy, { unit: S.sel, sync, tracks, total, units: 1, extent: Math.max(1, ...tracks.map((t) => t.width)),
-        dur: mine, inner: (k) => inner[k], n: (k) => count[k] });
+        mix:k=>mixes.get(k), dur: mine, inner: (k) => inner[k], n: (k) => count[k] });
     }
     // Another selection starts on all of its chart.
     if (moved) heavyWin = { d0: 0, d1: M.heavy.extent, key: M.key };
@@ -313,7 +303,7 @@
     const into = (pk, s) => (s.flowStart ? 1 + s.track : pk);
     for (const i of units) {
       if (!X.hasSpans(i)) continue;
-      const map = new Int32Array(X.rawSpans(i).flat.length / 5);
+      const raw=X.rawSpans(i), map = new Int32Array(raw.flat.length / 5);
       loaded++;
       X.eachSpan(i, (s, r) => {
         const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s);
@@ -324,6 +314,7 @@
           nodes[p].kids.set(s.name, k);
         }
         nodes[k].dur += s.dur;
+        X.layout.colors.accumulate(nodes[k].mix ||= new Map(),i,r,raw);
         nodes[k].n++;
         // A synchronous child's time is not its parent's own.
         if (p === pk) nodes[pk].inner += s.dur;
@@ -369,7 +360,36 @@
       const intensity=Math.min(1,Math.abs(Math.log2(ratio))/2);
       return X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',intensity);
     }
-    return node.depth===0 && !node.async ? (T.scheme==='dark'?'#4a505a':'#a9b0ba') : node.part>=0 ? T.cols[node.part] : T.unowned;
+    return node.depth===0 && !node.async ? (T.scheme==='dark'?'#4a505a':'#a9b0ba') : T.unowned;
+  }
+
+  function barText(text,x,y,base,split) {
+    // A label can cross two fills with very different luminance.
+    if (split) {
+      ctx.strokeStyle=base;
+      ctx.lineWidth=2;
+      ctx.lineJoin='round';
+      ctx.strokeText(text,x,y);
+    }
+    ctx.fillStyle=ink(base);
+    ctx.fillText(text,x,y);
+  }
+  function paintMix(c,bar,x,width,y,height,T,left,right,hollow) {
+    if (!(width>0)) return;
+    const mix=M.heavy.mix ? M.heavy.mix(bar.k) : bar.node.mix;
+    if (!mix || !bar.w) return;
+    // Keep the same phase order across occurrences, selections and zoom levels.
+    if (!mix.ordered) mix.ordered=[...mix].sort((a,b)=>a[0]-b[0]);
+    let offset=0;
+    for (const [part,us] of mix.ordered) {
+      const a=Math.max(left,x+width*offset/(bar.w*1000));
+      offset+=us;
+      const b=Math.min(right,x+width*offset/(bar.w*1000));
+      if (b<=a || part<0) continue;
+      const color=T.cols[part];
+      c.fillStyle=hollow ? shade(T,color) : color;
+      c.fillRect(a,y,b-a,height);
+    }
   }
 
   // The overview strip in left heavy: the merged chart in miniature.
@@ -389,7 +409,11 @@
       const k = pixels[y * width + x];
       let end = x + 1;
       while (end < width && pixels[y * width + end] === k) end++;
-      if (k >= 0) { c.fillStyle = heavyColor(hv.sync.rects[k].node, T); c.fillRect(x, 3 + y, end - x, Math.max(1, rh - .5)); }
+      if (k >= 0) {
+        const bar=hv.sync.rects[k], h=Math.max(1,rh-.5);
+        c.fillStyle=heavyColor(bar.node,T); c.fillRect(x,3+y,end-x,h);
+        paintMix(c,bar,bar.x0/ext*width,(bar.x1-bar.x0)/ext*width,3+y,h,T,x,end,false);
+      }
       x = end;
     }
   }
@@ -757,12 +781,21 @@
           if (sel && flows) flows.pos.set(r, { x0: sx, x1: ex, y: y + h / 2 });
           if (bw < 1) { const px = Math.floor(sx); if (px === lastPx[row]) continue; lastPx[row] = px; }
           // Separate logical flows are hollow; ordinary descendants keep their nesting within that flow.
-          s.part=visiblePart(i,sp,r);
-          const color = s.depth === 0 ? root : s.part >= 0 ? T.cols[s.part] : async ? T.faint : T.unowned;
+          const color = s.depth === 0 ? root : async ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
           if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
           ctx.fillStyle = fill;
           ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), h);
+          if (bw>=1) {
+            const stop=Math.min(xR,ex-(bw>3 ? 1 : 0));
+            X.layout.colors.visit(i,r,Math.max(f[r*5+2],(xL-a)*1000/scale),
+              Math.min(f[r*5+2]+f[r*5+3],(stop-a)*1000/scale),(lo,hi,part)=>{
+                const x=Math.max(sx,xL,a+lo*scale/1000), end=Math.min(stop,a+hi*scale/1000);
+                if (end<=x) return;
+                ctx.fillStyle=hollow ? shade(T,T.cols[part]) : T.cols[part];
+                ctx.fillRect(x,y,end-x,h);
+              });
+          }
           if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), h - 1.2); }
           if (Math.min(ex,xR)-Math.max(sx,xL)>labelThreshold && h>=11) {
             let tx = Math.max(sx, xL) + 4;
@@ -775,7 +808,7 @@
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) { ctx.fillStyle = ink(fill); ctx.fillText(t, tx, y + h / 2); }
+            if (t) barText(t,tx,y+h/2,fill,true);
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
@@ -878,6 +911,7 @@
         ctx.globalAlpha = S.name !== null && S.name !== h.focus && node.name !== S.name ? 0.3 : 1;
         ctx.fillStyle = fill;
         ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), ROWH - 1);
+        paintMix(ctx,rc,sx,bw,y,ROWH-1,T,xL,Math.min(xR,ex-(bw>3 ? 1 : 0)),hollow);
         if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
         // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
         // for its name has it after the bar.
@@ -890,7 +924,7 @@
           ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t) { ctx.fillStyle = X.inkOn(fill); ctx.fillText(t, tx, y + ROWH / 2); }
+          if (t) barText(t,tx,y+ROWH/2,fill,!h.comparison);
         }
         ctx.globalAlpha = 1;
         hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });
@@ -912,7 +946,7 @@
 
   function tipFor(b) {
     if (b.heavy) {
-      const node = b.heavy.node, k = b.heavy.k, h = M.heavy, root = node.depth === 0 && !node.async, part = node.part >= 0 ? data.columns[node.part].label : '';
+      const node = b.heavy.node, k = b.heavy.k, h = M.heavy, root = node.depth === 0 && !node.async;
       if(h.comparison) {
         const {format,speed}=X.comparison,v=node.value;
         const direction = v.speed>1 ? 'Right faster' : v.speed<1 ? 'Right slower' : v.speed===1 ? 'Same time' : 'No comparable time';
@@ -928,14 +962,14 @@
         lines.push(`${h.direction === 'callers' ? 'Callers of' : 'Callees of'} ${h.focus}`);
         if (h.origins.length && root) lines.push(`Flow started by ${h.origins.join(', ')}`);
       }
-      lines.push(part);
+      lines.push(...X.layout.colors.describe(h.mix ? h.mix(k) : node.mix));
       return lines;
     }
     const u = data.units[b.i];
     if (b.r < 0) return [u.l, X.groupName(u.g), `${X.UNIT} ${X.fmtMs(u.ms)}`];
     const s = X.spansOf(b.i).rows[b.r];
     const lines = [s.name, `${X.fmtMs(s.dur)} · from ${X.fmtMs(s.start)} into ${u.l}`];
-    if (s.part >= 0) lines.push(data.columns[s.part].label);
+    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),b.i,b.r)));
     if (s.lane >= 0) lines.push(s.flowStart ? 'Starts a separate logical flow' : 'Within a separate logical flow');
     return lines;
   }
@@ -1084,7 +1118,7 @@
     invalidate() { M = null; },
     // Spans count toward other columns now: their colours, merged again.
     layoutChanged(ownershipChanged) {
-      if (ownershipChanged) { dominant.clear(); ownershipVersion++; }
+      if (ownershipChanged) dominant.clear();
       if (M) { M.heavy=null; M.merged=null; }
       if (S.view === 'flame') request();
     },

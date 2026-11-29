@@ -16,7 +16,7 @@
     at = null;
   const expanded = new Set();
   let highlightedPaths = new Set();
-  let measure = 'parent', hoveredRoute = null, selectable = [];
+  let hoveredRoute = null, selectable = [];
   X.picked = new Set();
   const safely = (fn) => {
     try {
@@ -55,7 +55,6 @@
       if(row) showPreview(Number(row.dataset.route));
     };
     menu.onchange = (e) => {
-      if(e.target.matches('[data-measure]')) {measure=e.target.value;renderRows();return;}
       if (e.target.matches('[data-all]')) {
         for (const id of selectable) {
           if (!e.target.checked) ticked.delete(id);
@@ -210,17 +209,38 @@
     roots.forEach(row=>visit(row,0));
     return out;
   }
-  function highlight(ids) {
-    const cols=X.violins.G?.p.cols || [];
-    const owners=new Set(ids);
-    for(const el of $('violins').querySelectorAll('.hit[data-col]'))
-      el.classList.toggle('transfer-owner',owners.has(cols[Number(el.dataset.col)]?.id));
+  function sideHeads() {
+    return ['left','right'].map(side=>'<span>'+X.glyph(side,X.T[side],side+' · '+(X.sideNames(side)||'No dataset'))+'</span>').join('');
+  }
+  function cells(values) {
+    return [0,1].map(i=>'<span class="pct">'+(Number.isFinite(values?.[i]) ?
+      X.phaseStats.format(values[i],X.S.mode) : '—')+'</span>').join('');
+  }
+  function highlight(ids, returns=false) {
+    const cols=X.violins.G?.p.cols || [], owners=new Set(ids), ancestors=new Set();
+    for(const owner of owners)
+      for(let p=X.layout.modelParent(owner);p && p!==X.ROOT2;p=X.layout.modelParent(p)) ancestors.add(p);
+    for(const el of $('violins').querySelectorAll('.hit[data-col]')) {
+      const col=cols[Number(el.dataset.col)], id=col?.root ? X.layout.rootKey() : col?.id;
+      const mark=el.querySelector('.transfer-direction');
+      const direction=owners.has(id) ? (returns ? '←' : '→') : ancestors.has(id) ? '↳' : '';
+      if (mark && mark.textContent!==direction) mark.textContent=direction;
+    }
   }
   function transferTable(preview, heading, moves=preview.transfers) {
     if(!moves.length)return '';
-    const row=(name,l,r)=>'<div class="transfer-row"><span>'+esc(name)+'</span><span>'+esc(l)+'</span><span>'+esc(r)+'</span></div>';
-    return row(heading,'Left','Right')+moves.map(m=>row(m.label,...m.ms.map((v,i)=>
-      preview.active[i]?X.comparison.format(v):'—'))).join('');
+    const retained=moves===preview.retained;
+    const body=moves.map(m=>{
+      const names=[m.label];
+      for(let p=X.layout.modelParent(m.owner);p && p!==X.layout.rootKey() && p!==X.ROOT2;p=X.layout.modelParent(p))
+        names.unshift(X.layout.label(p));
+      const path=names.map(esc).join(' <span aria-hidden="true">›</span> ');
+      const values=preview.display(X.S.mode,X.S.stat,retained?'retained':'transfer',m.owner);
+      const direction=retained ? path : preview.removing ? '→ '+path : path+' →';
+      const endpoints=retained ? m.label : preview.removing ? preview.phase+' → '+m.label : m.label+' → '+preview.phase;
+      return '<div class="transfer-row"><span title="'+esc(endpoints)+'">'+direction+'</span>'+cells(values)+'</div>';
+    }).join('');
+    return '<div class="transfer-row"><span>'+esc(heading)+'</span>'+sideHeads()+'</div>'+body;
   }
   function showPreview(route) {
     if(hoveredRoute===route)return;
@@ -241,7 +261,7 @@
     box.innerHTML=transferTable(p,row.existingId?'Removing returns time to':'Takes time from')+
       transferTable(p,'Already owned by',p.retained)+paths;
     box.hidden=!box.innerHTML;
-    highlight([...p.transfers,...p.retained].map(m=>m.owner));
+    highlight(p.transfers.map(m=>m.owner),!!row.existingId);
   }
   function renderList(reset=true) {
     if(menu.hidden || under===null)return;
@@ -255,10 +275,8 @@
     head.hidden=mode!=='spans';
     if(mode==='spans') {
       rows=treeRows(X.layout.author.forest(under));
-      const options=[['parent','% of parent'],['unit','% of unit'],['ms','Mean time']];
-      head.innerHTML='<select data-measure aria-label="Candidate measure">'+options.map(([key,label])=>
-        '<option value="'+key+'"'+(key===measure?' selected':'')+'>'+label+'</option>').join('')+
-        '</select><span>Left</span><span>Right</span>';
+      const unit={ms:'time', share:'share of unit', parent:'share of parent'}[X.S.mode];
+      head.innerHTML='<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+sideHeads();
     } else rows=X.layout.hiddenCandidates(under,query);
     if(mode==='hidden' && menu.dataset.ancestors)
       rows=JSON.parse(menu.dataset.ancestors).filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase())).map(id=>({id,label:X.layout.label(id)}));
@@ -275,21 +293,17 @@
     const check=id=>id?'<input type="checkbox" data-id="'+esc(id)+'"'+(ticked.has(id)?' checked':'')+'>':'<span></span>';
     function treeRow(r) {
       const preview=r.pick ? X.layout.author.preview(under,r.name) : null;
-      const values=r.existingId ? X.layout.author.current(under,r.existingId) : preview?.sides;
+      const values=r.existingId ? X.layout.author.current(under,r.existingId,X.S.mode,X.S.stat) : preview?.display?.(X.S.mode,X.S.stat);
       const fold=r.children.length ? '<button type="button" class="quiet-btn" data-branch="'+r.route+'" aria-expanded="'+r.open+
         '" aria-label="'+esc((r.open?'Collapse ':'Expand ')+r.label)+'">'+X.icon(r.open?'chevron-down':'chevron-right',12)+'</button>':'<span></span>';
-      const cells=[0,1].map(i=>{
-        const value=values?.[i];
-        return '<span class="pct">'+(value ? (measure==='ms'?X.comparison.format(value.ms):X.fmtPct(value[measure])) : '—')+'</span>';
-      }).join('');
       const pick=preview?.error?null:r.id;
       const mark=preview?.counted || preview?.retained?.length ? '<span class="transfer-mark" aria-label="Moves time from another phase">↔</span>' : '';
       return '<div class="add-row tree-row'+(highlightedPaths.has(r.route)?' path-match':'')+'" data-route="'+r.route+'" style="--depth:'+r.depth+'">'+fold+
-        '<label>'+check(pick)+'<span class="nm" title="'+esc(r.label)+'">'+esc(r.label)+'</span>'+mark+'</label>'+cells+'</div>';
+        '<label>'+check(pick)+'<span class="nm" title="'+esc(r.label)+'">'+esc(r.label)+'</span>'+mark+'</label>'+cells(values)+'</div>';
     }
-    list.innerHTML=rows.length?
-      '<label class="add-row all"><input type="checkbox" data-all '+(selectable.length && selectable.every(id=>ticked.has(id))?'checked':'')+
-      '><span class="nm">All shown</span><span class="pct">'+selectable.length+'</span></label>'+spacer(start)+
+    const all=selectable.length ? '<label class="add-row all"><input type="checkbox" data-all '+(selectable.length && selectable.every(id=>ticked.has(id))?'checked':'')+
+      '><span class="nm">All shown</span><span class="pct">'+selectable.length+'</span></label>' : '';
+    list.innerHTML=rows.length? all+spacer(start)+
       rows.slice(start,end).map(r=>mode==='spans'?treeRow(r):
         '<label class="add-row">'+check(r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>').join('')+
       spacer(rows.length-end) : '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
@@ -390,6 +404,7 @@
   X.edit = {
     init,
     openAdd,
+    renderList,
     transferTable,
     highlight,
     openHidden,
@@ -401,7 +416,7 @@
     showLift,
     rename,
     get open() {
-      return !menu.hidden;
+      return !!menu && !menu.hidden;
     },
   };
 })();
