@@ -132,16 +132,16 @@
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
     const widths=[nameWidth];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
-    function header(key, name, title, cls) {
+    function header(key, name, title, cls, reference=false) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      return `<th scope="col" class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
+      return `<th scope="col" class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${reference ? X.glyph('left',X.T.left,'Reference for speedup') : ''}${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {
       widths.push(Math.max(120,Math.ceil(X.textWidth(group.name,12,500))+78));
       if (left && group!==left) widths.push(92);
-      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}`,'num phase-group'));
+      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group===left));
       if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
     }
     function visit(parent) {

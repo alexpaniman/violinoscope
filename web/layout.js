@@ -1135,7 +1135,8 @@
     });
     return (breakdownCache = { key, nodes, children, tops: [0], none, rows });
   }
-  let colors;
+  // A split report can show the first raw spans before the other chunks arrive.
+  let colors=X.phaseColors();
   let visiblePathOwners = new Int32Array(0),
     visibleRouteOwners = new Int32Array(0);
   function displayColumns(includeClosed = false) {

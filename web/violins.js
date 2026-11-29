@@ -120,7 +120,7 @@
     const ends = R.subtreeEnd(p.cols);
     p.cols.forEach((col, c) => {
       if (col.root || depth[c] !== 1) return;
-      u.push(`<rect x="${n1(xOf(c) - colW / 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
+      u.push(`<rect x="${n1(xOf(c) - colW / 2 + 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW - 4)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
     });
     for (const t of sc.ticks) {
       const y = yOfU(sc.fwd(t.v));

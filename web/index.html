@@ -38,7 +38,8 @@
         <div class="seg" id="views" role="group" aria-label="View">
           <button type="button" data-tab="violins" aria-pressed="true" data-u title="Where the time of a {unit} span goes: which spans under it take it, and how that varies across them and workloads">Phases</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
-          <button type="button" data-tab="profile" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
+          <button type="button" data-tab="spans" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
+          <button type="button" data-tab="profile" aria-pressed="false" title="Merged call paths and their left-to-right comparison">Flame graph</button>
         </div>
         <div class="seg" id="phase-modes" role="group" aria-label="Phases" data-for="violins">
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
@@ -65,20 +66,22 @@
           <button type="button" data-timeline="wall" title="Recorded timing, with concurrent units on separate lanes">Wall clock</button>
           </div>
         </details>
-        <div class="seg" id="prof-modes" role="group" aria-label="Spans" data-for="profile" hidden>
-          <button type="button" data-prof="table" aria-pressed="true" title="Every span name, or every call path, with its self and total time; pick one for its callers and callees">Table</button>
-          <button type="button" data-prof="flame" aria-pressed="false" title="Spans with the same path merged, heaviest first">Flame graph</button>
+        <div class="seg" id="prof-modes" role="group" aria-label="Flame graph" data-for="profile" hidden>
+          <button type="button" data-prof="flame" aria-pressed="true" title="Spans with the same path merged, heaviest first">Merged</button>
           <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
           <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
           <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
         </div>
-        <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="profile" data-for-prof="table" hidden>
+        <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="spans" hidden>
           <button type="button" data-tree="false" aria-pressed="true" title="A row per span name">List</button>
           <button type="button" data-tree="true" aria-pressed="false" title="A row per call path, merged as in the flame graph; sorting sorts each level">Tree</button>
         </div>
       </div>
       <div class="filters">
-        <div class="legend" id="legend"></div>
+        <details class="legend" id="legend">
+          <summary aria-label="Choose datasets" title="Choose datasets and how to display them"><span id="active-datasets"></span><i data-icon="chevron-down"></i></summary>
+          <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
+        </details>
         <div class="chips">
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>

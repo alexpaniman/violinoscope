@@ -71,31 +71,29 @@
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
   };
 
-  // A tab, and a mode of it. Violins; the Timeline, where things ran: its flame chart or its waterfall; the Profile,
-  // where the time goes, merged: its table, its flame graph, and, while a span is picked, its callers and callees.
-  // All profile graphs share the flame view; only the table uses the spans view.
   X.go = (tab, mode) => {
+    // Keep the table route used by saved integrations and existing report scripts.
+    if (tab === 'profile' && mode === 'table') tab='spans';
     if (tab === 'violins' && mode) S.phaseView = mode;
     if (tab === 'profile' && !mode) mode = S.compareFlame ? 'compare' : S.prof === 'compare' ? 'flame' : S.prof;
     if (tab === 'profile' && mode === 'compare' && !canCompare()) mode = 'flame';
     if (tab === 'profile' && ['callers', 'callees'].includes(mode)) {
       S.profileRoot = S.name || S.profileRoot;
-      if (S.profileRoot === null) mode = 'table';
+      if (S.profileRoot === null) mode = 'flame';
     }
     if (mode && tab === 'timeline') S.tl = mode;
     if (mode && tab === 'profile') S.prof=mode;
     if (tab === 'profile') S.compareFlame = S.prof === 'compare';
     S.tab = tab;
-    const flame = S.flame, spans = S.spansMode;
+    const flame = S.flame;
     if (tab === 'violins') S.view = S.phaseView === 'table' ? 'phase-overview' : 'violins';
     else if (tab === 'timeline' && S.tl === 'waterfall') S.view = 'timeline';
     else if (tab === 'timeline') { S.view = 'flame'; S.flame = 'time'; }
-    else if (['compare', 'flame', 'callers', 'callees'].includes(S.prof)) { S.view = 'flame'; S.flame = 'heavy'; }
-    else { S.view = 'spans'; S.spansMode = S.prof; }
+    else if (tab === 'profile') { S.view = 'flame'; S.flame = 'heavy'; }
+    else S.view = 'spans';
     for (const id of ['violins', 'timeline', 'flame', 'spans','phase-overview']) $(id).hidden = id !== S.view;
     if (S.view !== 'violins') X.violins.closeMenu();
     if (S.flame !== flame) X.flame.modeChanged();
-    if (S.spansMode !== spans) X.spans.invalidate();
     X.hideTip();
     if (S.view !== 'violins') X.panel.closeCard();
     X.render();
@@ -119,7 +117,7 @@
     for (const mode of ['callers', 'callees']) document.querySelector(`#prof-modes [data-prof="${mode}"]`).hidden = S.name === null && S.profileRoot === null;
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
     $('v-scale').options[0].textContent = S.mode !== 'ms' ? 'Square root' : 'Log';
-    document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView) || (!!el.dataset.forProf && el.dataset.forProf !== S.prof); });
+    document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView); });
     if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
     if ($('timeline-order').hidden) $('timeline-order').open=false;
   }
@@ -199,21 +197,48 @@
     return runs.length === 1 ? `Run: ${runs[0]}` : `Runs:\n${runs.join('\n')}`;
   }
 
+  const datasetRows = new Map();
+  let lastSummary;
   function renderLegend() {
-    const parts = [], counts = new Map(), r = S.range;
-    for (const u of data.units) if (!r || (u.ms >= r[0] && u.ms <= r[1])) counts.set(u.g, (counts.get(u.g) || 0) + 1);
-    for (const g of X.report.groups()) {
-      const role = S.side[g.id], name = X.groupName(g.id), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(g.id);
-      const excluded = S.tab==='profile' && S.prof==='compare' && role!=='left' && role!=='right';
-      const color = role === 'off' ? X.T.faint : X.T[X.sideKey(g.id)];
-      const options = Object.entries(X.report.roles).map(([value,label]) =>
-        '<option value="'+value+'"'+(value === role ? ' selected' : '')+'>'+label+'</option>').join('');
-      parts.push('<label class="lg dataset-role'+(role === 'off' ? ' off' : excluded ? ' compare-excluded' : '')+'" title="'+esc(excluded ? title+' · Excluded from comparison' : title)+'">'+
-        glyph(role,color)+'<span class="name">'+esc(name)+'</span><span class="n">'+X.fmtInt(counts.get(g.id) || 0)+'</span>'+
-        '<select aria-label="'+esc(name)+'" data-g="'+esc(g.id)+'">'+options+'</select></label>');
+    const counts = new Map(), range = S.range, active = [];
+    for (const u of data.units) if (!range || (u.ms >= range[0] && u.ms <= range[1]))
+      counts.set(u.g, (counts.get(u.g) || 0) + 1);
+    for (const {id} of X.report.groups()) {
+      const role = S.side[id], name = X.groupName(id), count = X.fmtInt(counts.get(id) || 0);
+      const excluded = S.tab==='profile' && S.prof==='compare' && !['left','right','off'].includes(role);
+      const color = role === 'off' ? X.T.faint : X.T[X.sideKey(id)];
+      const symbol = glyph(role,color), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(id);
+      let row=datasetRows.get(id);
+      if (!row) {
+        row=document.createElement('label');
+        row.className='dataset-role';
+        row.innerHTML='<span class="role-symbol"></span><span class="name">'+esc(name)+'</span><span class="n"></span>'+
+          '<select aria-label="'+esc(name)+'" data-g="'+esc(id)+'">'+Object.entries(X.report.roles).map(([value,label]) =>
+            '<option value="'+value+'">'+esc(label)+'</option>').join('')+'</select>';
+        $('dataset-roles').appendChild(row);
+        datasetRows.set(id,row);
+      }
+      row.title=excluded ? title+' · Excluded from comparison' : title;
+      row.classList.toggle('compare-excluded',excluded);
+      if (row.dataset.symbol!==role+color) {
+        row.firstElementChild.innerHTML=symbol;
+        row.dataset.symbol=role+color;
+      }
+      row.querySelector('.n').textContent=count;
+      row.querySelector('select').value=role;
+      if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
+        symbol+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
     }
-    const html = parts.join('');
-    if ($('legend').innerHTML !== html) $('legend').innerHTML = html;
+    const summary=active.join('') || 'Choose datasets';
+    if (lastSummary!==summary) { $('active-datasets').innerHTML=summary; lastSummary=summary; }
+    placeDatasetMenu();
+  }
+  function placeDatasetMenu() {
+    const menu=$('legend');
+    if (!menu.open) return;
+    const box=menu.getBoundingClientRect(), list=$('dataset-roles');
+    list.style.left=Math.min(0,innerWidth-8-box.left-list.offsetWidth)+'px';
+    list.style.maxHeight=Math.max(64,innerHeight-box.bottom-12)+'px';
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -727,6 +752,16 @@
       if ((S.view === 'flame' && X.flame.wheel(e, px)) || (S.view === 'violins' && X.violins.wheel(e, px, py))) e.preventDefault();
     }, { passive: false });
 
+    const datasets=$('legend');
+    datasets.addEventListener('toggle',placeDatasetMenu);
+    datasets.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && datasets.open) {
+        e.stopPropagation(); datasets.open=false; datasets.querySelector('summary').focus();
+      }
+    });
+    datasets.addEventListener('focusout',e=>{
+      if (e.relatedTarget && !datasets.contains(e.relatedTarget)) datasets.open=false;
+    });
     $('legend').addEventListener('change', e => {
       const control = e.target.closest('select[data-g]');
       if (!control) return;
@@ -734,9 +769,9 @@
       const sides = Object.values(S.side);
       if (!sides.includes('left') || !sides.includes('right')) S.compareFlame = false;
       X.report.changed();
-      $('legend').querySelector('select[data-g="'+CSS.escape(control.dataset.g)+'"]')?.focus();
     });
     document.addEventListener('pointerdown', (e) => {
+      if (!datasets.contains(e.target)) datasets.open=false;
       if (!e.target.closest('#timeline-order')) orderMenu.open=false;
       if (!$('keys').hidden && !e.target.closest('#keys')) toggleKeys(false);
       if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) toggleRange(false);

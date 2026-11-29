@@ -49,13 +49,13 @@ async def check_colors(page):
       window.phaseColors=[a,b].map(id=>TX.T.cols[TX.data.columnIndex.get(id)]);
       TX.select(null);TX.go('timeline','chart');const t=TX.nav.model().start[0];TX.nav.set(t,t+100);}""")
     # Sample near the bottom of a bar, below its text. The chart keeps the recorded order.
-    sample="""([mode,points])=>{
+    sample="""([mode,points,depth])=>{
       const c=document.querySelector('#flame-canvas'),ctx=c.getContext('2d'),
         sx=c.width/c.clientWidth,sy=c.height/c.clientHeight,top=TX.contentTop()+26;
       let y=top+6+15+12, x=f=>16+f*(c.clientWidth-36);
       if (mode==='profile') {
         const bar=TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Left');
-        y=top+8+bar.depth*15+12;
+        y=top+8+(depth ?? bar.depth)*15+3;
         x=f=>16+(bar.x0+f*(bar.x1-bar.x0))*(c.clientWidth-36);
       }
       const color=f=>Array.from(ctx.getImageData(Math.floor(x(f)*sx),Math.floor(y*sy),1,1).data)
@@ -78,7 +78,20 @@ async def check_colors(page):
         await page.evaluate('(i)=>TX.select(i)',selected)
         await after_paint()
         colors=await page.evaluate(sample,['profile',[.10,.50,.90]])
-        assert colors==[a,b,b],('profile',selected,colors,[a,b,b])
+        assert colors==[b,b,a],('profile',selected,colors,[b,b,a])
+        # At the same x, root and parent use their child's color. A self-time
+        # pocket after Shared belongs to Left all the way up to the root.
+        for depth,points,expected in [(0,[.1,.5,.9],[b,b,a]),(2,[.1,.5],[b,b])]:
+            assert await page.evaluate(sample,['profile',points,depth])==expected
+        bar=await page.evaluate("TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Left').w")
+        assert bar==40*(8 if selected is None else 1)
+    await page.evaluate("""()=>{TX.select(null);TX.layout.fresh();
+      TX.layout.add(['~pick:Left','~pick:Alpha'],'Request');TX.spans.pick('Shared');TX.go('profile','callers');}""")
+    await after_paint()
+    for depth in [0,1,2]:
+        colors=await page.evaluate(sample,['profile',[.1,.5,.9],depth])
+        assert colors==[a,a,b],(depth,colors,[a,a,b])
+    await page.evaluate("TX.spans.pick(null)")
     await page.evaluate('TX.select(null);TX.layout.fresh()')
 
 

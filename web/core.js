@@ -113,11 +113,11 @@
   const S = X.S = {
     // The tab and each tab's mode; view is what they put on screen: violins, flame (the flame chart by time or the
     // flame graph, heavy), timeline (the waterfall) or spans (the table, as a list or a tree).
-    tab: 'violins', tl: 'chart', phaseView: 'violins', prof: 'table', view: 'violins', mode: 'share', linear: false, flame: 'time',
+    tab: 'violins', tl: 'chart', phaseView: 'violins', prof: 'flame', view: 'violins', mode: 'share', linear: false, flame: 'time',
     timeline: M.initialTimeline(meta, data.units),
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
-    sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, spansMode: 'table', tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
+    sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
   };
   X.readView = () => ({mode:S.mode, ...(S.stat === 'median' ? {} : {stat:S.stat}), linear:S.linear, range:S.range, axisMs:S.axisMs || null});
   X.applyView = (view={}) => Object.assign(S,{mode:'share',stat:'median',linear:false,range:null,axisMs:null},view);

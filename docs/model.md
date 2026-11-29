@@ -59,7 +59,7 @@ What-if factors scale attributed main-flow intervals. Independent measurements r
 
 Flame charts, waterfall, callers/callees and the table retain logical flow boundaries. Selecting a query scrolls the waterfall; zoom and selection keep its row list stable. Filtering datasets and folding branches still changes the list deliberately.
 
-Callers and Callees are separate flamegraph tabs for the selected name. All three profile graphs share click-to-select, double-click-to-zoom, pan, keyboard navigation and the minimap. The root bar identifies the focus; selecting a bar highlights it without changing that root. Click a Callers or Callees tab to focus the newly selected name. A selected query limits the graph to that query. Independent flows remain separate, on the same duration axis.
+The Flame graph tab contains Merged, Compare, and the Callers and Callees views for a selected name. The merged graphs share one sequence of phase colors along the horizontal axis in each flow. Each child sets the colors for its entire width. Any space after its siblings represents the parent’s self time, split by measured phase. Overlapping children keep their fitted graph widths. All three profile graphs share click-to-select, double-click-to-zoom, pan, keyboard navigation and the minimap. The root bar identifies the focus; selecting a bar highlights it without changing that root. Click a Callers or Callees tab to focus the newly selected name. A selected query limits the graph to that query. Independent flows remain separate, on the same duration axis.
 
 ## Authoring a layout
 
