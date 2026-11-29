@@ -376,7 +376,7 @@
     if (focusCache?.key === key) return focusCache.value;
     const node = (nm, part) => ({ name: nm, part, dur: 0, n: 0, flowN: 0, kids: new Map() });
     const child = (p, nm, part) => { let c = p.kids.get(nm); if (!c) { c = node(nm, part); p.kids.set(nm, c); } return c; };
-    const add = (n, dur, async) => { n.dur += dur; n.n++; if (async) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
+    const add = (n, i, row, dur, async) => { X.layout.colors.accumulate(n.mix ||= new Map(),i,row); n.dur += dur; n.n++; if (async) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
     const callers = node(name, -1), callees = node(name, -1);
     const flows = new Map(), origins = new Set();
     let loaded = 0, all = 0;
@@ -395,12 +395,12 @@
         if (inner) continue;
         const dur = f[r*5+3]/1000, async = flow.root[r] > 0;
         callers.part = callees.part = part(r);
-        add(callers, dur, async);
+        add(callers,i,r,dur,async);
         let c = callers;
-        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r]; p = parent(p)) { c = child(c,nm(p),part(p)); add(c,dur,async); }
+        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r]; p = parent(p)) { c = child(c,nm(p),part(p)); add(c,i,r,dur,async); }
         const origin = parent(flow.root[r]);
         if (origin >= 0) origins.add(nm(origin));
-        add(callees,dur,async);
+        add(callees,i,r,dur,async);
         const at = new Map([[r, callees]]);
         for (let q = r + 1; q < count && parent(q) >= r; q++) {
           let d;
@@ -411,7 +411,7 @@
             if (!flows.has(path)) flows.set(path, {key:path, origin:nm(parent(q)), tree:node(nm(q),part(q))});
             d = flows.get(path).tree;
           } else d = child(at.get(parent(q)), nm(q), part(q));
-          add(d,f[q*5+3]/1000,flow.root[q]>0);
+          add(d,i,q,f[q*5+3]/1000,flow.root[q]>0);
           at.set(q, d);
         }
       }

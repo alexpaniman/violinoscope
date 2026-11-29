@@ -682,4 +682,23 @@ test('generated recursive and overlapping traces agree with cold recomputation',
     }
   }
 });
+test('slab colors follow exclusive time, Rest, collapse and independent flow scope', () => {
+  const {T,X}=fixture(), prepare=T.add([pick('Prepare')],'Compile')[0],
+    io=T.add([pick('Annotate IO')],prepare)[0], rest='~rest:'+prepare;
+  T.add([rest],prepare);
+  function runs(row,a,b) {
+    const out=[];
+    T.colors.visit(0,row,a,b,(lo,hi,k)=>out.push([lo,hi,X.data.columns[k].id]));
+    return out;
+  }
+  assert.deepEqual(runs(1,5000,26000),[[5000,10000,rest],[10000,20000,io],[20000,26000,rest]]);
+  let totals=T.colors.accumulate(new Map(),0,0);
+  near(totals.get(-1),40000);
+  near(totals.get(X.data.columns.findIndex(c=>c.id===io)),10000);
+  assert.deepEqual(runs(7,20000,100000),[]);
+  const async=T.add([pick('Async')],X.ROOT2)[0], child=T.add([pick('Async child')],async)[0];
+  assert.deepEqual(runs(7,25000,45000),[[25000,30000,async],[30000,40000,child],[40000,45000,async]]);
+  T.collapse(prepare);
+  assert.deepEqual(runs(1,0,60000),[[0,60000,prepare]]);
+});
 console.log(`${checks} model checks passed`);

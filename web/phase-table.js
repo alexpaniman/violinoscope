@@ -5,11 +5,14 @@
   function samples(col, units, mode, stat) {
     const available = col.root ? null : X.layout.availability(col.id);
     const denominator = mode==='ms' ? null : X.denominator(col,mode);
+    return summarize(units, mode, stat, i => col.times ? col.times[i] : X.colMs(i,col,true), denominator, available);
+  }
+  function summarize(units, mode, stat, time, denominator, available) {
     const values = stat === 'median' ? [] : null;
     let sum = 0, duration = 0, count = 0;
     for (const i of units) {
       if (available && !available[i]) continue;
-      const ms = col.times ? col.times[i] : X.colMs(i,col,true), total = denominator ? denominator(i) : 0;
+      const ms = time(i), total = denominator ? denominator(i) : 0;
       if (denominator && !(total>0)) continue;
       const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
       sum += value;
@@ -24,7 +27,7 @@
   function format(value, mode) {
     return Number.isFinite(value) ? mode !== 'ms' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
   }
-  X.phaseStats = {samples, format};
+  X.phaseStats = {samples, summarize, format};
 
   function groups() {
     const view = X.unitsInView(true), out = [];

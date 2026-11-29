@@ -1135,6 +1135,7 @@
     });
     return (breakdownCache = { key, nodes, children, tops: [0], none, rows });
   }
+  let colors;
   let visiblePathOwners = new Int32Array(0),
     visibleRouteOwners = new Int32Array(0);
   function displayColumns(includeClosed = false) {
@@ -1229,6 +1230,12 @@
       visibleRouteOwners[r.id] = k;
       if (r.path >= 0 && !r.independent) visiblePathOwners[r.path] = k;
     }
+    function visibleOwner(id) {
+      if (at.has(V.rest(id))) return at.get(V.rest(id));
+      while (id && !at.has(id)) id=modelParent(id);
+      return at.get(id) ?? -1;
+    }
+    colors=X.phaseColors({units,routes,patterns,analyses:analysisCache,selects,occurrenceRoute,visible:visibleOwner});
     version++;
     scenarioCache = null;
     breakdownCache = null;
@@ -1517,6 +1524,7 @@
     path: (p) => paths[p],
     pathsOf: (i) => units[i],
     partOfPath: (p) => visiblePathOwners[p] ?? -1,
+    get colors() { return colors; },
     partOfRow: (i, r) => visibleRouteOwners[units[i]?.rowRoute[r]] ?? -1,
     under: (id) => {
       const p = modelParent(id);

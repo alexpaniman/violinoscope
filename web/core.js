@@ -451,7 +451,7 @@
   X.layerView = (el, w, h, zoom) => {
     const dpr = window.devicePixelRatio || 1, vv = window.visualViewport;
     const k = vv && vv.scale > 1.01 ? Math.min(vv.scale, 8) : 1, z = zoom ? zoom.z : 1;
-    if (k === 1 && z === 1) return { x: 0, y: 0, w, h, s: dpr };
+    if (k === 1 && z === 1 && (!zoom || (!zoom.x && w<=el.clientWidth))) return { x: 0, y: 0, w, h, s: dpr };
     // What shows of el, with a fifth of it to spare on each side, so a small pan shows no edge before the redraw.
     const r = el.getBoundingClientRect();
     let a = 0, b = 0, c = r.width, d = r.height;

@@ -10,7 +10,7 @@
   'use strict';
   const X = window.TX, S = X.S, R = X.R, data = X.data;
   const { $, esc, clamp, n1, txt } = X;
-  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 32, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 48, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
   const DOT_R = DOT / 2;  // as the GPU draws it
   const COUNT = 10.5;  // the size of a merged violin's count of spans
 
@@ -28,7 +28,8 @@
   // dots apart, and lines keep their width.
   const Z = { z: 1, x: 0, y: 0 };
   const mark = () => 1 / Math.sqrt(Z.z);
-  const view = (W, H) => Object.assign(X.layerView(root, W, H, Z), { mark: mark() });
+  let contentWidth=0;
+  const view = (W, H) => Object.assign(X.layerView(root, Math.max(W,contentWidth), H, Z), { mark: mark() });
   const toLayer = (px, py) => [(px - Z.x) / Z.z, (py - Z.y) / Z.z];
 
   function init() {
@@ -50,6 +51,12 @@
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
     // The what-if pill waits for the pointer to move to where the violins are now.
     X.on('layout', () => { pill.hidden = true; });
+    const scroll=$('v-scroll');
+    scroll.addEventListener('scroll',()=>{
+      if (!G || scroll.hidden || Math.abs(scroll.scrollLeft+Z.x)<1) return;
+      Z.x=-scroll.scrollLeft;
+      zoomed();
+    });
     points = X.Points($('v-dots'));
   }
 
@@ -60,7 +67,6 @@
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
     const TOP = X.contentTop() + 43;
-    clampZoom(W, H, TOP);
     if (!X.layout.ready) { loading(W, H, TOP); return; }
     const p = X.prepare(S.mode, S.linear);
     const key = `${p.key}|${S.stat}|${W}x${H}|${T.scheme}|${TOP}|${[...X.picked].join(',')}`;
@@ -73,6 +79,8 @@
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
     const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL), END = AX + (n + gap) * colW;
+    contentWidth = Math.max(W, END + SIDE + RIGHT);
+    clampZoom(W,H,TOP);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
@@ -110,10 +118,9 @@
     // Under: bands, grid, violins.
     const u = [];
     const ends = R.subtreeEnd(p.cols);
-    let band = 0;
     p.cols.forEach((col, c) => {
       if (col.root || depth[c] !== 1) return;
-      if (band++ % 2 === 0) u.push(`<rect x="${n1(xOf(c) - colW / 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.band}"/>`);
+      u.push(`<rect x="${n1(xOf(c) - colW / 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
     });
     for (const t of sc.ticks) {
       const y = yOfU(sc.fwd(t.v));
@@ -310,7 +317,7 @@
       o.push(`<g class="hit" data-col="${c}" transform="translate(${n1(x + 3)} ${n1(TR.y0 + labelY)}) rotate(${deg})">`
         + `<rect x="${n1(-lens[c] - 4)}" y="-3" width="${n1(lens[c] + 8)}" height="${n1(SIZE + 6)}" rx="4" fill="${picked ? T.sel : 'transparent'}" fill-opacity="${picked ? 0.22 : 0}"${picked ? ` stroke="${T.sel}"` : ''}/>`
         + (col.merged ? `<g transform="translate(${n1(-lens[c]-17)} 1)" opacity=".7"><title>Group</title><path d="M1 1h3v3H1zM1 8h3v3H1zM9 4.5h3v3H9zM4 2.5h2v7H4M6 6h3" fill="none" stroke="${T.muted}" stroke-width="1.1"/></g>` : '')
-        + `<text text-anchor="end" dominant-baseline="hanging" font-family="${X.SANS}" font-size="${SIZE}" fill="${T.ink}">${esc(labels[c])}`
+        + `<text class="transfer-direction" x="6" y="10" fill="${T.sel}" aria-hidden="true"></text><text text-anchor="end" dominant-baseline="hanging" font-family="${X.SANS}" font-size="${SIZE}" fill="${T.ink}">${esc(labels[c])}`
         + `${counts[c] ? `<tspan dx="4" dy="${n1((SIZE - COUNT) * 0.8)}" font-size="${COUNT}" fill="${T.muted}">${counts[c]}</tspan>` : ''}</text></g>`);
     });
     // The second tree's +: small and dashed, at the side, clear of the + at the end of the root's line.
@@ -366,7 +373,7 @@
     // The whole compilation runs from start to end: no strip of its own.
     const from = p.cols[0] && p.cols[0].root ? xOf(0) + colW / 2 : AX;
     ctx.setTransform(...X.toView(X.fitCanvas(heat, W, H, view(W, H))));
-    ctx.clearRect(0, 0, W, H);
+    ctx.clearRect(0, 0, contentWidth, H);
     const h = TL.y1 - TL.y0, B = R.BINS;
     ctx.strokeStyle = T.grid;
     ctx.lineWidth = 1;
@@ -394,12 +401,12 @@
 
   // Hover, selection, search matches and the open part's column.
   function drawHover() {
-    if (!G) return;
+    if (!G || S.view!=='violins' || G.layoutVersion!==X.layout.version) return;
     const { W, H } = G, T = X.T;
     // On the CPU: on a GPU canvas a frame that only clears was sometimes dropped, leaving the last hover on screen.
     const ctx = hover.getContext('2d', { willReadFrequently: true });
     ctx.setTransform(...X.toView(X.fitCanvas(hover, W, H, view(W, H))));
-    ctx.clearRect(0, 0, W, H);
+    ctx.clearRect(0, 0, contentWidth, H);
     const tint = (c, a) => {
       ctx.globalAlpha = a;
       ctx.fillStyle = T.ink;
@@ -429,7 +436,7 @@
     if (S.matches && S.matches.size) {
       ctx.globalAlpha = 0.72;
       ctx.fillStyle = T.bg;
-      ctx.fillRect(AX, G.V.y0 - 6, W - AX - RIGHT, G.V.y1 - G.V.y0 + 6);
+      ctx.fillRect(AX, G.V.y0 - 6, G.END - AX, G.V.y1 - G.V.y0 + 6);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = T.ink;
       ctx.lineWidth = 1.6 * mark();
@@ -559,7 +566,7 @@
       if (!phase.root && !X.layout.isRest(phase.id) && X.layout.modelParent(phase.id)) {
         const preview=X.layout.author.preview(X.layout.modelParent(phase.id),phase.id,true);
         transfers=X.edit.transferTable(preview,'Removing returns time to');
-        X.edit.highlight(preview.transfers.map(m=>m.owner));
+        X.edit.highlight(preview.transfers.map(m=>m.owner),true);
       } else X.edit.highlight([]);
       X.tipHtml(lines.map(line=>'<div>'+esc(line)+'</div>').join('')+transfers,px,py);
     } else {X.edit.highlight([]);X.hideTip();}
@@ -703,7 +710,7 @@
   // Never smaller than the view, and never past the figure's edges or above where it starts.
   function clampZoom(W, H, top) {
     Z.z = clamp(Z.z, 1, MAX_ZOOM);
-    Z.x = clamp(Z.x, W * (1 - Z.z), 0);
+    Z.x = clamp(Z.x, W - contentWidth * Z.z, 0);
     Z.y = clamp(Z.y, H * (1 - Z.z), top * (1 - Z.z));
     // Zoomed in, the figure stays below the controls.
     root.style.clipPath = Z.z > 1 ? `inset(${Math.max(0, top - 8)}px 0 0 0)` : '';
@@ -722,6 +729,10 @@
       control.style.width=c.w+'px';
       control.style.transform=`translate(${Z.x+c.x*Z.z}px,${Z.y+c.y*Z.z}px) scale(${Z.z}) rotate(${c.angle}deg) translateY(-50%)`;
     }
+    const scroll=$('v-scroll');
+    scroll.hidden=contentWidth*Z.z<=W+1;
+    scroll.firstElementChild.style.width=Math.ceil(contentWidth*Z.z)+'px';
+    if (!scroll.hidden && Math.abs(scroll.scrollLeft+Z.x)>=1) scroll.scrollLeft=-Z.x;
     placePills();
   }
   let frame = 0;
@@ -743,8 +754,9 @@
   function wheel(e, px, py) {
     if (!G) return false;
     if (e.ctrlKey || e.metaKey) { zoomAt(px, py, Math.exp(-clamp(e.deltaY, -50, 50) * 0.01)); return true; }
-    if (Z.z === 1) return false;
-    Z.x -= e.shiftKey ? e.deltaY : e.deltaX;
+    const dx=e.shiftKey ? (e.deltaX || e.deltaY) : e.deltaX;
+    if (Z.z===1 && (!dx || contentWidth<=G.W)) return false;
+    Z.x -= dx;
     Z.y -= e.shiftKey ? 0 : e.deltaY;
     zoomed();
     return true;
@@ -939,7 +951,7 @@
 
   // All of it again, gliding there.
   function fit() {
-    if (Z.z === 1) return;
+    if (Z.z === 1 && !Z.x) return;
     const from = { ...Z }, start = performance.now();
     const step = (now) => {
       const t = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - t, 3);

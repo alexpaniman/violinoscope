@@ -47,7 +47,9 @@ python3 violinoscope.py cpu.perf.txt -o cpu.html
 
 Use **+** to explore. Drag to reorder, group siblings or extract a span to a higher level. Projections give independent views. × deletes; hide preserves the calculation. Ctrl+Z undoes edits; Ctrl+Shift+Z redoes them.
 
-The **+** picker opens the recorded call tree for the selected phase. Expand a branch or search for a name to see it under each recorded parent. The two columns show the predicted allocation on the left and right. Choose share of parent, share of unit, or mean time. Hover or focus a row to see which phases supply time and which keep it. Hover over a violin to see where its time would go if you removed it.
+The **+** picker starts at the selected phase. For a group, it starts at the recorded spans that define the group. Expand a branch or search within it. The two half-violin symbols show which side each value belongs to. The values use the unit and statistic selected in Phases. Hover or focus a row to see which phases supply time. Hover over a violin to see where that time returns when you remove it. Use the horizontal scrollbar or Shift-scroll to reach more columns.
+
+The flame chart and waterfall color each interval by its visible phase. The flame graph combines time from many spans, so its color widths show how much time each phase owns. Compare uses color for speedup.
 
 **Layouts → Suggest layout** creates an editable preset from the selected datasets. It uses recorded names and favors phases with a large time share, peaks in slow units, or a large left/right difference. You can switch back to your previous layout in the same menu.
 

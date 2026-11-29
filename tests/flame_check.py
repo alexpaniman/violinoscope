@@ -44,6 +44,44 @@ async def bar_point(page, name):
     }''',name)
 
 
+async def check_colors(page):
+    await page.evaluate("""()=>{TX.layout.fresh(); const [a,b]=TX.layout.add(['~pick:Left','~pick:Shared'],'Request');
+      window.phaseColors=[a,b].map(id=>TX.T.cols[TX.data.columnIndex.get(id)]);
+      TX.select(null);TX.go('timeline','chart');const t=TX.nav.model().start[0];TX.nav.set(t,t+100);}""")
+    # Sample near the bottom of a bar, below its text. The chart keeps the recorded order.
+    sample="""([mode,points])=>{
+      const c=document.querySelector('#flame-canvas'),ctx=c.getContext('2d'),
+        sx=c.width/c.clientWidth,sy=c.height/c.clientHeight,top=TX.contentTop()+26;
+      let y=top+6+15+12, x=f=>16+f*(c.clientWidth-36);
+      if (mode==='profile') {
+        const bar=TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Left');
+        y=top+8+bar.depth*15+12;
+        x=f=>16+(bar.x0+f*(bar.x1-bar.x0))*(c.clientWidth-36);
+      }
+      const color=f=>Array.from(ctx.getImageData(Math.floor(x(f)*sx),Math.floor(y*sy),1,1).data)
+        .slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
+      return points.map(f=>'#'+color(f));
+    }"""
+    async def after_paint():
+        await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+    await after_paint()
+    a,b=await page.evaluate('window.phaseColors')
+    colors=await page.evaluate(sample,['chart',[.02,.20,.38]])
+    assert colors==[a,b,a],('chart',colors,[a,b,a])
+    await page.evaluate("TX.go('timeline','waterfall')")
+    await after_paint()
+    bar=page.locator('.tl-row[data-unit="0"][data-row="1"] .tl-bar')
+    fill=await bar.evaluate("el=>el.style.background")
+    assert 'linear-gradient' in fill and '12.5%' in fill and '87.5%' in fill,fill
+    await page.evaluate("TX.go('profile','flame')")
+    for selected in [None,0]:
+        await page.evaluate('(i)=>TX.select(i)',selected)
+        await after_paint()
+        colors=await page.evaluate(sample,['profile',[.10,.50,.90]])
+        assert colors==[a,b,b],('profile',selected,colors,[a,b,b])
+    await page.evaluate('TX.select(null);TX.layout.fresh()')
+
+
 async def main():
     errors=[]
     with tempfile.TemporaryDirectory(prefix='violinoscope-flame-') as tmp:
@@ -52,6 +90,7 @@ async def main():
             browser=await p.chromium.launch(args=ARGS)
             page=await opened(browser,url,errors)
             await page.emulate_media(color_scheme='dark')
+            await check_colors(page)
             for mode in ['flame','callers','callees']:
                 await page.evaluate("mode=>{TX.select(null);TX.spans.pick('Shared');TX.go('profile',mode);}",mode)
                 await page.wait_for_timeout(150)
