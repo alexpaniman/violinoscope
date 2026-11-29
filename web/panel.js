@@ -39,7 +39,7 @@
       else if(act.dataset.act==='delete'){closeCard();X.layout.remove([id]);}
       else if (act.dataset.act === 'reset') { closeCard(); X.layout.fresh(); }
       else if (act.dataset.act === 'saved') { closeCard(); X.layout.reset(); }
-      else if (act.dataset.act === 'spans') { const name = X.layout.spanNames(id)[0]; closeCard(); X.spans.pick(name); X.go('profile', 'callers'); }
+      else if (act.dataset.act === 'callers') { const name = X.layout.spanNames(id)[0]; closeCard(); X.spans.pick(name); X.go('profile', 'callers'); }
       else if (act.dataset.act === 'split') { closeCard(); X.layout.ungroup(id); }
       else if (act.dataset.act === 'rename' || act.dataset.rename !== undefined) {
         const h = card.querySelector('h3');
@@ -127,7 +127,7 @@
       !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? '<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">+</button>' : '',
       col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
       `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`,
-      names.length === 1 ? `<button type="button" class="text-btn small" data-act="spans" title="${esc(names[0])} in the Spans tab: what calls it and what it calls">In Spans</button>` : ''];
+      names.length === 1 ? `<button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(names[0])} in the flame graph">View callers</button>` : ''];
     const title = root ? esc(col.label) : `${col.merged?typeIcon():''}<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
     let html = `<div class="card-top"><div class="card-id"><h3>${title}</h3>${where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : ''}</div>`
       + `<div class="card-tools">${tools.join('')}<button class="icon-btn" type="button" data-close aria-label="Close">${X.icon('x',14)}</button></div></div>`

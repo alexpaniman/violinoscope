@@ -701,4 +701,15 @@ test('slab colors follow exclusive time, Rest, collapse and independent flow sco
   T.collapse(prepare);
   assert.deepEqual(runs(1,0,60000),[[0,60000,prepare]]);
 });
+test('merged self colors exclude the union of children inside the frame in the same flow', () => {
+  const {T,X}=fixture({names:['Compile','Outer','First','Second','Background'],rows:[
+    0,-1,0,100,0, 1,0,10,70,0, 2,1,40,55,0, 3,1,15,35,0, 4,1,12,5,1
+  ]});
+  const outer=T.add([pick('Outer')],'Compile')[0];
+  const part=X.data.columns.findIndex(c=>c.id===outer);
+  const frame={};
+  T.colors.frameWriter(0,X.rawSpans(0))(frame,1);
+  near(frame.mix.get(part),70);
+  near(frame.selfMix.get(part),5);
+});
 console.log(`${checks} model checks passed`);

@@ -2,13 +2,13 @@
 (function () {
   'use strict';
   const X = window.TX;
-  X.phaseColors = function ({units, routes, patterns, analyses, selects, occurrenceRoute, visible}) {
+  X.phaseColors = function ({units=[], routes=[], patterns=[], analyses=new Map(), selects, occurrenceRoute, visible}={}) {
     const main = analyses.get('main');
     const mapOwners = a => {
       const parts=a.plan.all.map(n=>visible(n.id));
       return Int32Array.from(a.ownedPatterns,k=>parts[k] ?? -1);
     };
-    const mainColors = mapOwners(main), projections = [], flowRoutes = new Int32Array(routes.length);
+    const mainColors = main && mapOwners(main), projections = [], flowRoutes = new Int32Array(routes.length);
     for (const r of routes) flowRoutes[r.id] = r.parent < 0 ? r.id : flowRoutes[r.parent];
     for (const [id,a] of analyses) if (id !== 'main')
       projections.push({analysis:a, colors:mapOwners(a), flows:new Map()});
@@ -62,20 +62,51 @@
       for (let j=lo*3;j<list.length && list[j]<end;j+=3)
         emit(Math.max(start,list[j]),Math.min(end,list[j+1]),list[j+2]);
     }
-    // Flame graphs merge occurrences and lose chronology. Sum only the measured widths.
+    function measure(i,r,raw,start,end,credit) {
+      let neutral=end-start;
+      visit(i,r,start,end,(a,b,part)=>{credit(part,b-a); neutral-=b-a;},raw);
+      if (neutral>0) credit(-1,neutral);
+    }
+    const add=(map,part,us)=>map.set(part,(map.get(part)||0)+us);
     function accumulate(target,i,r,raw=X.rawSpans(i)) {
-      const {flat}=raw, start=flat[r*5+2], dur=flat[r*5+3];
-      let rest=dur;
-      const add=(part,us)=>target.set(part,(target.get(part)||0)+us);
-      visit(i,r,start,start+dur,(a,b,part)=>{add(part,b-a);rest-=b-a;},raw);
-      if (rest>0) add(-1,rest);
+      const start=raw.flat[r*5+2];
+      measure(i,r,raw,start,start+raw.flat[r*5+3],(part,us)=>add(target,part,us));
       return target;
+    }
+    // In a merged stack the children have their own slots. Only the time outside
+    // their union needs a separate color on this frame. Other flows have their own chart.
+    function frameWriter(i,raw) {
+      const {flat,flow}=raw, children=new Map();
+      const start=r=>flat[r*5+2], end=r=>start(r)+flat[r*5+3];
+      for (let r=0;r<flow.root.length;r++) {
+        const p=flat[r*5+1];
+        if (p<0 || flow.start[r] || flat[r*5+3]<=0) continue;
+        if (!children.has(p)) children.set(p,[]);
+        children.get(p).push(r);
+      }
+      return (node,r)=>{
+        const full=node.mix ||= new Map(), self=node.selfMix ||= new Map();
+        const kids=children.get(r), a=start(r), b=end(r);
+        if (!kids) {
+          measure(i,r,raw,a,b,(part,us)=>{add(full,part,us);add(self,part,us);});
+          return;
+        }
+        accumulate(full,i,r,raw);
+        const credit=(part,us)=>add(self,part,us);
+        let cursor=a;
+        for (const child of kids.sort((x,y)=>start(x)-start(y))) {
+          if (cursor>=b) break;
+          if (start(child)>cursor) measure(i,r,raw,cursor,Math.min(b,start(child)),credit);
+          cursor=Math.max(cursor,end(child));
+        }
+        if (cursor<b) measure(i,r,raw,cursor,b,credit);
+      };
     }
     function describe(mix) {
       if (!mix) return [];
       return [...mix].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([part,us])=>
         (part<0 ? 'Unassigned' : X.data.columns[part].label)+' · '+X.fmtMs(us/1000));
     }
-    return {visit,accumulate,describe};
+    return {visit,accumulate,frameWriter,describe};
   };
 })();

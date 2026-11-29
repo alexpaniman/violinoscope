@@ -52,6 +52,15 @@ def make_report(path):
     return (path/'comparison.html').as_uri()
 
 
+async def set_role(page,name,role):
+    await page.locator('#legend summary').click()
+    field=page.get_by_label(name,exact=True)
+    await field.select_option(role)
+    assert await field.input_value()==role
+    await field.press('Escape')
+    assert await page.locator('#legend summary').evaluate("el=>el===document.activeElement")
+
+
 async def check(browser, path):
     page = await browser.new_page()
     errors = []
@@ -61,6 +70,12 @@ async def check(browser, path):
     select = page.locator('#comparison-presets')
     assert await select.inner_text() == 'Base'
     assert await page.locator('#legend select').count() == 4
+    assert await page.locator('#active-datasets .active-dataset').count()==3
+    assert 'Other' not in await page.locator('#active-datasets').inner_text()
+    await page.locator('#legend summary').press('Enter')
+    assert await page.get_by_label('Other',exact=True).is_visible()
+    await page.locator('#legend summary').press('Escape')
+    assert await page.get_by_label('Other',exact=True).is_hidden()
     assert await page.locator('#report-views,#report-info').count() == 0
     await page.get_by_role('button', name='Time', exact=True).click()
     await page.evaluate("TX.setFactor('parse',0.5)")
@@ -71,8 +86,11 @@ async def check(browser, path):
     assert any(name == 'What-if · A' and dashed for name, _, dashed in curves)
     assert len({color for _, color, _ in curves}) == 1
     await page.locator('#whatif-clear').click()
-    assert await page.locator('#views button').all_text_contents() == ['Phases','Timeline','Spans']
+    assert await page.locator('#views button').all_text_contents() == ['Phases','Timeline','Spans','Flame graph']
+    await page.click('[data-tab=spans]')
+    assert await page.locator('#spans').is_visible() and await page.locator('#table-modes').is_visible()
     await page.click('[data-tab=profile]')
+    assert await page.locator('#prof-modes').is_visible()
     await page.click('[data-prof=compare]')
     assert await select.inner_text()=='Base'
     await select.click()
@@ -92,6 +110,8 @@ async def check(browser, path):
     await page.click('[data-tab=violins]')
     await page.click('[data-phase-view=table]')
     assert not await page.locator('#v-scale').is_visible()
+    assert await page.locator('th [data-sort=left] svg title').text_content()=='Reference for speedup'
+    assert await page.locator('.phase-table td.phase-name').first.evaluate("el=>getComputedStyle(el).boxShadow!=='none'")
     await page.click('[data-stat=mean]')
     assert await page.locator('[data-phase="Request"] td.num').all_inner_texts() == ['20 ms','12 ms','1.67×','15 ms','1.33×']
     await page.evaluate('TX.select(null)')
@@ -160,21 +180,21 @@ async def check(browser, path):
     assert not await overview.locator('[data-phase="step"]').count()
     await overview.locator('[data-toggle="part"]').click()
     assert await overview.locator('[data-phase="step"]').is_visible()
-    await page.get_by_label('A',exact=True).select_option('left')
+    await set_role(page,'A','left')
     pooled=await page.evaluate("TX.comparison.phase(TX.layout.rootKey()).left")
     assert abs(pooled-((10+30+15)/3+(60+35)/2)/2)<1e-9
-    await page.get_by_label('P',exact=True).select_option('off')
+    await set_role(page,'P','off')
     assert await overview.locator('thead th[scope=col]').count()==2
     await page.click('[data-tab=profile]')
     assert await page.locator('[data-prof=compare]').is_disabled()
-    await page.get_by_label('A',exact=True).select_option('marker')
-    await page.get_by_label('M',exact=True).select_option('off')
+    await set_role(page,'A','marker')
+    await set_role(page,'M','off')
     await page.click('[data-tab=violins]')
     assert await overview.locator('thead th[scope=col]').count()==2
     assert not await overview.locator('th.phase-ratio').count()
-    await page.get_by_label('M',exact=True).select_option('left')
+    await set_role(page,'M','left')
     await page.click('[data-tab=profile]')
-    await page.get_by_label('Other',exact=True).select_option('right')
+    await set_role(page,'Other','right')
     await page.click('[data-prof=compare]')
     v=await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value')
     assert v['independent'] and v['count']==0 and abs(v['speed']-(160/3)/85)<1e-9, v
@@ -207,8 +227,8 @@ async def check(browser, path):
     await page.mouse.up()
     assert await page.locator('[data-preset-load="2"]').inner_text()=='My copy'
     await page.locator('[data-preset-close]').click()
-    await page.get_by_label('P',exact=True).select_option('rightOutlines')
-    await page.get_by_label('A',exact=True).select_option('right')
+    await set_role(page,'P','rightOutlines')
+    await set_role(page,'A','right')
     await select.click()
     await page.locator('[data-preset-update]').click()
     await page.locator('[data-preset-load="1"]').click()

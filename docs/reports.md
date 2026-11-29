@@ -28,8 +28,8 @@ Minimal `comparison.report.json` (paths are relative to this file):
 }
 ```
 
-The legend shows every dataset in manifest order. Give each dataset a unique full display name.
-An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Use the menu on a dataset to select
+The toolbar shows the active datasets in manifest order. Open the dataset control to see all datasets. Give each dataset a unique full display name.
+An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Use the selector next to each dataset to choose
 left fill, right fill, left outline, right outline, dots, or disabled. Each filled side pools its
 recordings. Each outline has its own distribution and colour. Solid curves show measured values.
 A dashed curve of the same colour shows a changed what-if distribution.
@@ -49,8 +49,8 @@ from deeper to shallower levels. Drop onto a sibling name to group the two phase
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
 The left fill is blue and the right fill is brown. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
-**Spans → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
-controls with Spans. The width represents the mean of the two profiles. Green means that the
+**Flame graph → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
+controls with Merged. The width represents the mean of the two profiles. Green means that the
 right side took less time. Orange means that it took more time. Stronger colours indicate larger
 ratios. Hover over a span for both times and the ratio. The legend dims datasets outside the two fills.
 
