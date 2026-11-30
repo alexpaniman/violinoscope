@@ -229,16 +229,8 @@
       if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
         symbol+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
     }
-    const summary=active.join('') || 'Choose datasets';
+    const summary=active.join('') || 'No active datasets';
     if (lastSummary!==summary) { $('active-datasets').innerHTML=summary; lastSummary=summary; }
-    placeDatasetMenu();
-  }
-  function placeDatasetMenu() {
-    const menu=$('legend');
-    if (!menu.open) return;
-    const box=menu.getBoundingClientRect(), list=$('dataset-roles');
-    list.style.left=Math.min(0,innerWidth-8-box.left-list.offsetWidth)+'px';
-    list.style.maxHeight=Math.max(64,innerHeight-box.bottom-12)+'px';
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -752,17 +744,7 @@
       if ((S.view === 'flame' && X.flame.wheel(e, px)) || (S.view === 'violins' && X.violins.wheel(e, px, py))) e.preventDefault();
     }, { passive: false });
 
-    const datasets=$('legend');
-    datasets.addEventListener('toggle',placeDatasetMenu);
-    datasets.addEventListener('keydown',e=>{
-      if (e.key==='Escape' && datasets.open) {
-        e.stopPropagation(); datasets.open=false; datasets.querySelector('summary').focus();
-      }
-    });
-    datasets.addEventListener('focusout',e=>{
-      if (e.relatedTarget && !datasets.contains(e.relatedTarget)) datasets.open=false;
-    });
-    $('legend').addEventListener('change', e => {
+    $('dataset-roles').addEventListener('change', e => {
       const control = e.target.closest('select[data-g]');
       if (!control) return;
       S.side[control.dataset.g] = control.value;
@@ -771,7 +753,6 @@
       X.report.changed();
     });
     document.addEventListener('pointerdown', (e) => {
-      if (!datasets.contains(e.target)) datasets.open=false;
       if (!e.target.closest('#timeline-order')) orderMenu.open=false;
       if (!$('keys').hidden && !e.target.closest('#keys')) toggleKeys(false);
       if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) toggleRange(false);

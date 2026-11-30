@@ -78,15 +78,13 @@
         </div>
       </div>
       <div class="filters">
-        <details class="legend" id="legend">
-          <summary aria-label="Choose datasets" title="Choose datasets and how to display them"><span id="active-datasets"></span><i data-icon="chevron-down"></i></summary>
-          <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
-        </details>
+        <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
+          <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
+        </button>
         <div class="chips">
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
           <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured"><i data-icon="x"></i></button></span>
-          <button id="comparison-presets" class="range-chip" type="button" aria-label="Dataset presets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false"><span></span><i data-icon="chevron-down"></i></button>
           <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
           <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
           <button class="quiet-btn" id="picture" type="button" data-for="violins" data-for-phase="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
@@ -97,7 +95,14 @@
     </div>
 
     <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
-    <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Dataset presets" hidden></div>
+    <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
+      <section id="dataset-library" aria-label="Presets"></section>
+      <section class="dataset-editor" aria-labelledby="dataset-heading">
+        <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
+        <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
+      </section>
+      <button type="button" class="quiet-btn dataset-close" data-preset-close aria-label="Close datasets and presets" title="Close"><i data-icon="x"></i></button>
+    </div>
     <div id="layout-menu" class="layout-menu" role="dialog" aria-label="Layouts" hidden></div>
     <input type="file" id="layout-file" accept=".json,application/json" hidden>
     <div class="toast" id="toast" role="status" hidden></div>
