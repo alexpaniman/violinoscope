@@ -6,10 +6,12 @@
   const X = window.TX, S = X.S, data = X.data;
   const { $, esc, clamp, n1 } = X;
 
-  let chip, card;
+  let chip, card, anchorLeft;
 
   function init() {
     chip = $('sel-chip'); card = $('card-pop');
+    // Below the plot's minimum height, the viewport can resize while the stage stays the same size.
+    window.addEventListener('resize', () => { if (S.card !== null) placeCard(); });
     chip.addEventListener('click', (e) => {
       if (e.target.closest('[data-clear]')) { X.select(null); return; }
       const copy = e.target.closest('[data-copy]');
@@ -25,11 +27,36 @@
       const unit = e.target.closest('[data-unit]');
       if (unit) { const i = Number(unit.dataset.unit); if (S.sel === i) X.go('timeline'); else { X.select(i); renderCard(); } return; }
       const level=e.target.closest('[data-unskip]');if(level){X.layout.unskip(level.dataset.unskip);return;}
-      if(e.target.closest('[data-made]')){madeOpen=!madeOpen;renderCard();return;}
+      const toggle = e.target.closest('[data-made]');
+      if (toggle) {
+        madeOpen = !madeOpen;
+        toggle.setAttribute('aria-expanded', String(madeOpen));
+        toggle.closest('.made').classList.toggle('open', madeOpen);
+        return;
+      }
       const more=e.target.closest('[data-made-add]');if(more){X.edit.openAdd(S.card,more.getBoundingClientRect());return;}
       const hidden=e.target.closest('[data-hidden-items]');if(hidden){X.edit.openAdd(S.card,hidden.getBoundingClientRect(),'hidden');return;}
-      const hide=e.target.closest('[data-member-hide]');if(hide){X.layout.hide(hide.dataset.memberHide);return;}
-      const remove=e.target.closest('[data-member-remove]');if(remove){X.layout.remove([remove.dataset.memberRemove]);return;}
+      const action = e.target.closest('[data-member-visibility], [data-member-remove]');
+      if (action) {
+        const section = action.closest('.made');
+        const scroll = section.scrollTop, cardScroll = card.scrollTop;
+        const selector = action.hasAttribute('data-member-remove') ? '[data-member-remove]' : '[data-member-visibility]';
+        const index = [...section.querySelectorAll(selector)].indexOf(action);
+        if (action.hasAttribute('data-member-remove')) X.layout.remove([action.dataset.memberRemove]);
+        else {
+          const id = action.dataset.memberVisibility;
+          if (X.layout.isHidden(id)) X.layout.unskip(id);
+          else X.layout.hide(id);
+        }
+        const updated = card.querySelector('.made');
+        if (!card.hidden && updated) {
+          updated.scrollTop = scroll;
+          card.scrollTop = cardScroll;
+          const buttons = updated.querySelectorAll(selector);
+          (buttons[Math.min(index, buttons.length - 1)] || updated.querySelector('[data-made]')).focus();
+        }
+        return;
+      }
       const member=e.target.closest('[data-reveal-part]');if(member){const id=member.dataset.revealPart;if(!X.layout.shown(id))X.layout.add([id],S.card);openCard(id,card.getBoundingClientRect());return;}
       const part=e.target.closest('[data-open-part]');if(part){openCard(part.dataset.openPart,card.getBoundingClientRect());return;}
       const act = e.target.closest('[data-act], button[data-rename]');
@@ -50,11 +77,22 @@
       }
     });
     card.addEventListener('keydown', (e) => {
-      if (!e.target.matches('input[data-rename]')) return;
-      if (e.key === 'Enter') { X.layout.rename(S.card, e.target.value); e.preventDefault(); }
-      if (e.key === 'Escape') { renderCard(); e.stopPropagation(); }
+      if (!e.target.matches('input[data-rename]') || !['Enter', 'Escape'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finishRename(e.target, e.key === 'Enter');
+      card.querySelector('.title-edit')?.focus();
     });
-    card.addEventListener('focusout', (e) => { if (e.target.matches('input[data-rename]') && S.card !== null) X.layout.rename(S.card, e.target.value); });
+    card.addEventListener('focusout', (e) => {
+      if (S.card !== null && e.target.matches('input[data-rename]')) finishRename(e.target, true);
+    });
+  }
+
+  function finishRename(input, save) {
+    input.removeAttribute('data-rename');
+    if (save) X.layout.rename(S.card, input.value);
+    // A changed name redraws the card in the layout listener. An unchanged name or Escape also ends the edit.
+    if (input.isConnected) renderCard();
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -81,21 +119,28 @@
     S.card = id;
     card.dataset.part = id;
     card.hidden = false;
+    anchorLeft = anchor.left - $('stage').getBoundingClientRect().left;
+    card.scrollTop = 0;
     renderCard();
+    placeCard();
+    X.violins.drawHover();
+  }
+  function placeCard() {
     // Beside its column, from the top of the plot, inside the stage.
     const stage = $('stage').getBoundingClientRect(), G = X.violins.G;
-    const c = G ? G.p.cols.findIndex((col) => col.id === id) : -1;
-    const top = X.contentTop() - 4;
-    card.style.maxHeight = `${Math.max(200, stage.height - top - 12)}px`;
+    const c = G ? G.p.cols.findIndex((col) => col.id === S.card) : -1;
+    const bottom = Math.min(stage.bottom, window.innerHeight) - stage.top;
+    const inset = Math.max(0, -stage.top) + 12;
+    const top = clamp(X.contentTop() - 4, inset, Math.max(inset, bottom - 180));
+    card.style.maxHeight = `${Math.max(0, bottom - top - 12)}px`;
     const w = card.offsetWidth;
     let left;
     if (c >= 0) {
       const x = G.xOf(c), room = G.colW / 2 + 10;
       left = x + room + w < stage.width - 12 ? x + room : x - room - w;
-    } else left = anchor.left - stage.left;
+    } else left = anchorLeft;
     left = clamp(left, 12, stage.width - w - 12);
     card.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-    X.violins.drawHover();
   }
   function closeCard() {
     if (S.card === null) return;
@@ -124,13 +169,15 @@
     // Its one span name, also when merged from spans of one name: what calls it and what it calls, in Spans.
     const names = root ? [] : X.layout.spanNames(col.id);
     const tools = root ? [] : [
-      !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? '<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">+</button>' : '',
+      !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
       col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
       `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`,
       names.length === 1 ? `<button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(names[0])} in the flame graph">View callers</button>` : ''];
-    const title = root ? esc(col.label) : `${col.merged?typeIcon():''}<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
-    let html = `<div class="card-top"><div class="card-id"><h3>${title}</h3>${where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : ''}</div>`
-      + `<div class="card-tools">${tools.join('')}<button class="icon-btn" type="button" data-close aria-label="Close">${X.icon('x',14)}</button></div></div>`
+    const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
+    let html = `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
+      + (tools.some(Boolean) ? `<div class="card-tools">${tools.join('')}</div>` : '')
+      + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button>`
+      + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '') + '</div>'
       + totals(k, halves, root);
     if (root) {
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
@@ -174,16 +221,30 @@
     return `<p class="runs-line"><b>Runs</b> ${how}: ${n} ${what(n)}${each}</p>`;
   }
 
-  // What its time is made of, on one line until opened: its spans, each with the span it runs under and its average
-  // share of the unit's time, largest first, × taking one out of a merged violin; and the spans left out of it, each
-  // to put back. Its + includes or excludes more. Long, the list scrolls by itself.
-  let madeOpen=true;
-  const typeIcon=()=>'<span class="definition-icon" title="Group">⊞</span>';
-  function madeOf(id,halves){
-    const group=X.layout.isMerged(id),members=X.layout.members(id),units=halves.flatMap(([,u])=>u);
-    const share=id=>{const ms=X.layout.msOf(id);return units.length?units.reduce((s,i)=>s+ms[i]/data.units[i].ms,0)/units.length:0;};
-    const rows=members.map(m=>`<div class="member"><span class="member-name">${group&&X.layout.isMerged(m)?typeIcon():''}${group?`<button type="button" class="text-btn input-label" data-reveal-part="${esc(m)}" title="Reveal and inspect">${esc(X.layout.label(m))}</button>`:`<span class="input-label">${esc(X.layout.spanName(id))}</span>`}</span><span class="pct">${X.fmtPct(share(m))}</span><span class="member-actions">${group?`<button type="button" class="quiet-btn" data-member-hide="${esc(m)}" title="Hide, keeping its share" aria-label="Hide member">${X.visibilityIcon(true)}</button><button type="button" class="quiet-btn" data-member-remove="${esc(m)}" title="Delete member" aria-label="Delete member">${X.icon('x',14)}</button>`:''}</span></div>`).join('');
-    return `<div class="made${madeOpen?' open':''}"><div class="made-head"><button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}">${X.icon('chevron-right',10)}<span class="section-title">Made of</span><span class="n">${group?members.length:''}</span></button>${group?'<span class="made-tools"><button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">+</button><span class="action-space"></span></span>':''}</div>${madeOpen?`<div class="members">${rows}</div>`:''}</div>`;
+  const typeIcon = () => '<span class="definition-icon" title="Group">⊞</span>';
+  let madeOpen = true;
+
+  function madeOf(id, halves) {
+    const group = X.layout.isMerged(id), members = X.layout.members(id);
+    const units = halves.flatMap(([, u]) => u);
+    const rows = members.map(member => {
+      const key = esc(member), label = esc(group ? X.layout.label(member) : X.layout.spanName(id));
+      const ms = X.layout.msOf(member);
+      const share = units.length ? units.reduce((sum, i) => sum + ms[i] / data.units[i].ms, 0) / units.length : 0;
+      const hidden = group && X.layout.isHidden(member);
+      const name = group
+        ? `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
+        : `<span class="input-label">${label}</span>`;
+      return `<div class="member${hidden ? ' member-hidden' : ''}">${group && X.layout.isMerged(member) ? typeIcon() : ''}${name}`
+        + `<span class="pct">${X.fmtPct(share)}</span>`
+        + (group ? `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
+          + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button>` : '') + '</div>';
+    });
+    return `<section class="made${group ? ' group' : ''}${madeOpen ? ' open' : ''}"><div class="made-head">`
+      + `<button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}" aria-controls="card-members">${X.icon('chevron-right',10)}<span class="section-title">Made of</span>${group ? `<span class="n">${members.length}</span>` : ''}</button>`
+      + `<span class="member-share" title="Mean share of ${esc(X.UNIT)} time">Share</span>`
+      + (group ? `<button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">${X.icon('plus',14)}</button>` : '')
+      + `</div><div class="members" id="card-members">${rows.join('')}</div></section>`;
   }
 
   // Its share against the unit's time, both halves, one dot per unit: whether it is what makes long units long.
@@ -201,7 +262,7 @@
     const step = ymax > 0.5 ? 0.25 : ymax > 0.2 ? 0.1 : ymax > 0.08 ? 0.05 : ymax > 0.04 ? 0.02 : 0.01;
     const y1 = Math.ceil(ymax / step) * step;
     const Xp = (x) => L + (x - xmin) / (xmax - xmin) * (W - L - Rt), Yp = (y) => Tp + (1 - y / y1) * (H - Tp - B);
-    const out = [`<p class="section-title">Share against ${esc(X.UNIT)} time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Its share of each ${esc(X.UNIT)} span against that span's time">`];
+    const out = [`<section class="card-chart"><p class="section-title">Share against ${esc(X.UNIT)} time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Its share of each ${esc(X.UNIT)} span against that span's time">`];
     for (let y = 0; y <= y1 + 1e-9; y += step) {
       out.push(`<path d="M${L} ${n1(Yp(y))}H${W - Rt}" stroke="${T.grid}"/>`);
       out.push(X.txt(L - 6, Yp(y), y ? `${Math.round(y * 100)}%` : '0', { anchor: 'end', base: 'central', fill: T.muted, size: 10.5, tabular: true }));
@@ -216,7 +277,7 @@
       for (const [h, x, y] of pts) if (h === hk) d += `M${n1(Xp(x))} ${n1(Yp(y))}h0`;
       if (d) out.push(`<path d="${d}" stroke="${T[hk]}" stroke-width="2.6" stroke-opacity="${hk === 'right' ? 0.9 : 0.3}" stroke-linecap="round" fill="none"/>`);
     }
-    out.push('</svg>');
+    out.push('</svg></section>');
     return out.join('');
   }
 
@@ -235,7 +296,7 @@
     ymin = Math.floor(ymin * 2) / 2; ymax = Math.ceil(ymax * 2) / 2;
     const x1 = Math.max(1, Math.ceil(xmax * 4) / 4);
     const Xp = (x) => L + x / x1 * (W - L - Rt), Yp = (y) => Tp + (ymax - y) / (ymax - ymin) * (H - Tp - B);
-    const out = [`<p class="section-title">Runs against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Runs against time for each ${esc(X.UNIT)} span">`,
+    const out = [`<section class="card-chart"><p class="section-title">Runs against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Runs against time for each ${esc(X.UNIT)} span">`,
       `<defs><clipPath id="sc"><rect x="${L}" y="${Tp}" width="${W - L - Rt}" height="${H - Tp - B}"/></clipPath></defs>`];
     for (let e = Math.ceil(ymin); e <= ymax; e++) {
       out.push(`<path d="M${L} ${n1(Yp(e))}H${W - Rt}" stroke="${T.grid}"/>`);
@@ -261,10 +322,10 @@
       for (const [h, x, y] of pts) if (h === hk) d += `M${n1(Xp(x))} ${n1(Yp(y))}h0`;
       if (d) out.push(`<path d="${d}" stroke="${T[hk]}" stroke-width="2.6" stroke-opacity="${hk === 'right' ? 0.9 : 0.3}" stroke-linecap="round" fill="none"/>`);
     }
-    out.push('</g>', ...labels, '</svg>');
+    out.push('</g>', ...labels, '</svg></section>');
     return out.join('');
   }
 
-  X.panel = { init, render: renderChip, renderCard, closeCard };
+  X.panel = { init, render: renderChip, renderCard, placeCard, closeCard };
   X.openCard = openCard;
 })();

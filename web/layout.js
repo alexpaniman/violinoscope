@@ -1425,6 +1425,7 @@
     fresh: change(fresh),
     reset: change(() => load(saved()?.layout)),
     shown,
+    isHidden: id => !!node(id)?.hidden,
     parentOf,
     modelParent,
     treeOf,

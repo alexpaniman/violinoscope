@@ -67,6 +67,7 @@
     else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
+    if (S.card !== null) X.panel.placeCard();
     if (X.edit.open) X.edit.renderList(false);
     if (!$('rangecard').hidden) { placeCard(); renderCard(); }
   };
