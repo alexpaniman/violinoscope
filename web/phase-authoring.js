@@ -96,22 +96,31 @@
       byPattern.set(main,index);
       return index;
     }
-    function statistics(parent,times,available,delta,mode,stat) {
-      const base=mode==='parent' && parent!==X.ROOT2 ? msOf(parent) : null;
+    function addPattern(times, index, pattern, factor=1) {
+      const entries=index.get(pattern) || [];
+      for (let k=0;k<entries.length;k+=2) times[entries[k]]+=entries[k+1]*factor;
+    }
+    function patternTimes(main, subset) {
+      const times=new Float64Array(units.length), index=durations(main);
+      for (const p of subset) addPattern(times,index,p);
+      return times;
+    }
+    function statistics(parent,times,available,delta,mode,stat,recordedParent=null) {
+      const base=mode==='parent' && parent!==X.ROOT2 ? recordedParent ?? msOf(parent) : null;
       const denominator=mode==='ms' ? null : mode==='share' ? i=>units[i].L/1000 :
         i=>base ? base[i]+(delta?.[i] || 0) : NaN;
       return sideUnits.map(side=>X.phaseStats.summarize(side,mode,stat,i=>times[i],denominator,available).value);
     }
-    function forest(parent) {
+    function scope(parent) {
       if (forests.has(parent)) return forests.get(parent);
       const projection = parent === X.ROOT2;
       const plan = plans.get(tree.analysis.get(parent));
       const group = tree.get(parent)?.group !== undefined;
-      const anchors = new Set(plan?.matches.get(parent) || []);
+      const anchors = new Set(plan?.present.get(parent) || []);
       if (group) {
         const bases = tree.bases(parent);
         for (const member of tree.frontier(parent))
-          for (const r of plan.matches.get(member.id) || [])
+          for (const r of plan.present.get(member.id) || [])
             if (bases.has(routes[r].name)) anchors.add(r);
       }
       const main = tree.analysis.get(parent) === 'main';
@@ -133,13 +142,46 @@
           name,
           label: name === V.GAP ? 'Not covered by spans' : name,
           existingId: existing.get(name),
+          addedId: existing.get(name) ?? (plan?.selected[route.id] ? plan.owners[route.id] : null),
+          anchor: anchors.has(route.id) ? route.id : container?.anchor ?? route.parent,
+          patterns: [],
+          weight: 0,
           pick: atAnchor || existing.has(name) || tree.get(parent)?.span === name ? null : V.pick(name),
           children: [],
         };
         entries.set(route.id, row);
         (container?.children || roots).push(row);
       }
-      const sort = (rows) => rows.sort((a, b) => compare(a.label, b.label) || a.route - b.route);
+      // A recorded route contributes once per interval, even when two instances overlap.
+      // A projection may outlive its parent. Only their intersection belongs in this column.
+      const scopePatterns=[];
+      for (let p=0;p<patterns.length;p++) {
+        const weight=seen[0].duration[p]+seen[1].duration[p];
+        if (!weight) continue;
+        const active=new Set(patterns[p].map(occurrenceRoute));
+        let inScope=false;
+        for (const r of active) {
+          if (anchors.has(r)) inScope=true;
+          const row=entries.get(r);
+          if (!row || (!projection && !active.has(row.anchor))) continue;
+          row.patterns.push(p);
+          row.weight+=weight;
+        }
+        if (inScope) scopePatterns.push(p);
+      }
+      let scopeTimes;
+      const values=new Map();
+      function recorded(row,mode,stat) {
+        const key=JSON.stringify([row.route,mode,stat]);
+        if (!values.has(key)) {
+          if (mode==='parent' && !projection) scopeTimes ||= patternTimes(main,scopePatterns);
+          values.set(key,statistics(parent,patternTimes(main,row.patterns),availability([row.route],row.name),
+            null,mode,stat,scopeTimes));
+        }
+        return values.get(key);
+      }
+      const sort = (rows) => rows.sort((a,b)=>b.weight-a.weight || compare(a.label,b.label) ||
+        compare(pathKey(routes[a.route].path),pathKey(routes[b.route].path)) || Number(routes[a.route].independent)-Number(routes[b.route].independent));
       for (const row of entries.values()) sort(row.children);
       if (group) {
         // Adding a name can change the base of a union. Keep the whole selection
@@ -160,12 +202,12 @@
             row.children = scoped(row.children);
             if (fits(row)) return [row];
             row.pick=null;
-            return row.children.length ? [row] : [];
+            return row.children.length || row.addedId ? [row] : [];
           });
         }
         roots.splice(0, roots.length, ...scoped(roots));
       }
-      const result = sort(roots);
+      const result = {roots:sort(roots),recorded};
       forests.set(parent, result);
       return result;
     }
@@ -201,7 +243,9 @@
             ? trial.plan(routes, context)
             : trial.plan(routes, context, before?.plan, index.changed(changed));
       } catch (e) {
-        return { error: e.message, sides: [], transfers: [], retained: [], routes: [], paths: [] };
+        const result={ error: e.message, sides: [], transfers: [], retained: [], routes: [], paths: [] };
+        previews.set(key,result);
+        return result;
       }
       const present = plan?.present.get(id) || [],
         matches = (remove ? before?.plan : plan)?.matches.get(id) || [];
@@ -296,18 +340,13 @@
         display(mode,stat,kind='candidate',owner=null) {
           const key=JSON.stringify([kind,owner,mode,stat]);
           if (!summaries.has(key)) {
-            const times=new Float64Array(units.length);
-            const index=durations(main);
-            function add(target,p,factor) {
-              const entries=index.get(p) || [];
-              for(let k=0;k<entries.length;k+=2) target[entries[k]]+=entries[k+1]*factor;
-            }
             const subset=kind==='candidate' ? selectedPatterns :
               (kind==='retained' ? retainedPatterns : transferPatterns).get(owner) || [];
-            for(const p of subset) add(times,p,1);
+            const times=patternTimes(main,subset);
             if (!delta && mode==='parent' && changedParent.length) {
               delta=new Float64Array(units.length);
-              for(const [p,factor] of changedParent) add(delta,p,factor);
+              const index=durations(main);
+              for(const [p,factor] of changedParent) addPattern(delta,index,p,factor);
             }
             observed ||= remove ? X.layout.availability(id) : availability(present,name);
             summaries.set(key,statistics(parent,times,observed,delta,mode,stat));
@@ -358,7 +397,8 @@
       prune(state.main);
       return state;
     }
-    return { forest, preview, current, suggest: suggestedLayout };
+    return { forest:parent=>scope(parent).roots, recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+      preview, current, suggest: suggestedLayout };
   };
 
   // Score recorded paths on each filled side before choosing a small set of splits.
