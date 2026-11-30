@@ -29,7 +29,10 @@ def fixture(folder):
                 span('Alpha',shared,start+6,start+16)
                 deep=span('Beta',shared,start+18,end-6)
                 if name=='Left':
-                    for k in range(48): deep=span(f'Deep {k:02}',deep,19,33)
+                    for k in range(48):
+                        # Odd units leave one microsecond of self time on Deep 46.
+                        end=32.999 if k==47 and i%2 else 33
+                        deep=span(f'Deep {k:02}',deep,19,end)
             for item in trace.spans: out.write(json.dumps(item)+'\n')
     subprocess.run([sys.executable,str(ROOT/'violinoscope.py'),str(file),'--unit','Request','-o',str(folder/'out')],check=True,capture_output=True)
     return (folder/'out/index.html').as_uri()
@@ -49,12 +52,12 @@ async def check_colors(page):
       window.phaseColors=[a,b].map(id=>TX.T.cols[TX.data.columnIndex.get(id)]);
       TX.select(null);TX.go('timeline','chart');const t=TX.nav.model().start[0];TX.nav.set(t,t+100);}""")
     # Sample near the bottom of a bar, below its text. The chart keeps the recorded order.
-    sample="""([mode,points,depth])=>{
+    sample="""([mode,points,depth,anchor="Left"])=>{
       const c=document.querySelector('#flame-canvas'),ctx=c.getContext('2d'),
         sx=c.width/c.clientWidth,sy=c.height/c.clientHeight,top=TX.contentTop()+26;
       let y=top+6+15+12, x=f=>16+f*(c.clientWidth-36);
       if (mode==='profile') {
-        const bar=TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Left');
+        const bar=TX.flame.profileModel().sync.rects.find(b=>b.node.name===anchor);
         y=top+8+(depth ?? bar.depth)*15+3;
         x=f=>16+(bar.x0+f*(bar.x1-bar.x0))*(c.clientWidth-36);
       }
@@ -74,23 +77,57 @@ async def check_colors(page):
     fill=await bar.evaluate("el=>el.style.background")
     assert 'linear-gradient' in fill and '12.5%' in fill and '87.5%' in fill,fill
     await page.evaluate("TX.go('profile','flame')")
+    root,unowned=await page.evaluate("[TX.T.scheme==='dark' ? '#4a505a' : '#a9b0ba',TX.T.unowned]")
     for selected in [None,0]:
         await page.evaluate('(i)=>TX.select(i)',selected)
         await after_paint()
-        colors=await page.evaluate(sample,['profile',[.10,.50,.90]])
-        assert colors==[b,b,a],('profile',selected,colors,[b,b,a])
-        # At the same x, root and parent use their child's color. A self-time
-        # pocket after Shared belongs to Left all the way up to the root.
-        for depth,points,expected in [(0,[.1,.5,.9],[b,b,a]),(2,[.1,.5],[b,b])]:
-            assert await page.evaluate(sample,['profile',points,depth])==expected
-        bar=await page.evaluate("TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Left').w")
-        assert bar==40*(8 if selected is None else 1)
+        for depth,points,color in [(0,[.1,.5,.9],root),(1,[.1,.5,.9],a),(2,[.1,.5],b)]:
+            colors=await page.evaluate(sample,['profile',points,depth])
+            assert colors==[color]*len(points),('merged',selected,depth,colors,color)
+        mini=await page.evaluate("""()=>{
+          const h=TX.flame.profileModel(),bar=h.sync.rects.find(b=>b.node.name==='Left');
+          const c=document.createElement('canvas');
+          c.width=400;c.height=(h.sync.maxDepth+1)*3+6;
+          const ctx=c.getContext('2d');TX.flame.drawMini(ctx,c.width,c.height,TX.T);
+          return [.1,.5,.9].map(f=>{
+            const x=(bar.x0+f*(bar.x1-bar.x0))*c.width/h.extent;
+            const rgb=ctx.getImageData(x,3+bar.depth*3,1,1).data.slice(0,3);
+            return '#'+Array.from(rgb,v=>v.toString(16).padStart(2,'0')).join('');
+          });
+        }""")
+        assert mini==[a]*3,('minimap',selected,mini,a)
+        width,parts=await page.evaluate("""()=>{
+          const h=TX.flame.profileModel(),bar=h.sync.rects.find(b=>b.node.name==='Left');
+          const mix=h.mix ? h.mix(bar.k) : bar.node.mix;
+          return [bar.w,[...mix.values()].sort((a,b)=>a-b)];
+        }""")
+        units=8 if selected is None else 1
+        assert width==40*units and parts==[10000*units,30000*units],(width,parts)
+        await page.mouse.move(*(await bar_point(page,'Left')))
+        tip=await page.locator('#tip').inner_text()
+        assert tip.splitlines()[0]=='Left' and f'Shared · {30*units} ms' in tip,tip
     await page.evaluate("""()=>{TX.select(null);TX.layout.fresh();
       TX.layout.add(['~pick:Left','~pick:Alpha'],'Request');TX.spans.pick('Shared');TX.go('profile','callers');}""")
     await after_paint()
-    for depth in [0,1,2]:
+    for depth,color in [(0,root),(1,a),(2,unowned)]:
         colors=await page.evaluate(sample,['profile',[.1,.5,.9],depth])
-        assert colors==[a,a,b],(depth,colors,[a,a,b])
+        assert colors==[color]*3,('callers',depth,colors,color)
+    wrapper,child=await page.evaluate("""()=>{TX.layout.fresh();
+      const ids=TX.layout.add(['~pick:Deep 46','~pick:Deep 47'],'Request');
+      TX.spans.pick('Deep 45');TX.go('profile','callees');
+      return ids.map(id=>TX.T.cols[TX.data.columnIndex.get(id)]);
+    }""")
+    for selected in [0,1]:
+        await page.evaluate('(i)=>TX.select(i)',selected)
+        await after_paint()
+        for anchor,color in [('Deep 46',wrapper),('Deep 47',child)]:
+            colors=await page.evaluate(sample,['profile',[.1,.5,.9],None,anchor])
+            assert colors==[color]*3,('callees',selected,anchor,colors,color)
+        times=await page.evaluate("""()=>{
+          const bar=TX.flame.profileModel().sync.rects.find(b=>b.node.name==='Deep 46');
+          return [...bar.node.mix.values()].sort((a,b)=>a-b);
+        }""")
+        assert times==([14000] if selected==0 else [1,13999]),(selected,times)
     await page.evaluate("TX.spans.pick(null)")
     await page.evaluate('TX.select(null);TX.layout.fresh()')
 

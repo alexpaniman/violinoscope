@@ -387,7 +387,6 @@
       const raw = X.rawSpans(i), nameId = raw.names.indexOf(name);
       if (nameId < 0) continue;
       const {flat:f,flow,names} = raw, rows = f.length/5;
-      const recordFrame=X.layout.colors.frameWriter(i,raw);
       const parent = r=>f[r*5+1], nm = r=>names[f[r*5]], part = r=>X.layout.partOfRow(i,r);
       for (let r = 0; r < rows; r++) {
         if (f[r*5] !== nameId) continue;
@@ -408,11 +407,10 @@
           if (q<0 || flow.root[q]!==flow.root[r]) break;
           c=child(c,nm(q),part(q));
         }
-        // In a callers graph an occurrence ends at its outermost caller.
-        addFocus(c.selfMix ||= new Map());
         const origin = parent(flow.root[r]);
         if (origin >= 0) origins.add(nm(origin));
-        count(callees,dur,async); recordFrame(callees,r);
+        count(callees,dur,async);
+        addFocus(callees.mix ||= new Map());
         const at = new Map([[r, callees]]);
         for (let q = r + 1; q < rows && parent(q) >= r; q++) {
           let d;
@@ -423,7 +421,8 @@
             if (!flows.has(path)) flows.set(path, {key:path, origin:nm(parent(q)), tree:node(nm(q),part(q))});
             d = flows.get(path).tree;
           } else d = child(at.get(parent(q)), nm(q), part(q));
-          count(d,f[q*5+3]/1000,flow.root[q]>0); recordFrame(d,q);
+          count(d,f[q*5+3]/1000,flow.root[q]>0);
+          X.layout.colors.accumulate(d.mix ||= new Map(),i,q,raw);
           at.set(q, d);
         }
       }

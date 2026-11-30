@@ -62,51 +62,19 @@
       for (let j=lo*3;j<list.length && list[j]<end;j+=3)
         emit(Math.max(start,list[j]),Math.min(end,list[j+1]),list[j+2]);
     }
-    function measure(i,r,raw,start,end,credit) {
-      let neutral=end-start;
-      visit(i,r,start,end,(a,b,part)=>{credit(part,b-a); neutral-=b-a;},raw);
-      if (neutral>0) credit(-1,neutral);
-    }
-    const add=(map,part,us)=>map.set(part,(map.get(part)||0)+us);
     function accumulate(target,i,r,raw=X.rawSpans(i)) {
-      const start=raw.flat[r*5+2];
-      measure(i,r,raw,start,start+raw.flat[r*5+3],(part,us)=>add(target,part,us));
+      const start=raw.flat[r*5+2], dur=raw.flat[r*5+3];
+      const add=(part,us)=>target.set(part,(target.get(part)||0)+us);
+      let neutral=dur;
+      visit(i,r,start,start+dur,(a,b,part)=>{add(part,b-a);neutral-=b-a;},raw);
+      if (neutral>0) add(-1,neutral);
       return target;
-    }
-    // In a merged stack the children have their own slots. Only the time outside
-    // their union needs a separate color on this frame. Other flows have their own chart.
-    function frameWriter(i,raw) {
-      const {flat,flow}=raw, children=new Map();
-      const start=r=>flat[r*5+2], end=r=>start(r)+flat[r*5+3];
-      for (let r=0;r<flow.root.length;r++) {
-        const p=flat[r*5+1];
-        if (p<0 || flow.start[r] || flat[r*5+3]<=0) continue;
-        if (!children.has(p)) children.set(p,[]);
-        children.get(p).push(r);
-      }
-      return (node,r)=>{
-        const full=node.mix ||= new Map(), self=node.selfMix ||= new Map();
-        const kids=children.get(r), a=start(r), b=end(r);
-        if (!kids) {
-          measure(i,r,raw,a,b,(part,us)=>{add(full,part,us);add(self,part,us);});
-          return;
-        }
-        accumulate(full,i,r,raw);
-        const credit=(part,us)=>add(self,part,us);
-        let cursor=a;
-        for (const child of kids.sort((x,y)=>start(x)-start(y))) {
-          if (cursor>=b) break;
-          if (start(child)>cursor) measure(i,r,raw,cursor,Math.min(b,start(child)),credit);
-          cursor=Math.max(cursor,end(child));
-        }
-        if (cursor<b) measure(i,r,raw,cursor,b,credit);
-      };
     }
     function describe(mix) {
       if (!mix) return [];
       return [...mix].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([part,us])=>
         (part<0 ? 'Unassigned' : X.data.columns[part].label)+' · '+X.fmtMs(us/1000));
     }
-    return {visit,accumulate,frameWriter,describe};
+    return {visit,accumulate,describe};
   };
 })();

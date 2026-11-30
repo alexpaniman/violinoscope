@@ -49,7 +49,7 @@ Use **+** to explore. Drag to reorder, group siblings or extract a span to a hig
 
 The **+** picker starts at the selected phase. For a group, it starts at the recorded spans that define the group. Expand a branch or search within it. The two half-violin symbols show which side each value belongs to. The values use the unit and statistic selected in Phases. Hover or focus a row to see which phases supply time. Hover over a violin to see where that time returns when you remove it. Use the horizontal scrollbar or Shift-scroll to reach more columns.
 
-The flame chart and waterfall color each interval by its visible phase. Open **Flame graph → Merged** to see call paths with the heaviest child first. Each child carries its phase color through the rows above it. The remaining width shows the parent’s own work. **Compare** uses color for speedup. The dataset control shows the active datasets. Open it to assign a display role to any dataset.
+The flame chart and waterfall color each interval by its visible phase. Open **Flame graph → Merged** to see call paths with the heaviest child first. Each bar has one color from its call path’s visible phase. Hover over a bar to see how its time splits between phases. **Compare** uses color for speedup. The dataset control shows the active datasets. Open it to assign a display role to any dataset.
 
 **Layouts → Suggest layout** creates an editable preset from the selected datasets. It uses recorded names and favors phases with a large time share, peaks in slow units, or a large left/right difference. You can switch back to your previous layout in the same menu.
 
