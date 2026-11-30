@@ -185,7 +185,7 @@
   }
   function renderHead() {
     const modes=menu.dataset.ancestors ? '' : `<div class="seg add-mode" role="group" aria-label="Add or reveal"><button type="button" data-mode="spans" aria-pressed="${mode === 'spans'}">Spans</button><button type="button" data-mode="hidden" aria-pressed="${mode === 'hidden'}">Hidden</button></div>`;
-    const sides=['left','right'].map(side=>`<button type="button" data-picker-side="${side}">${X.glyph(side,X.T[side])}${side==='left'?'Left':'Right'}<span></span></button>`).join('');
+    const sides=['left','right'].map(side=>`<button type="button" data-picker-side="${side}">${X.glyph(side,X.T[side])}<span></span></button>`).join('');
     menu.querySelector('.add-head').innerHTML = modes+
       '<div class="seg picker-sides" role="group" aria-label="Browse call paths" hidden>'+sides+'</div>'+
       `<input data-filter type="search" autocomplete="off" spellcheck="false" placeholder="${menu.dataset.ancestors ? 'Find hidden parents' : 'Find in ' + esc(X.layout.label(under))}" aria-label="${mode === 'hidden' ? 'Find hidden items' : 'Find a span'}" value="${esc(query)}">`;
@@ -198,7 +198,8 @@
     if(!group.hidden) for(const button of group.children) {
       const side=button.dataset.pickerSide, label=names[side];
       button.setAttribute('aria-pressed',side===pickerSide);
-      button.title=label;
+      button.title=(side==='left' ? 'Left' : 'Right')+' · '+label;
+      button.setAttribute('aria-label',button.title);
       button.querySelector('span').textContent=label;
     }
   }
