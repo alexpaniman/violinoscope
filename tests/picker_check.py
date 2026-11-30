@@ -62,6 +62,10 @@ async def main():
             names=menu.locator('.tree-row .nm')
             left_side=menu.locator('[data-picker-side=left]')
             right_side=menu.locator('[data-picker-side=right]')
+            for side,label in [('Left','A'),('Right','B')]:
+                button=menu.get_by_role('button',name=f'{side} · {label}',exact=True)
+                assert await button.inner_text()==label
+                assert await button.locator('svg').is_visible()
             assert await left_side.get_attribute('aria-pressed')=='true'
             before=await page.evaluate('[TX.layout.state(),{...TX.S.side}]')
             assert (await names.all_text_contents())[:2]==['Right','Left']
