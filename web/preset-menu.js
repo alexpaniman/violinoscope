@@ -64,7 +64,7 @@
       if (!menu.hidden) return close();
       menu.hidden=false; button.setAttribute('aria-expanded','true'); render(true);
       if (!e.detail && library!==menu) (library.querySelector('.layout-choice[aria-pressed=true]') ||
-        menu.querySelector('select') || library.querySelector('button'))?.focus();
+        menu.querySelector('input[type=radio]:checked') || library.querySelector('button'))?.focus();
     };
     menu.onclick=e=>{
       const b=e.target.closest('button'); if (!b) return;

@@ -211,22 +211,25 @@
       const symbol = glyph(role,color), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(id);
       let row=datasetRows.get(id);
       if (!row) {
-        row=document.createElement('label');
+        row=document.createElement('div');
         row.className='dataset-role';
-        row.innerHTML='<span class="role-symbol"></span><span class="name">'+esc(name)+'</span><span class="n"></span>'+
-          '<select aria-label="'+esc(name)+'" data-g="'+esc(id)+'">'+Object.entries(X.report.roles).map(([value,label]) =>
-            '<option value="'+value+'">'+esc(label)+'</option>').join('')+'</select>';
+        row.dataset.g=id;
+        row.setAttribute('role','radiogroup');
+        row.setAttribute('aria-label',name);
+        const choices=Object.entries(X.report.roles).map(([value,label]) =>
+          `<label class="dataset-choice" title="${esc(label)}"><input type="radio" name="dataset-role:${esc(id)}" value="${value}" aria-label="${esc(label)}">${glyph(value,'currentColor')}</label>`);
+        row.innerHTML=`<span class="name">${esc(name)}</span><span class="n"></span><div class="role-options">${choices.join('')}</div>`;
         $('dataset-roles').appendChild(row);
         datasetRows.set(id,row);
       }
       row.title=excluded ? title+' · Excluded from comparison' : title;
       row.classList.toggle('compare-excluded',excluded);
       if (row.dataset.symbol!==role+color) {
-        row.firstElementChild.innerHTML=symbol;
+        row.querySelector(`input[value="${role}"]`).checked=true;
+        row.style.setProperty('--role-color',color);
         row.dataset.symbol=role+color;
       }
       row.querySelector('.n').textContent=count;
-      row.querySelector('select').value=role;
       if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
         symbol+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
     }
@@ -746,9 +749,9 @@
     }, { passive: false });
 
     $('dataset-roles').addEventListener('change', e => {
-      const control = e.target.closest('select[data-g]');
+      const control = e.target.closest('input[type=radio]');
       if (!control) return;
-      S.side[control.dataset.g] = control.value;
+      S.side[control.closest('.dataset-role').dataset.g] = control.value;
       const sides = Object.values(S.side);
       if (!sides.includes('left') || !sides.includes('right')) S.compareFlame = false;
       X.report.changed();
