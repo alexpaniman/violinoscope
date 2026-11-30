@@ -1,7 +1,7 @@
 // Named libraries share one menu. The caller owns its entries and their contents.
 (function () {
   const X = window.TX;
-  X.presetMenu = function ({button, menu, prefix, title, entries, active, choose, rename, remove, reorder, actions, note, toggleLock}) {
+  X.presetMenu = function ({button, menu, library=menu, prefix, title, entries, active, choose, rename, remove, reorder, actions, note, toggleLock}) {
     const attr = action => 'data-'+prefix+'-'+action;
     const find = (action,i) => menu.querySelector(`[${attr(action)}="${i}"]`);
     const close = () => { menu.hidden=true; button.setAttribute('aria-expanded','false'); };
@@ -9,13 +9,13 @@
       if (menu.hidden) return;
       const box=button.getBoundingClientRect();
       menu.style.top=(box.bottom+6)+'px';
-      menu.style.left=X.clamp(box.right-menu.offsetWidth,8,Math.max(8,innerWidth-menu.offsetWidth-8))+'px';
+      menu.style.left=X.clamp(library===menu ? box.right-menu.offsetWidth : box.left,8,Math.max(8,innerWidth-menu.offsetWidth-8))+'px';
       menu.style.maxHeight=Math.max(60,innerHeight-box.bottom-14)+'px';
     }
     const iconButton = (action,icon,label,i='',disabled=false) => `<button type="button" class="quiet-btn" ${disabled?'disabled':''} ${attr(action)}="${i}" aria-label="${X.esc(label)}" title="${X.esc(label)}">${X.icon(icon)}</button>`;
     let html='', drag=null;
     function render(force=false) {
-      if (menu.hidden || (!force && (drag || menu.querySelector('input')))) return;
+      if (menu.hidden || (!force && (drag || library.querySelector('input')))) return;
       const list=entries(), message=note?.(), selected=active();
       const rows=list.map((item,i)=>`<div class="layout-row${item.id===selected?' on':''}" ${attr('row')}="${i}">
         <span class="layout-grip" ${attr('drag')}="${i}" title="Drag to reorder · Alt+↑/↓ on the name">${X.icon('grip-vertical')}</span>
@@ -25,11 +25,13 @@
       const commands=actions();
       const footer=commands.filter(command=>command[4]).map(([name,icon,label])=>
         `<button type="button" class="text-btn preset-action" ${attr(name)}>${X.icon(icon,14)}${X.esc(label)}</button>`).join('');
-      const next=`<div class="layout-head"><b>${title}</b>${commands.filter(command=>!command[4]).map(([name,icon,label])=>iconButton(name,icon,label)).join('')}${iconButton('close','x','Close '+title.toLowerCase())}</div>
+      const next=`<div class="layout-head"><b>${title}</b>${commands.filter(command=>!command[4]).map(([name,icon,label])=>iconButton(name,icon,label)).join('')}${library===menu ? iconButton('close','x','Close '+title.toLowerCase()) : ''}</div>
         <div class="layout-list">${rows}</div>${footer}${message?'<p class="layout-note">'+X.esc(message)+'</p>':''}`;
       if (force || next!==html) {
-        const scroll=menu.querySelector('.layout-list')?.scrollTop || 0;
-        menu.innerHTML=html=next; menu.querySelector('.layout-list').scrollTop=scroll;
+        const scroll=library.querySelector('.layout-list')?.scrollTop || 0;
+        const focused=library.querySelector('.layout-choice:focus')?.getAttribute(attr('load'));
+        library.innerHTML=html=next; library.querySelector('.layout-list').scrollTop=scroll;
+        if (focused!=null) find('load',focused)?.focus({preventScroll:true});
       }
       place();
     }
@@ -41,16 +43,16 @@
       field.setAttribute('aria-label',prefix==='layout'?'Layout name':'Preset name');
       choice.replaceWith(field);
       let done=false;
-      function finish(cancel) {
+      function finish(cancel,focus=true) {
         if (done) return;
         done=true;
         if (!cancel && field.value.trim()) rename(id,field.value.trim());
-        render(true); find('load',i)?.focus({preventScroll:true});
+        render(true); if (focus) find('load',i)?.focus({preventScroll:true});
       }
       field.onkeydown=e=>{
         if (e.key==='Escape' || e.key==='Enter') { e.preventDefault();e.stopPropagation();finish(e.key==='Escape'); }
       };
-      field.onblur=()=>finish(false);
+      field.onblur=()=>finish(false,false);
       field.focus({preventScroll:true});field.scrollIntoView({block:'nearest'});field.select();
     }
     function move(from,to) {
@@ -58,9 +60,11 @@
       reorder(from,to); render(true);
       find('load',to)?.focus({preventScroll:true});
     }
-    button.onclick=()=>{
+    button.onclick=e=>{
       if (!menu.hidden) return close();
       menu.hidden=false; button.setAttribute('aria-expanded','true'); render(true);
+      if (!e.detail && library!==menu) (library.querySelector('.layout-choice[aria-pressed=true]') ||
+        menu.querySelector('select') || library.querySelector('button'))?.focus();
     };
     menu.onclick=e=>{
       const b=e.target.closest('button'); if (!b) return;
@@ -110,7 +114,14 @@
     }
     menu.onpointerup=e=>finishDrag(e,true);
     menu.onlostpointercapture=menu.onpointercancel=e=>finishDrag(e,false);
-    document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target)&&!button.contains(e.target))close();});
+    button.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && !menu.hidden) { e.stopPropagation(); close(); }
+    });
+    function dismissOutside(e) {
+      if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) close();
+    }
+    document.addEventListener('pointerdown',dismissOutside);
+    document.addEventListener('focusin',dismissOutside);
     window.addEventListener('resize',place);
     return {render,edit,close};
   };

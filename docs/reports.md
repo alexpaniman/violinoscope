@@ -28,13 +28,13 @@ Minimal `comparison.report.json` (paths are relative to this file):
 }
 ```
 
-The toolbar shows the active datasets in manifest order. Open the dataset control to see all datasets. Give each dataset a unique full display name.
+The toolbar shows the current preset and active datasets in manifest order. Open this control to choose a preset and edit individual dataset roles in the same panel. Give each dataset a unique full display name.
 An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Use the selector next to each dataset to choose
 left fill, right fill, left outline, right outline, dots, or disabled. Each filled side pools its
 recordings. Each outline has its own distribution and colour. Solid curves show measured values.
 A dashed curve of the same colour shows a changed what-if distribution.
 
-The menu before the unit time control selects a dataset preset. A preset stores its dataset
+A dataset preset stores its dataset
 assignments and flame graph mode. The dataset and phase layout libraries use the same controls.
 Use the grip to drag an entry or focus its name and press Alt+Up or Alt+Down. Use F2 to rename
 it. The browser saves both libraries locally. Download the HTML to carry the dataset presets and current layout to another browser.

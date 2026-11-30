@@ -70,8 +70,10 @@
     const match = views.find(v => v.id === selected && sameRoles(v,state)) || views.find(v => sameRoles(v,state));
     if (match) selected = match.id;
     matchId=match?.id ?? null;
-    selector.querySelector('span').textContent=match?.name || 'Custom';
-    selector.hidden=groups.length<2 && !views.length;
+    const label=X.$('dataset-preset-name');
+    label.textContent=views.length ? match?.name || 'Custom' : '';
+    label.title=label.textContent;
+    label.hidden=!views.length;
     menuUI?.render();
   }
   function create(copy) {
@@ -93,7 +95,7 @@
       apply(saved.current);
     } else if (views.length) select(views[0].id, false);
     menuUI=X.presetMenu({
-      button:selector,menu:X.$('dataset-menu'),title:'Dataset presets',prefix:'preset',
+      button:selector,menu:X.$('dataset-menu'),library:X.$('dataset-library'),title:'Presets',prefix:'preset',
       entries:()=>views,active:()=>matchId,choose:id=>{select(id);persist();},
       rename:(id,name)=>{views.find(v=>v.id===id).name=name;persist();refresh();},
       remove:id=>{views=views.filter(v=>v.id!==id);if(selected===id)selected=null;refresh();persist();},
