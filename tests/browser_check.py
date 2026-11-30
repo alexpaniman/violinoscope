@@ -258,6 +258,54 @@ async def main():
         await page.evaluate("TX.go('violins');TX.layout.fresh()")
         await page.click('#layouts');await page.click('[data-layout-clear]')
         assert await page.evaluate('TX.layout.state().main.children.length')==0
+        group = await page.evaluate("""() => {
+            const layout = TX.layout, root = layout.rootKey();
+            return layout.addGroup(layout.candidates(root).slice(0, 2).map(row => row.id), root, 'Compilation phases');
+        }""")
+        col = await page.evaluate('id => TX.violins.G.p.cols.findIndex(col => col.id === id)', group)
+        await page.locator(f'[data-col="{col}"]').click()
+        await page.locator('#card-pop').wait_for()
+        heading = await page.locator('.made .section-title').bounding_box()
+        detail = page.locator('#card-pop')
+        first = detail.locator('.member').first
+        share_header = await detail.locator('.member-share').bounding_box()
+        share = await first.locator('.pct').bounding_box()
+        assert abs((share['x'] + share['width']) - (share_header['x'] + share_header['width'])) < 1
+        add = await detail.locator('[data-made-add]').bounding_box()
+        remove = await first.locator('[data-member-remove]').bounding_box()
+        assert (add['x'], add['width']) == (remove['x'], remove['width'])
+        assert (await first.locator('.input-label').bounding_box())['x'] == heading['x']
+        title = detail.locator('.title-edit')
+        await title.click()
+        await detail.get_by_role('textbox', name='Name').press('Enter')
+        assert await title.is_visible()
+        await title.click()
+        field = detail.get_by_role('textbox', name='Name')
+        await field.fill('Discard this change')
+        await field.press('Escape')
+        assert await title.inner_text() == 'Compilation phases'
+        toggle = detail.locator('[data-made]')
+        await toggle.focus()
+        await toggle.press('Enter')
+        assert await first.is_hidden() and await toggle.evaluate('el => el === document.activeElement')
+        await toggle.press('Enter')
+        visibility = first.locator('[data-member-visibility]')
+        await visibility.focus()
+        await visibility.press('Enter')
+        assert (await visibility.get_attribute('aria-label')).startswith('Show ')
+        assert await visibility.evaluate('el => el === document.activeElement')
+        await visibility.press('Enter')
+        assert (await visibility.get_attribute('aria-label')).startswith('Hide ')
+        # The open card must follow the plot when the toolbar wraps or the window rotates.
+        for viewport in [{'width': 375, 'height': 640}, {'width': 600, 'height': 320}]:
+            await page.set_viewport_size(viewport)
+            await page.wait_for_function("""() => {
+                const card = document.querySelector('#card-pop'), b = card.getBoundingClientRect();
+                return b.left >= 11 && b.right <= innerWidth - 11 && b.top >= 0 && b.bottom <= innerHeight - 11
+                    && card.scrollWidth === card.clientWidth;
+            }""")
+            await first.locator('[data-member-remove]').scroll_into_view_if_needed()
+            assert await first.locator('[data-member-remove]').is_visible()
         assert not errors,errors
         await browser.close()
     print('Tree menus, drag grouping, undo/redo, movement, hiding, Rest, Made of, offline export and all views passed')
