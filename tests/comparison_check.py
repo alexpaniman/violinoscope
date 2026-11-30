@@ -54,9 +54,9 @@ def make_report(path):
 
 async def set_role(page,name,role):
     await page.locator('#comparison-presets').click()
-    field=page.get_by_label(name,exact=True)
-    await field.select_option(role)
-    assert await field.input_value()==role
+    field=page.get_by_role('radiogroup',name=name,exact=True).locator(f'input[value="{role}"]')
+    await field.check()
+    assert await field.is_checked()
     await field.press('Escape')
     assert await page.locator('#comparison-presets').evaluate("el=>el===document.activeElement")
 
@@ -69,19 +69,26 @@ async def check(browser, path):
     await page.wait_for_function('window.TX?.violins?.G')
     select = page.locator('#comparison-presets')
     assert await page.locator('#dataset-preset-name').inner_text() == 'Base'
-    assert await page.locator('#dataset-roles select').count() == 4
+    assert await page.locator('#dataset-roles [role=radiogroup]').count() == 4
     assert await page.locator('#active-datasets .active-dataset').count()==3
     assert 'Other' not in await page.locator('#active-datasets').inner_text()
     await page.locator('#comparison-presets').press('Enter')
     assert await page.get_by_label('Other',exact=True).is_visible()
     assert await page.locator('[data-preset-load="0"]').is_visible()
-    field=page.get_by_label('Other',exact=True)
-    await field.focus()
-    await field.select_option('marker')
+    group=page.get_by_role('radiogroup',name='Other',exact=True)
+    choices=group.get_by_role('radio')
+    assert await choices.count()==6
+    assert await group.locator('.dataset-choice svg').count()==6
+    assert await choices.evaluate_all('els => els.every(e => e.ariaLabel === e.closest("label").title)')
+    off=group.get_by_role('radio',name='Disabled')
+    assert await off.is_checked()
+    await off.press('ArrowLeft')
+    field=group.get_by_role('radio',name='Dots')
+    assert await field.is_checked()
     assert await page.locator('#dataset-preset-name').inner_text()=='Custom'
     assert await field.evaluate('el=>el===document.activeElement')
     await page.locator('[data-preset-load="0"]').click()
-    assert await field.input_value()=='off'
+    assert await off.is_checked()
     await page.locator('#comparison-presets').press('Escape')
     assert await page.get_by_label('Other',exact=True).is_hidden()
     assert await page.locator('#report-views,#report-info').count() == 0
@@ -206,7 +213,7 @@ async def check(browser, path):
     await page.click('[data-prof=compare]')
     v=await page.evaluate('TX.flame.profileModel().sync.rects[0].node.value')
     assert v['independent'] and v['count']==0 and abs(v['speed']-(160/3)/85)<1e-9, v
-    assert await page.locator('#dataset-roles .compare-excluded select[data-g=A]').count()==1
+    assert await page.locator('#dataset-roles .compare-excluded[data-g=A]').count()==1
     assert await page.evaluate("TX.T.left!==TX.T.right && TX.T[TX.sideKey('A')]!==TX.T.left")
     await page.evaluate("TX.select(TX.data.units.findIndex(u=>u.g==='M' && u.l==='q1'))")
     assert await page.evaluate('TX.flame.profileModel().sync.rects.length')==0
@@ -240,14 +247,14 @@ async def check(browser, path):
     await select.click()
     await page.locator('[data-preset-update]').click()
     await page.locator('[data-preset-load="1"]').click()
-    assert await page.get_by_label('P',exact=True).input_value()=='right'
+    assert await page.get_by_label('P',exact=True).locator('input[value=right]').is_checked()
     assert await page.locator('#flame').is_visible()
     await page.reload()
     await page.wait_for_function('window.TX?.violins?.G')
     assert await page.locator('#dataset-preset-name').inner_text()=='Graph'
     await select.click()
     await page.locator('[data-preset-load="2"]').click()
-    assert await page.get_by_label('A',exact=True).input_value()=='right'
+    assert await page.get_by_label('A',exact=True).locator('input[value=right]').is_checked()
     await page.locator('[data-preset-delete="2"]').click()
     assert await page.locator('[data-preset-row]').count()==2
     await page.locator('[data-preset-close]').click()
@@ -271,21 +278,25 @@ async def check(browser, path):
     (path/'copy.html').write_text(blob)
     await page.goto((path/'copy.html').as_uri())
     await page.wait_for_function('window.TX?.violins?.G')
-    assert await page.get_by_label('P',exact=True).input_value()=='rightOutlines'
+    assert await page.get_by_label('P',exact=True).locator('input[value=rightOutlines]').is_checked()
     await select.click()
     assert await page.locator('[data-preset-load="1"]').inner_text()=='Graph'
     # Empty preset libraries and all-disabled datasets still have one usable entry point.
     while await page.locator('[data-preset-delete]').count():
         await page.locator('[data-preset-delete]').last.click()
-    for role in await page.locator('#dataset-roles select').all():
-        await role.select_option('off')
+    for off in await page.get_by_role('radio',name='Disabled',exact=True).all():
+        await off.check()
     assert await page.locator('#dataset-preset-name').is_hidden()
     assert await page.locator('#active-datasets').inner_text()=='No active datasets'
     await page.set_viewport_size({'width':360,'height':520})
     menu=page.locator('#dataset-menu')
     await page.wait_for_function("""()=>{const r=document.querySelector('#dataset-menu').getBoundingClientRect();
       return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight;}""")
-    await menu.locator('select').first.select_option('left')
+    await select.press('Escape')
+    await select.press('Enter')
+    first=menu.get_by_role('radiogroup',name='M',exact=True)
+    assert await first.get_by_role('radio',name='Disabled').evaluate('el=>el===document.activeElement')
+    await first.get_by_role('radio',name='Left fill',exact=True).check()
     await page.locator('[data-preset-new]').click()
     await page.get_by_label('Preset name',exact=True).fill('Only M')
     await page.get_by_label('Preset name',exact=True).press('Enter')
