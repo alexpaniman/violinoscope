@@ -490,7 +490,13 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .quiet-btn.small { width: 22px; height: 22px; font-size: 15px; line-height: 1; }
 .member.out .nm { color: var(--muted); }
 .member .tag { color: var(--muted); font-size: 11px; }
-.add-mode { margin-bottom: 8px; }
+.add-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.add-head input { flex-basis: 100%; }
+.picker-sides { min-width: 0; flex: 0 1 auto; margin-inline-start: auto; max-width: 100%; }
+.picker-sides[hidden] { display: none; }
+.picker-sides button { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.picker-sides svg { flex: none; }
+.picker-sides button span { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
 .section-title .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
 .members { display: flex; flex-direction: column; gap: 1px; overflow: auto; min-height: 0; max-height: 260px; }
 .member { display: grid; grid-template-columns: minmax(0, 1fr) auto 42px; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }
@@ -639,18 +645,14 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 
 /* Recorded call paths and their phase values in the picker. */
 .add-menu { width: min(425px, calc(100% - 24px)); }
-.add-menu[data-sides="2"] { width: min(580px, calc(100% - 24px)); }
 .add-columns, .add-row.tree-row {
   display: grid; grid-template-columns: minmax(0,1fr); column-gap: 10px; align-items: center; padding-inline: 6px;
 }
-.add-menu[data-sides="1"] :is(.add-columns,.tree-row) { grid-template-columns: minmax(0,1fr) minmax(94px, 116px); }
-.add-menu[data-sides="2"] :is(.add-columns,.tree-row) { grid-template-columns: minmax(0,1fr) repeat(2, minmax(86px, 22%)); }
+.add-menu.picker-values :is(.add-columns,.tree-row) { grid-template-columns: minmax(0,1fr) minmax(94px, 116px); }
 .add-columns { position: sticky; top: 0; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--grid);
   padding-block: 3px; color: var(--muted); font-size: 11px; align-items: end; }
 .add-columns[hidden] { display: none; }
 .picker-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1px 5px; text-align: right; }
-.picker-pair + .picker-pair { border-inline-start: 1px solid var(--grid); padding-inline-start: 7px; }
-.picker-side { grid-column: span 2; text-align: center; }
 .picker-name { display: grid; grid-template-columns: 15px minmax(0,1fr); gap: 4px; align-items: center; padding-inline-start: min(calc(var(--depth)*12px),35%); }
 .tree-row label { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .tree-row label:has(input:enabled) { cursor: pointer; }

@@ -16,7 +16,7 @@
     at = null;
   const expanded = new Set();
   let highlightedPaths = new Set();
-  let hoveredRoute = null, selectable = [], pickerSides = [];
+  let hoveredRoute = null, selectable = [], pickerSide = null;
   X.picked = new Set();
   const safely = (fn) => {
     try {
@@ -73,6 +73,12 @@
       }
     };
     menu.onclick = (e) => {
+      const side=e.target.closest('[data-picker-side]');
+      if(side) {
+        pickerSide=side.dataset.pickerSide;
+        renderList();
+        return;
+      }
       const branch=e.target.closest('[data-branch]');
       if(branch) {
         const route=Number(branch.dataset.branch);
@@ -144,6 +150,7 @@
     query = '';
     ticked.clear();
     expanded.clear();
+    pickerSide='left';
     hoveredRoute=null;
     mode = what === 'hidden' ? 'hidden' : 'spans';
     menu.innerHTML =
@@ -177,8 +184,23 @@
     menu.style.transform = `translate(${Math.round(left)}px,${Math.round(top)}px)`;
   }
   function renderHead() {
-    menu.querySelector('.add-head').innerHTML =
-      (menu.dataset.ancestors ? '' : `<div class="seg add-mode" role="group" aria-label="Add or reveal"><button type="button" data-mode="spans" aria-pressed="${mode === 'spans'}">Spans</button><button type="button" data-mode="hidden" aria-pressed="${mode === 'hidden'}">Hidden</button></div>`) + `<input data-filter type="search" autocomplete="off" spellcheck="false" placeholder="${menu.dataset.ancestors ? 'Find hidden parents' : 'Find in ' + esc(X.layout.label(under))}" aria-label="${mode === 'hidden' ? 'Find hidden items' : 'Find a span'}" value="${esc(query)}">`;
+    const modes=menu.dataset.ancestors ? '' : `<div class="seg add-mode" role="group" aria-label="Add or reveal"><button type="button" data-mode="spans" aria-pressed="${mode === 'spans'}">Spans</button><button type="button" data-mode="hidden" aria-pressed="${mode === 'hidden'}">Hidden</button></div>`;
+    const sides=['left','right'].map(side=>`<button type="button" data-picker-side="${side}">${X.glyph(side,X.T[side])}${side==='left'?'Left':'Right'}<span></span></button>`).join('');
+    menu.querySelector('.add-head').innerHTML = modes+
+      '<div class="seg picker-sides" role="group" aria-label="Browse call paths" hidden>'+sides+'</div>'+
+      `<input data-filter type="search" autocomplete="off" spellcheck="false" placeholder="${menu.dataset.ancestors ? 'Find hidden parents' : 'Find in ' + esc(X.layout.label(under))}" aria-label="${mode === 'hidden' ? 'Find hidden items' : 'Find a span'}" value="${esc(query)}">`;
+  }
+  function syncPickerSide() {
+    const names={left:X.sideNames('left'),right:X.sideNames('right')};
+    if(!names[pickerSide]) pickerSide=names.left ? 'left' : names.right ? 'right' : null;
+    const group=menu.querySelector('.picker-sides');
+    group.hidden=mode!=='spans' || !names.left || !names.right;
+    if(!group.hidden) for(const button of group.children) {
+      const side=button.dataset.pickerSide, label=names[side];
+      button.setAttribute('aria-pressed',side===pickerSide);
+      button.title=label;
+      button.querySelector('span').textContent=label;
+    }
   }
   function closeAdd() {
     if (menu.hidden) return false;
@@ -259,7 +281,8 @@
     highlightedPaths=new Set(p.routes);
     for(const el of menu.querySelectorAll('[data-route]'))
       el.classList.toggle('path-match',highlightedPaths.has(Number(el.dataset.route)));
-    highlight(p.transfers.map(m=>m.owner),!!existing);
+    const transfers=pickerSide ? p.transfers.filter(m=>m.ms[pickerSide==='left' ? 0 : 1]>0) : p.transfers;
+    highlight(transfers.map(m=>m.owner),!!existing);
   }
   function renderList(reset=true) {
     if(menu.hidden || under===null)return;
@@ -270,16 +293,15 @@
     highlight([]);
     const head=menu.querySelector('.add-columns');
     head.hidden=mode!=='spans';
-    pickerSides=['left','right'].filter(side=>X.sideNames(side));
-    menu.dataset.sides=mode==='spans' ? pickerSides.length : 0;
+    syncPickerSide();
+    menu.classList.toggle('picker-values',mode==='spans' && !!pickerSide);
     if(mode==='spans') {
-      rows=treeRows(X.layout.author.forest(under));
+      rows=treeRows(X.layout.author.forest(under,pickerSide==='right' ? 1 : 0));
       const unit={ms:'time', share:'share of unit', parent:'share of parent'}[X.S.mode];
-      head.innerHTML='<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+
-        pickerSides.map(side=>'<div class="picker-pair"><span class="picker-side">'+
-          X.glyph(side,X.T[side],side+' · '+X.sideNames(side))+'</span>'+
-          '<span title="Recorded time on this call path inside the selected parent">In parent</span>'+
-          '<span title="Time for the whole violin after subtraction across its matching paths">In violin</span></div>').join('');
+      head.innerHTML=pickerSide ? '<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+
+        '<div class="picker-pair"><span title="Recorded time on this call path inside the selected parent">In parent</span>'+
+        '<span title="Time for the whole violin after subtraction across its matching paths">In violin</span></div>' : '';
+      head.hidden=!pickerSide;
     } else rows=X.layout.hiddenCandidates(under,query);
     if(mode==='hidden' && menu.dataset.ancestors)
       rows=JSON.parse(menu.dataset.ancestors).filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase())).map(id=>({id,label:X.layout.label(id)}));
@@ -310,13 +332,12 @@
       const box=current ? '<input type="checkbox" checked disabled aria-label="'+
         esc(r.label+' already added')+'">' : check(pick);
       const value=v=>Number.isFinite(v) ? X.phaseStats.format(v,mode) : '—';
-      const pairs=pickerSides.map(side=>{
-        const i=side==='left' ? 0 : 1;
-        return '<div class="picker-pair"><span class="pct">'+value(recorded[i])+'</span><span class="pct">'+value(violin?.[i])+'</span></div>';
-      }).join('');
+      const i=pickerSide==='right' ? 1 : 0;
+      const pair=pickerSide ? '<div class="picker-pair"><span class="pct">'+value(recorded[i])+
+        '</span><span class="pct">'+value(violin?.[i])+'</span></div>' : '';
       return '<div class="add-row tree-row'+(highlightedPaths.has(r.route)?' path-match':'')+'" data-route="'+r.route+'" style="--depth:'+r.depth+'">'+
         '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc(preview?.error || r.label)+'">'+esc(r.label)+
-        '</span>'+added+'</label></div>'+pairs+'</div>';
+        '</span>'+added+'</label></div>'+pair+'</div>';
     }
     const all=selectable.length ? '<label class="add-row all"><input type="checkbox" data-all><span class="nm">All shown</span></label>' : '';
     list.querySelector('.add-rows').innerHTML=rows.length? all+spacer(start)+
