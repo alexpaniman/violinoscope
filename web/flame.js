@@ -260,7 +260,7 @@
         append(flow.tree,root,0);
       }
       const total = tree.dur || 1, dur = k=>nodes[k].dur,
-        chart = root=>chartTree(nodes,root,dur,1/total,k=>nodes[k].selfMix), sync=chart(0), tracks=roots.map(chart);
+        chart = root=>chartTree(nodes,root,dur,1/total), sync=chart(0), tracks=roots.map(chart);
       M.heavy = {nodes,sync,tracks,total,units:source.loaded,all:source.all,unit:one?S.sel:null,sel:S.sel,
         focus:S.profileRoot,direction:S.prof,origins:source.origins,
         extent:Math.max(1,...tracks.map(t=>t.width)),dur,inner:k=>nodes[k].inner,n:k=>nodes[k].n};
@@ -272,24 +272,24 @@
     M.heavy = Object.assign({}, M.merged, { unit: null, sel: S.sel, dur: (k) => nodes[k].dur, inner: (k) => nodes[k].inner, n: (k) => nodes[k].n });
     if (S.sel !== null && M.pos.has(S.sel) && X.hasSpans(S.sel)) {
       const sp = X.spansOf(S.sel), own = new Float64Array(nodes.length), inner = new Float64Array(nodes.length);
-      const frames = new Map(), recordFrame=X.layout.colors.frameWriter(S.sel,X.rawSpans(S.sel));
+      const mixes = new Map(), raw=X.rawSpans(S.sel);
       const count = new Float64Array(nodes.length), map = new Int32Array(sp.rows.length);
       sp.rows.forEach((s, r) => {
         const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s), k = nodes[p].kids.get(s.name);
         map[r] = k;
         own[k] += s.dur;
-        if (!frames.has(k)) frames.set(k,{});
-        recordFrame(frames.get(k),r);
+        if (!mixes.has(k)) mixes.set(k,new Map());
+        X.layout.colors.accumulate(mixes.get(k),S.sel,r,raw);
         count[k]++;
         if (p === pk) inner[pk] += s.dur;
       });
       let total = 0;
       for (const k of nodes[0].kids.values()) total += own[k];
       total = total || 1;
-      const mine = k=>own[k], selectedChart = r=>chart(r,mine,1/total,k=>frames.get(k)?.selfMix);
+      const mine = k=>own[k], selectedChart = r=>chart(r,mine,1/total);
       const sync=selectedChart(0), tracks=roots.map(selectedChart);
       Object.assign(M.heavy, { unit: S.sel, sync, tracks, total, units: 1, extent: Math.max(1, ...tracks.map((t) => t.width)),
-        mix:k=>frames.get(k)?.mix, dur: mine, inner: (k) => inner[k], n: (k) => count[k] });
+        mix:k=>mixes.get(k), dur: mine, inner: (k) => inner[k], n: (k) => count[k] });
     }
     // Another selection starts on all of its chart.
     if (moved) heavyWin = { d0: 0, d1: M.heavy.extent, key: M.key };
@@ -304,7 +304,7 @@
     const into = (pk, s) => (s.flowStart ? 1 + s.track : pk);
     for (const i of units) {
       if (!X.hasSpans(i)) continue;
-      const raw=X.rawSpans(i), map = new Int32Array(raw.flat.length / 5), recordFrame=X.layout.colors.frameWriter(i,raw);
+      const raw=X.rawSpans(i), map = new Int32Array(raw.flat.length / 5);
       loaded++;
       X.eachSpan(i, (s, r) => {
         const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s);
@@ -315,7 +315,7 @@
           nodes[p].kids.set(s.name, k);
         }
         nodes[k].dur += s.dur;
-        recordFrame(nodes[k],r);
+        X.layout.colors.accumulate(nodes[k].mix ||= new Map(),i,r,raw);
         nodes[k].n++;
         // A synchronous child's time is not its parent's own.
         if (p === pk) nodes[pk].inner += s.dur;
@@ -324,7 +324,7 @@
     }
     for (const root of [0, ...roots]) for (const k of nodes[root].kids.values()) nodes[root].dur += nodes[k].dur;
     const total = nodes[0].dur || 1;
-    const chart = (root, weight, scale, self=k=>nodes[k].selfMix) => chartTree(nodes,root,weight,scale,self);
+    const chart = (root, weight, scale) => chartTree(nodes,root,weight,scale);
     const all = (k) => nodes[k].dur;
     const sync = chart(0, all, 1 / total), tracks = roots.map((r) => chart(r, all, 1 / total));
     if (loaded < units.length) X.prefetchChunks();
@@ -333,28 +333,8 @@
 
   // A chart: each node as wide as its weight, children heaviest first, squeezed into their parent where they ran
   // beside each other and together outweigh it.
-  function chartTree(nodes, root, weight, scale, self) {
-    const rects = [], levels = [], colors = [];
-    // One ordered strip per chart. Every bar reads the same color at the same x.
-    // Only terminal and self ranges write to it. Overlapping children keep the
-    // fitted widths of the graph, and a self range uses its measured phase proportions.
-    function finish(end,part) {
-      const last=colors.length-2;
-      if (last>=0 && colors[last+1]===part) colors[last]=end;
-      else colors.push(end,part);
-    }
-    function paintSelf(k,start,end) {
-      const mix=self(k);
-      if (!mix?.size) {finish(end,-1);return;}
-      let total=0, before=0;
-      for (const us of mix.values()) total+=us;
-      const phases=[...mix].sort((a,b)=>a[0]-b[0]);
-      for (let i=0;i<phases.length;i++) {
-        const [part,us]=phases[i];
-        before+=us;
-        finish(i===phases.length-1 ? end : start+(end-start)*before/total,part);
-      }
-    }
+  function chartTree(nodes, root, weight, scale) {
+    const rects = [], levels = [];
     let maxDepth = -1;
     const lay = (k, x0, sc, end) => {
       const node = nodes[k];
@@ -375,10 +355,9 @@
         lay(j,x,childScale,next);
         x=next;
       }
-      if (self && node.depth>=0 && end>x) paintSelf(k,x,end);
     };
     lay(root, 0, scale, Infinity);
-    return { rects, levels, colors, maxDepth, width: rects.reduce((m, rc) => Math.max(m, rc.x1), 0) };
+    return { rects, levels, maxDepth, width: rects.reduce((m, rc) => Math.max(m, rc.x1), 0) };
   }
 
   function heavyColor(node,T) {
@@ -388,38 +367,18 @@
       const intensity=Math.min(1,Math.abs(Math.log2(ratio))/2);
       return X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',intensity);
     }
-    return T.unowned;
+    if (node.depth===0 && !node.async) return T.scheme==='dark' ? '#4a505a' : '#a9b0ba';
+    return T.cols[node.part] ?? T.unowned;
   }
 
-  function barText(text,x,y,base,split) {
-    // A label can cross two fills with very different luminance.
-    if (split) {
-      ctx.strokeStyle=base;
-      ctx.lineWidth=2;
-      ctx.lineJoin='round';
-      ctx.strokeText(text,x,y);
-    }
+  function barText(text,x,y,base) {
+    // A chronological label can cross two fills with very different luminance.
+    ctx.strokeStyle=base;
+    ctx.lineWidth=2;
+    ctx.lineJoin='round';
+    ctx.strokeText(text,x,y);
     ctx.fillStyle=ink(base);
     ctx.fillText(text,x,y);
-  }
-  function paintStack(c,runs,origin,scale,left,right,y,height,T) {
-    if (!runs.length || right<=left) return;
-    const start=(left-origin)/scale;
-    let lo=0, hi=runs.length/2;
-    while (lo<hi) {
-      const mid=(lo+hi)>>>1;
-      if (runs[mid*2]<=start) lo=mid+1;
-      else hi=mid;
-    }
-    let x=left;
-    for (let j=lo*2;j<runs.length && x<right;j+=2) {
-      const end=Math.min(right,origin+runs[j]*scale);
-      if (end>x && runs[j+1]>=0) {
-        c.fillStyle=T.cols[runs[j+1]];
-        c.fillRect(x,y,end-x,height);
-      }
-      x=end;
-    }
   }
 
   // The overview strip in left heavy: the merged chart in miniature.
@@ -442,7 +401,6 @@
       if (k >= 0) {
         const bar=hv.sync.rects[k], h=Math.max(1,rh-.5);
         c.fillStyle=heavyColor(bar.node,T); c.fillRect(x,3+y,end-x,h);
-        paintStack(c,hv.sync.colors,0,width/ext,Math.max(x,bar.x0*width/ext),Math.min(end,bar.x1*width/ext),3+y,h,T);
       }
       x = end;
     }
@@ -838,7 +796,7 @@
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) barText(t,tx,y+h/2,fill,true);
+            if (t) barText(t,tx,y+h/2,fill);
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
@@ -917,8 +875,7 @@
     return y;
   }
 
-  function heavyRows({levels,colors}, rows, y0, X_, T) {
-    const origin=X_(0), scale=(W-LEFT-RIGHT)/(win.d1-win.d0);
+  function heavyRows({levels}, rows, y0, X_, T) {
     const xL = LEFT, xR = W - RIGHT, h = M.heavy;
     ctx.font = `500 11px ${X.SANS}`;
     const clipTop=X.contentTop()+AXIS, first=Math.max(0,Math.floor((clipTop-y0)/ROWH));
@@ -938,11 +895,10 @@
 
         const node = rc.node, color = heavyColor(node, T);
         // Asynchronous spans hollow, as in the flame chart.
-        const hollow = node.async && bw >= 4, fill = hollow && h.comparison ? X.mix(color,T.bg,.8) : color;
+        const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color,T.bg,.8) : color;
         ctx.globalAlpha = h.comparison && S.name !== null && node.name !== S.name ? 0.3 : 1;
         ctx.fillStyle = fill;
         ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), ROWH - 1);
-        paintStack(ctx,colors,origin,scale,Math.max(xL,sx),Math.min(xR,ex-(bw>3 ? 1 : 0)),y,ROWH-1,T);
         if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
         if (!h.comparison && node.name===S.name && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
@@ -959,7 +915,7 @@
           ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t) barText(t,tx,y+ROWH/2,fill,!h.comparison);
+          if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+ROWH/2); }
         }
         ctx.globalAlpha = 1;
         hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });
