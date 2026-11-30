@@ -33,7 +33,7 @@
     const cohort = X.comparison.selection();
     const sides = [0, 1].map((side) => querySamples(cohort.groups, side));
     // An outline-only view still has recorded paths to explore and summarize.
-    const hasFill = sides.some((samples) => samples.length);
+    const hasFill = X.sideNames('left') || X.sideNames('right');
     const reference = hasFill
       ? sides
       : [querySamples(X.comparison.align(X.comparison.byQuery(X.allInView()), X.comparison.byQuery([])).groups, 0), []];
@@ -145,7 +145,7 @@
           addedId: existing.get(name) ?? (plan?.selected[route.id] ? plan.owners[route.id] : null),
           anchor: anchors.has(route.id) ? route.id : container?.anchor ?? route.parent,
           patterns: [],
-          weight: 0,
+          weights: [0,0],
           pick: atAnchor || existing.has(name) || tree.get(parent)?.span === name ? null : V.pick(name),
           children: [],
         };
@@ -156,8 +156,8 @@
       // A projection may outlive its parent. Only their intersection belongs in this column.
       const scopePatterns=[];
       for (let p=0;p<patterns.length;p++) {
-        const weight=seen[0].duration[p]+seen[1].duration[p];
-        if (!weight) continue;
+        const left=seen[0].duration[p], right=seen[1].duration[p];
+        if (!left && !right) continue;
         const active=new Set(patterns[p].map(occurrenceRoute));
         let inScope=false;
         for (const r of active) {
@@ -165,7 +165,8 @@
           const row=entries.get(r);
           if (!row || (!projection && !active.has(row.anchor))) continue;
           row.patterns.push(p);
-          row.weight+=weight;
+          row.weights[0]+=left;
+          row.weights[1]+=right;
         }
         if (inScope) scopePatterns.push(p);
       }
@@ -180,9 +181,6 @@
         }
         return values.get(key);
       }
-      const sort = (rows) => rows.sort((a,b)=>b.weight-a.weight || compare(a.label,b.label) ||
-        compare(pathKey(routes[a.route].path),pathKey(routes[b.route].path)) || Number(routes[a.route].independent)-Number(routes[b.route].independent));
-      for (const row of entries.values()) sort(row.children);
       if (group) {
         // Adding a name can change the base of a union. Keep the whole selection
         // inside the group's recorded branches, including other uses of that name.
@@ -207,7 +205,28 @@
         }
         roots.splice(0, roots.length, ...scoped(roots));
       }
-      const result = {roots:sort(roots),recorded};
+      // Validate selectors against the shared layout above. Browsing only changes the
+      // visible routes and their order. A recorded zero still contributes a row.
+      const views=new Map();
+      function forest(side) {
+        if (!views.has(side)) {
+          const weight=row=>side==null ? row.weights[0]+row.weights[1] : row.weights[side];
+          function visible(row) {
+            if (side==null) return true;
+            const route=routes[row.route];
+            return seen[side].recorded[route.path<0 ? route.parent : route.id];
+          }
+          function branch(children) {
+            return children.filter(visible).sort((a,b)=>weight(b)-weight(a) || compare(a.label,b.label) ||
+              compare(pathKey(routes[a.route].path),pathKey(routes[b.route].path)) ||
+              Number(routes[a.route].independent)-Number(routes[b.route].independent))
+              .map(row=>({...row,children:branch(row.children)}));
+          }
+          views.set(side,branch(roots));
+        }
+        return views.get(side);
+      }
+      const result = {forest,recorded};
       forests.set(parent, result);
       return result;
     }
@@ -397,7 +416,7 @@
       prune(state.main);
       return state;
     }
-    return { forest:parent=>scope(parent).roots, recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+    return { forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, current, suggest: suggestedLayout };
   };
 

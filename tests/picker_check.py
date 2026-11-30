@@ -16,11 +16,21 @@ from flame_check import fixture, ROOT
 def comparison(folder):
     fixture(folder)
     source = folder / 'spans.jsonl'
+    right_branch=set()
+    parent_of_deep01={}
     with (folder / 'right.jsonl').open('w') as out:
         for line in source.read_text().splitlines():
             span = json.loads(line)
             for key in ('startTimeUnixNano', 'endTimeUnixNano'):
                 span[key] = str(2 * int(span[key]))
+            if span['name']=='Deep 01':
+                parent_of_deep01[span['spanId']]=span['parentSpanId']
+            elif span['name']=='Deep 02':
+                span['parentSpanId']=parent_of_deep01[span['parentSpanId']]
+            if span['name']=='Right' or (span['name']=='Shared' and span['parentSpanId'] in right_branch):
+                right_branch.add(span['spanId'])
+            if span['name']=='Beta' and span['parentSpanId'] in right_branch:
+                span['endTimeUnixNano']=str(int(span['startTimeUnixNano'])+1_000_000)
             print(json.dumps(span), file=out)
             if span['name'] == 'Request':
                 zero = dict(span, name='Observed zero', parentSpanId=span['spanId'],
@@ -50,6 +60,10 @@ async def main():
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')
             names=menu.locator('.tree-row .nm')
+            left_side=menu.locator('[data-picker-side=left]')
+            right_side=menu.locator('[data-picker-side=right]')
+            assert await left_side.get_attribute('aria-pressed')=='true'
+            before=await page.evaluate('[TX.layout.state(),{...TX.S.side}]')
             assert (await names.all_text_contents())[:2]==['Right','Left']
             assert await menu.locator('.nm', has_text='Shared').count() == 0
             added=menu.locator('.tree-row').filter(has=page.get_by_text('Left',exact=True))
@@ -58,16 +72,29 @@ async def main():
             await menu.get_by_role('button', name='Expand Right', exact=True).click()
             await menu.get_by_role('button', name='Expand Shared', exact=True).click()
             assert (await names.all_text_contents())[:4]==['Right','Shared','Beta','Alpha']
+            await right_side.click()
+            assert (await names.all_text_contents())[:4]==['Right','Shared','Alpha','Beta']
+            assert await page.evaluate('[TX.layout.state(),{...TX.S.side}]')==before
+            await left_side.click()
+            await menu.locator('[data-filter]').fill('Deep 02')
+            assert await menu.get_by_role('button',name='Collapse Deep 01',exact=True).count()==1
+            await right_side.click()
+            assert await menu.get_by_role('button',name='Collapse Deep 01',exact=True).count()==0
+            assert await menu.get_by_text('Deep 02',exact=True).count()==1
+            await left_side.click()
             await menu.locator('[data-filter]').fill('Shared')
             shared = menu.locator('.tree-row').filter(has=page.locator('[data-id="~pick:Shared"]'))
             assert await shared.count() == 2
             await page.evaluate("()=>{TX.S.mode='ms';TX.render()}")
             assert await menu.locator('select').count() == 0
-            assert await menu.locator('.add-columns svg[role=img]').count() == 2
-            assert await shared.first.locator('.pct').all_text_contents()==['50 ms','80 ms','100 ms','160 ms']
-            assert await shared.last.locator('.pct').all_text_contents()==['30 ms','80 ms','60 ms','160 ms']
-            for mode,stat,expected in [('share','median',['50%','80%','50%','80%']),
-                                       ('ms','total',['400 ms','640 ms','800 ms','1.28 s'])]:
+            assert await shared.first.locator('.pct').all_text_contents()==['50 ms','80 ms']
+            assert await shared.last.locator('.pct').all_text_contents()==['30 ms','80 ms']
+            await right_side.click()
+            assert await menu.locator('[data-filter]').input_value()=='Shared'
+            assert await shared.first.locator('.pct').all_text_contents()==['100 ms','160 ms']
+            assert await shared.last.locator('.pct').all_text_contents()==['60 ms','160 ms']
+            await left_side.click()
+            for mode,stat,expected in [('share','median',['50%','80%']),('ms','total',['400 ms','640 ms'])]:
                 await page.evaluate("([mode,stat])=>{Object.assign(TX.S,{mode,stat});TX.render()}",[mode,stat])
                 actual=await shared.first.locator('.pct').all_text_contents()
                 assert actual==expected,(mode,stat,actual)
@@ -85,22 +112,32 @@ async def main():
             assert await shared.first.locator('input').is_checked()
             await menu.locator('[data-all]').uncheck()
             await shared.first.locator('input').check()
+            await right_side.click()
             assert await shared.last.locator('input').is_checked()
             await menu.locator('[data-do=add]').click()
             assert await page.evaluate("""id=>[...TX.layout.msOf(id)][0]""", left) == 10
             await page.locator('[data-add]').first.click()
             root_left=menu.locator('.tree-row').filter(has=page.get_by_text('Left',exact=True))
-            assert await root_left.locator('.pct').all_text_contents()==['40 ms','10 ms','80 ms','20 ms']
+            assert await root_left.locator('.pct').all_text_contents()==['40 ms','10 ms']
+            assert await left_side.get_attribute('aria-pressed')=='true'
             await menu.locator('[data-filter]').fill('Observed zero')
             zero_row=menu.locator('.tree-row').filter(has=page.get_by_text('Observed zero',exact=True))
-            assert await zero_row.locator('.pct').all_text_contents()==['—','—','0 ms','0 ms']
+            assert await zero_row.count()==0
+            await right_side.click()
+            assert await zero_row.locator('.pct').all_text_contents()==['0 ms','0 ms']
+            await page.evaluate("()=>{TX.S.side.A='marker';TX.render()}")
+            assert await right_side.is_hidden()
+            assert await zero_row.locator('.pct').all_text_contents()==['0 ms','0 ms']
+            await page.evaluate("()=>{TX.S.side.A='left';TX.S.side.B='marker';TX.render()}")
+            assert await left_side.is_hidden() and await zero_row.count()==0
+            await page.evaluate("()=>{TX.S.side.B='right';TX.render()}")
             await page.evaluate("""id=>TX.edit.openAdd(id,{left:100,top:300,right:100,bottom:300})""",left)
             scoped=menu.locator('.tree-row').filter(has=page.get_by_text('Shared',exact=True))
             assert await scoped.locator('.picker-added').inner_text()=='In layout'
-            assert await scoped.locator('.pct').all_text_contents()==['30 ms','0 ms','60 ms','0 ms']
+            assert await scoped.locator('.pct').all_text_contents()==['30 ms','0 ms']
             await page.evaluate("()=>{TX.S.mode='parent';TX.render()}")
             shares=await scoped.locator('.pct').all_text_contents()
-            assert shares==['75%','0.0%','75%','0.0%'],shares
+            assert shares==['75%','0.0%'],shares
             await page.evaluate("()=>{TX.S.mode='ms';TX.edit.closeAdd();TX.render()}")
             nested=await page.evaluate("""id=>{
               const [local]=TX.layout.add(['~pick:Shared'],id),author=TX.layout.author;
@@ -119,6 +156,7 @@ async def main():
             zero = await page.evaluate("TX.layout.author.preview('Request','Observed zero').sides")
             assert zero[0] is None and zero[1]['ms'] == 0, zero
             await page.evaluate("(id)=>{TX.layout.hide(id);TX.edit.openAdd('Request',{left:100,top:300,right:100,bottom:300},'hidden')}",left)
+            assert await left_side.is_hidden()
             await menu.locator(f'[data-id="{left}"]').check()
             await menu.locator('[data-do=add]').click()
             before = await page.evaluate("TX.layout.state()")
@@ -131,7 +169,10 @@ async def main():
             assert before == await page.evaluate("TX.layout.state()")
             assert await page.evaluate("TX.layout.check()")
             await page.evaluate("()=>{for(const id of Object.keys(TX.S.side))TX.S.side[id]='marker';TX.render()}")
-            assert await page.evaluate("TX.layout.author.forest('Request').some(row=>row.name==='Left')")
+            await page.locator('[data-add]').first.click()
+            assert await left_side.is_hidden() and await menu.locator('.picker-pair:visible').count()==0
+            assert 'Left' in await names.all_text_contents()
+            await page.evaluate('TX.edit.closeAdd()')
             assert await page.evaluate("TX.layout.author.suggest().main.children.length>0")
             assert await page.evaluate("TX.layout.author.preview('Request','Shared').sides") == [None,None]
             await page.evaluate("""()=>{TX.S.side.A='left';TX.S.side.B='right';TX.layout.fresh();
