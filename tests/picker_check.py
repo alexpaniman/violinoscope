@@ -2,6 +2,7 @@
 """Check scoped call paths, allocation previews and saved layout suggestions in the browser."""
 import asyncio
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,12 @@ def comparison(folder):
                 zero = dict(span, name='Observed zero', parentSpanId=span['spanId'],
                             spanId='1111000011110000', endTimeUnixNano=span['startTimeUnixNano'])
                 print(json.dumps(zero), file=out)
+            if span['name']=='Right':
+                start=int(span['startTimeUnixNano'])
+                for suffix,name,a,b in [(1,'Overlapping',1,4),(2,'Overlapping',3,6),(3,'Overrun',118,125)]:
+                    extra=dict(span,name=name,parentSpanId=span['spanId'],spanId=f'{suffix:016x}',
+                               startTimeUnixNano=str(start+a*1_000_000),endTimeUnixNano=str(start+b*1_000_000))
+                    print(json.dumps(extra),file=out)
     target = folder / 'picker.html'
     subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), f'A={source}', f'B={folder/"right.jsonl"}',
                     '--group-by', 'dataset', '--unit', 'Request', '--left', 'A', '--right', 'B',
@@ -42,35 +49,69 @@ async def main():
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')
+            names=menu.locator('.tree-row .nm')
+            assert (await names.all_text_contents())[:2]==['Right','Left']
             assert await menu.locator('.nm', has_text='Shared').count() == 0
-            await menu.get_by_role('button', name='Expand Left', exact=True).click()
+            added=menu.locator('.tree-row').filter(has=page.get_by_text('Left',exact=True))
+            assert await added.locator('.picker-added').inner_text()=='Added'
+            assert await added.locator('input').is_checked() and await added.locator('input').is_disabled()
+            await menu.get_by_role('button', name='Expand Right', exact=True).click()
+            await menu.get_by_role('button', name='Expand Shared', exact=True).click()
+            assert (await names.all_text_contents())[:4]==['Right','Shared','Beta','Alpha']
             await menu.locator('[data-filter]').fill('Shared')
             shared = menu.locator('.tree-row').filter(has=page.locator('[data-id="~pick:Shared"]'))
             assert await shared.count() == 2
-            await shared.first.hover()
             await page.evaluate("()=>{TX.S.mode='ms';TX.render()}")
             assert await menu.locator('select').count() == 0
             assert await menu.locator('.add-columns svg[role=img]').count() == 2
-            assert await shared.first.locator('.pct').all_text_contents() == ['80 ms', '160 ms']
-            for mode,stat,expected in [('share','median',['80%','80%']),('ms','total',['640 ms','1.28 s'])]:
+            assert await shared.first.locator('.pct').all_text_contents()==['50 ms','80 ms','100 ms','160 ms']
+            assert await shared.last.locator('.pct').all_text_contents()==['30 ms','80 ms','60 ms','160 ms']
+            for mode,stat,expected in [('share','median',['50%','80%','50%','80%']),
+                                       ('ms','total',['400 ms','640 ms','800 ms','1.28 s'])]:
                 await page.evaluate("([mode,stat])=>{Object.assign(TX.S,{mode,stat});TX.render()}",[mode,stat])
                 actual=await shared.first.locator('.pct').all_text_contents()
                 assert actual==expected,(mode,stat,actual)
             await page.evaluate("()=>{Object.assign(TX.S,{mode:'ms',stat:'median'});TX.render()}")
             await shared.first.hover()
             assert await menu.locator('.path-match').count() == 2
-            assert '2 matching paths' in await menu.locator('.add-preview').inner_text()
-            assert '→' in await menu.locator('.add-preview').inner_text()
+            assert await menu.locator('.add-preview,details').count()==0
             assert '→' in await page.locator('.transfer-direction').all_text_contents()
             donors = await page.evaluate("""()=>TX.layout.author.preview('Request','Shared').transfers""")
-            assert {m['owner']:m['ms'] for m in donors} == {'Request':[50,100],left:[30,60]}, donors
+            expected_donors={'Request':[50,100],left:[30,60]}
+            assert {m['owner'] for m in donors}==set(expected_donors)
+            for m in donors:
+                assert all(math.isclose(a,b) for a,b in zip(m['ms'],expected_donors[m['owner']],strict=True)),m
+            await menu.locator('[data-all]').check()
+            assert await shared.first.locator('input').is_checked()
+            await menu.locator('[data-all]').uncheck()
             await shared.first.locator('input').check()
             assert await shared.last.locator('input').is_checked()
             await menu.locator('[data-do=add]').click()
             assert await page.evaluate("""id=>[...TX.layout.msOf(id)][0]""", left) == 10
+            await page.locator('[data-add]').first.click()
+            root_left=menu.locator('.tree-row').filter(has=page.get_by_text('Left',exact=True))
+            assert await root_left.locator('.pct').all_text_contents()==['40 ms','10 ms','80 ms','20 ms']
+            await menu.locator('[data-filter]').fill('Observed zero')
+            zero_row=menu.locator('.tree-row').filter(has=page.get_by_text('Observed zero',exact=True))
+            assert await zero_row.locator('.pct').all_text_contents()==['—','—','0 ms','0 ms']
+            await page.evaluate("""id=>TX.edit.openAdd(id,{left:100,top:300,right:100,bottom:300})""",left)
+            scoped=menu.locator('.tree-row').filter(has=page.get_by_text('Shared',exact=True))
+            assert await scoped.locator('.picker-added').inner_text()=='In layout'
+            assert await scoped.locator('.pct').all_text_contents()==['30 ms','0 ms','60 ms','0 ms']
+            await page.evaluate("()=>{TX.S.mode='parent';TX.render()}")
+            shares=await scoped.locator('.pct').all_text_contents()
+            assert shares==['75%','0.0%','75%','0.0%'],shares
+            await page.evaluate("()=>{TX.S.mode='ms';TX.edit.closeAdd();TX.render()}")
+            nested=await page.evaluate("""id=>{
+              const [local]=TX.layout.add(['~pick:Shared'],id),author=TX.layout.author;
+              const kids=author.forest(local),beta=kids.find(row=>row.name==='Beta');
+              return [kids.map(row=>row.name),author.recorded(local,beta,'ms','median'),author.current(id,local,'ms','median')];
+            }""",left)
+            assert nested==[['Beta','Alpha'],[16,32],[0,0]],nested
+            await page.evaluate("id=>TX.layout.remove(TX.layout.configuredChildren(id))",left)
             shadow = await page.evaluate("(id)=>TX.layout.author.preview(id,'Shared')", left)
             assert [s['ms'] for s in shadow['sides']] == [0, 0], shadow
-            assert [row['ms'] for row in shadow['retained']] == [[30, 60]], shadow
+            assert len(shadow['retained'])==1 and all(math.isclose(a,b) for a,b in zip(shadow['retained'][0]['ms'],[30,60],strict=True)),shadow
             await page.evaluate("""()=>{const id=TX.layout.configuredChildren('Request').find(id=>TX.layout.spanName(id)==='Shared');
               const p=TX.layout.author.preview('Request',id,true);window.returned=p.transfers;TX.layout.remove([id]);}""")
             assert await page.evaluate("window.returned") == donors
@@ -100,6 +141,14 @@ async def main():
               function visit(row){names.push(row.name);row.children.forEach(visit);}roots.forEach(visit);
               return [roots.map(r=>r.name),names];}""")
             assert scope[0]==['Left'] and 'Shared' in scope[1] and 'Right' not in scope[1],scope
+            observed=await page.evaluate("""()=>{
+              const [projection]=TX.layout.add(['~pick:Right'],TX.ROOT2);
+              const author=TX.layout.author,children=author.forest(projection);
+              return ['Overlapping','Overrun'].map(name=>
+                author.recorded(projection,children.find(r=>r.name===name),'ms','median'));
+            }""")
+            assert all(math.isnan(left_ms) for left_ms,_ in observed),observed
+            assert [right_ms for _,right_ms in observed]==[5,2],observed
             await page.evaluate("""()=>{TX.layout.fresh();
               TX.layout.add(Array.from({length:32},(_,i)=>'~pick:Deep '+String(i).padStart(2,'0')),'Request');
               TX.render();}""")
@@ -113,7 +162,7 @@ async def main():
               return g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;}""")
             assert not errors, errors
             await browser.close()
-    print('Tree, duplicate paths, left/right time transfers, removal, missing/zero, and saved suggestions passed')
+    print('Scoped picker: sibling order, recorded and allocated time, added markers, bulk selection, and suggestions passed')
 
 
 if __name__ == '__main__':
