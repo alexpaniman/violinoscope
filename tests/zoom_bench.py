@@ -69,6 +69,7 @@ async def sample(page, preset, args):
 
 async def run(args):
     samples = []
+    presets = args.presets or [args.preset]
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=ARGS)
         for i in range(args.repeat):
@@ -80,8 +81,8 @@ async def run(args):
                 try:
                     await page.goto(report.resolve().as_uri(), timeout=180000)
                     await page.wait_for_function('window.TX?.violins?.G && TX.layout.ready', timeout=180000)
-                    first = i % len(args.presets)
-                    for preset in args.presets[first:] + args.presets[:first]:
+                    first = i % len(presets)
+                    for preset in presets[first:] + presets[:first]:
                         values = await sample(page, preset, args)
                         if errors:
                             raise AssertionError(errors)
@@ -97,7 +98,9 @@ async def run(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reports', type=Path, nargs='+')
-    parser.add_argument('--preset', '--presets', dest='presets', nargs='+', default=['1c'])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--preset', default='1c')
+    selection.add_argument('--presets', nargs='+')
     parser.add_argument('--view', choices=['chart','flame'], default='chart')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--round-trip', action='store_true', help='Zoom back out over the same 18 steps')
