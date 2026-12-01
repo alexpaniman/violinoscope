@@ -94,7 +94,7 @@
       </div>
     </div>
 
-    <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
+    <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><svg class="ov-overlay" aria-hidden="true" focusable="false"><rect id="ov-selection" width="1.5" height="100%"/><g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g><rect id="ov-window" y=".75"/></svg><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
     <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">

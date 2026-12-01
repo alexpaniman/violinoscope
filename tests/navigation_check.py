@@ -40,9 +40,9 @@ async def main():
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
             page = await opened(browser,url,errors,init='''
-              window.chartText=[];
+              window.chartText=[];window.overviewPaints=0;
               const fill=CanvasRenderingContext2D.prototype.fillText,clear=CanvasRenderingContext2D.prototype.clearRect;
-              CanvasRenderingContext2D.prototype.clearRect=function(...args){if(this.canvas.id==='flame-canvas')chartText=[];return clear.apply(this,args);};
+              CanvasRenderingContext2D.prototype.clearRect=function(...args){if(this.canvas.id==='flame-canvas')chartText=[];if(this.canvas.id==='overview-canvas')overviewPaints++;return clear.apply(this,args);};
               CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){if(this.canvas.id==='flame-canvas')chartText.push({text,x,y});return fill.call(this,text,x,y,...args);};
             ''')
             assert await page.evaluate('TX.S.timeline')=='unit'
@@ -59,6 +59,21 @@ async def main():
                 choice([root(0),root(9.998)]),choice([{at:0,ms:60000,ds:'A'},root(72000)])];
             }""")
             assert initial == ['wall','wall','wall','unit','unit','wall','unit','wall','wall'],initial
+            # A zoom moves the minimap window over the same drawing. A resize repaints its base.
+            await page.evaluate("TX.go('timeline','chart')")
+            mini=await page.evaluate("""async()=>{
+              const el=document.querySelector('#overview'), canvas=document.querySelector('#overview-canvas');
+              const frame=document.querySelector('#ov-window'), after=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+              await after();const [a,b]=TX.nav.win(),n=overviewPaints;
+              TX.nav.set(a+.25*(b-a),a+.75*(b-a));await after();
+              const w=canvas.clientWidth, result=[overviewPaints-n,Number(frame.getAttribute('x')),
+                Number(frame.getAttribute('width')),w];
+              const prev=el.style.right;el.style.right='90px';TX.nav.draw();
+              result.push(overviewPaints-n);el.style.right=prev;TX.nav.draw();
+              TX.nav.set(a,b);await after();return result;
+            }""")
+            paints,x,width,full,repaint=mini
+            assert paints==0 and repaint==1 and abs(x-(full*.25+.75))<1e-5 and abs(width-(full*.5-1.5))<1e-5,mini
             for mode, selector in [('chart','#flame-canvas'),('waterfall','#timeline')]:
                 await page.evaluate('m=>TX.go("timeline",m)', mode)
                 full = await page.evaluate('TX.nav.win().slice()')

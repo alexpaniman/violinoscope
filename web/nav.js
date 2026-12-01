@@ -161,60 +161,58 @@
   }
   X.nav.place = place;
 
-  let strip = null;
+  let strip = null, marker, before, after, frame;
   function draw() {
     if (!shown()) return;
-    const T = X.T, w = canvas.clientWidth, h = STRIP, vv = window.visualViewport;
+    const T = X.T, w = canvas.parentElement.clientWidth, h = STRIP, vv = window.visualViewport;
     if (!w) return;
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(...X.toView(X.fitCanvas(canvas, w, h, { x: 0, y: 0, w, h, s: (window.devicePixelRatio || 1) * (vv ? clamp(vv.scale, 1, 4) : 1) })));
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = T.raised;
-    ctx.beginPath(); ctx.roundRect(0, 0, w, h, 6); ctx.fill();
-    const [a0, b0] = range(), xOf = (d) => (d - a0) / (b0 - a0) * w;
-    const isHeavy=heavy(), m = isHeavy ? X.flame.profileModel() : model();
-    if (!strip || strip.model!==m || strip.scheme!==T.scheme || strip.width!==canvas.width || strip.height!==canvas.height || strip.w!==w) {
-      const image=document.createElement('canvas');
-      image.width=canvas.width; image.height=canvas.height;
-      const g=image.getContext('2d');
-      g.setTransform(ctx.getTransform());
+    const scale=(window.devicePixelRatio || 1)*(vv ? clamp(vv.scale,1,4) : 1);
+    const [a0,b0]=range(), xOf=d=>(d-a0)/(b0-a0)*w;
+    const isHeavy=heavy(), m=isHeavy ? X.flame.profileModel() : model();
+    // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
+    if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.scale!==scale ||
+        strip.start!==a0 || strip.end!==b0) {
+      const g=canvas.getContext('2d');
+      g.setTransform(...X.toView(X.fitCanvas(canvas,w,h,{x:0,y:0,w,h,s:scale})));
+      g.clearRect(0,0,w,h);
+      g.fillStyle=T.raised;
+      g.beginPath();g.roundRect(0,0,w,h,6);g.fill();
       if (isHeavy) X.flame.drawMini(g,w,h,T);
       else {
         const n=m.units.length;
-        g.fillStyle = T.line;
-        for (const d of m.breaks) g.fillRect(Math.round(xOf(d)), 0, 1, h);
-        m.units.forEach((i, k) => {
-          const u = data.units[i];
-          g.fillStyle = T[X.sideKey(u.g)] || T.ink;
-          g.fillRect(xOf(m.start[i]), 3 + k / Math.max(1, n - 1) * (h - 8), Math.max(1, u.ms / (b0 - a0) * w), 2);
+        g.fillStyle=T.line;
+        for (const d of m.breaks) g.fillRect(Math.round(xOf(d)),0,1,h);
+        m.units.forEach((i,k)=>{
+          const u=data.units[i];
+          g.fillStyle=T[X.sideKey(u.g)] || T.ink;
+          g.fillRect(xOf(m.start[i]),3+k/Math.max(1,n-1)*(h-8),Math.max(1,u.ms/(b0-a0)*w),2);
         });
       }
-      strip={image,model:m,scheme:T.scheme,width:canvas.width,height:canvas.height,w};
+      strip={model:m,theme:T,width:w,scale,start:a0,end:b0};
     }
-    ctx.drawImage(strip.image,0,0,w,h);
-    if (!isHeavy && S.sel !== null && m.pos.has(S.sel)) {
-      ctx.fillStyle = T.sel;
-      ctx.fillRect(Math.round(xOf(m.start[S.sel])), 0, 1.5, h);
-    }
+    const selected=!isHeavy && S.sel!==null && m.pos.has(S.sel);
+    marker.style.display=selected ? '' : 'none';
+    if (selected) marker.setAttribute('x',Math.round(xOf(m.start[S.sel])));
     const [d0, d1] = current(), a = xOf(d0), b = xOf(d1);
     // All, while zoomed in on time; Esc goes back to where it was before.
     const zoomed = !heavy() && (a > 0.5 || b < w - 0.5);
     $('ov-nav').hidden = !zoomed;
-    ctx.fillStyle = T.bg;
-    ctx.globalAlpha = 0.62;
-    ctx.fillRect(0, 0, Math.max(0, a), h);
-    ctx.fillRect(b, 0, Math.max(0, w - b), h);
-    ctx.globalAlpha = 1;
-    if (a > 0.5 || b < w - 0.5) {
-      ctx.strokeStyle = T.ink;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(Math.max(0, a) + 0.75, 0.75, Math.max(1.5, Math.min(w, b) - Math.max(0, a) - 1.5), h - 1.5);
+    before.setAttribute('width',clamp(a,0,w));
+    after.setAttribute('x',clamp(b,0,w));
+    after.setAttribute('width',clamp(w-b,0,w));
+    const showFrame=a>.5 || b<w-.5;
+    frame.style.display=showFrame ? '' : 'none';
+    if (showFrame) {
+      frame.setAttribute('x',Math.max(0,a)+.75);
+      frame.setAttribute('width',Math.max(1.5,Math.min(w,b)-Math.max(0,a)-1.5));
+      frame.setAttribute('height',h-1.5);
     }
   }
   X.nav.draw = draw;
 
   X.nav.init = () => {
     canvas = $('overview-canvas');
+    marker=$('ov-selection'); before=$('ov-before'); after=$('ov-after'); frame=$('ov-window');
     let drag = null;
     const at = (e) => {
       const r = canvas.getBoundingClientRect(), [a0, b0] = range();
