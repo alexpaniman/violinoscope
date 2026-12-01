@@ -24,7 +24,7 @@
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const summary = JSON.parse(X.summaryText);
     summary.meta.datasetPresets = X.report.exportState();
-    summary.meta.timeline = X.S.timeline;
+    summary.meta.timeline = X.nav.savedOrder();
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
     for (const link of document.querySelectorAll('link[href^="https://fonts."]')) head.push(link.outerHTML);

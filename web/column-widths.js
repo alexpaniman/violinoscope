@@ -73,10 +73,14 @@
       table.classList.add('resized');
       table.style.minWidth=w.reduce((a,b)=>a+b,0)+'px';
     }
-    headers.slice(0,-1).forEach((h,k)=>{
-      const key=keys[k], name=(h.querySelector('[data-sort]') || h).textContent.replace(/[↑↓]/g,'').trim();
-      handleIn(h,name,()=>h.getBoundingClientRect().width,
-        value=>{sizes.set(key,X.clamp(Math.round(value),56,1600)); apply();},
+    headers.forEach((h,k)=>{
+      if (headers[k+1]?.hasAttribute('data-resize-with-previous')) return;
+      const paired=h.hasAttribute('data-resize-with-previous');
+      const valueHeader=paired ? headers[k-1] : h, key=keys[paired ? k-1 : k];
+      const name=(valueHeader.querySelector('[data-sort]') || valueHeader).textContent.replace(/[↑↓]/g,'').trim();
+      const fixed=()=>paired ? h.getBoundingClientRect().width : 0;
+      handleIn(h,paired ? name+' and speedup' : name,()=>valueHeader.getBoundingClientRect().width+fixed(),
+        value=>{sizes.set(key,X.clamp(Math.round(value-fixed()),56,1600)); apply();},
         ()=>{sizes.delete(key); apply();});
     });
     apply();

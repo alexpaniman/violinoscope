@@ -45,7 +45,17 @@ async def main():
             for tab,mode,table in [('violins','table','#phase-overview table'),('profile','table','#spans table')]:
                 await page.evaluate('([tab,mode])=>TX.go(tab,mode)',[tab,mode])
                 head=page.locator(table+' th').first
-                assert not await page.locator(table+' th:not(.table-fill)').last.get_by_role('separator').count()
+                last=page.locator(table+' th:not(.table-fill)').last
+                assert await last.get_by_role('separator').count()==1
+                if tab=='violins':
+                    value=page.locator(table+' th:has(+ th[data-resize-with-previous])').last
+                    assert await value.get_by_role('separator').count()==0
+                    baseline=(await value.bounding_box())['width']
+                    speedup_width=(await last.bounding_box())['width']
+                    await last.get_by_role('separator').press('ArrowRight')
+                    assert abs((await value.bounding_box())['width']-baseline-8)<2
+                    assert abs((await last.bounding_box())['width']-speedup_width)<2
+                    await last.get_by_role('separator').press('Home')
                 assert await page.locator(table).evaluate("""t=>{
                   const p=t.parentElement,s=getComputedStyle(p);
                   return t.offsetWidth>=p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)-1;

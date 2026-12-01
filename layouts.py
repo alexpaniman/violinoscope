@@ -86,7 +86,7 @@ def validate_tree(unit, state):
     def node(n, depth=0):
         if not isinstance(n, dict) or depth > 150 or len(ids) >= 20000:
             raise ValueError('Invalid tree node')
-        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'restIndex', 'scope', 'sources'}:
+        if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'restIndex', 'scope', 'sources', 'color'}:
             raise ValueError('Unexpected layout state')
         identity = n.get('id')
         if not isinstance(identity, str) or not identity or identity in ids or identity == '~two' or identity.startswith(('~rest:', '~pick:')):
@@ -96,6 +96,8 @@ def validate_tree(unit, state):
             raise ValueError('A violin needs one span or group name')
         if 'span' in n and (not n['span'] or any(ord(c) < 4 for c in n['span'])):
             raise ValueError('Invalid span name')
+        if 'color' in n and (n['id'] == unit or n['color'] not in ('teal', 'violet', 'gold', 'rose', 'olive', 'cyan', 'mauve', 'coral', 'none')):
+            raise ValueError('Invalid phase color')
         if 'name' in n and not isinstance(n['name'], str):
             raise ValueError('Invalid violin label')
         for key, kind in [('scope', 'group'), ('sources', 'span')]:
@@ -142,7 +144,7 @@ def decode_tree(doc):
     def node(n, root=False, path=()):
         fields = {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}
         if doc['version'] == 5:
-            fields |= {'id', 'scope', 'sources', 'restIndex'}
+            fields |= {'id', 'scope', 'sources', 'restIndex', 'color'}
         if not isinstance(n, dict) or set(n) - fields:
             raise ValueError('Invalid tree node')
         identity = n.get('id') if doc['version'] == 5 else unit if root else 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':'))

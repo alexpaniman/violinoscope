@@ -60,6 +60,7 @@
     renderLegend();
     renderChip();
     renderNameChip();
+    X.nav.syncOrder();
     syncControls();
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
@@ -408,7 +409,7 @@
   }
   // Label each band in its own branch of the layout. Keep the full partition for hover details.
   function coarsen(dom,limit) {
-    const {nodes, children, tops, none}=dom.breakdown,T=X.T,N1=data.partition.length-1;
+    const {nodes, children, tops, none}=dom.breakdown,T=X.T;
     const under=k=>[k,...children[k].flatMap(under)];
     const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+nodes[p.node].label
       : p.kind==='own' ? nodes[p.node].label+': own time' : nodes[p.node].label;
@@ -420,12 +421,9 @@
     };
     const shown=X.coarsenParts(dom.mean,children,tops,none,limit).filter(p=>!p.silent);
     const parts = shown.map((part) => {
-      let base = N1, depth = 0;
-      if (!part.other) for (let k = part.node; k >= 0; k = nodes[k].parent, depth++) {
-        const at = data.columnIndex.get(nodes[k].id);
-        if (at !== undefined && !data.columns[at].second) { base = at; break; }
-      }
-      const color = T.parts[base], fill = X.mix(color, T.surface, part.other ? .6 : .22 + .08 * (depth % 3));
+      const hue=part.other ? null : X.layout.familyOf(nodes[part.node].id);
+      const color=T.phasePalette[hue] || T.unowned;
+      const fill=X.mix(color,T.surface,part.other ? .6 : .22);
       const path = [];
       if (!part.other) for (let k = part.node; k >= 0; k = nodes[k].parent) path.unshift(nodes[k].label);
       return {...part, label:nameOf(part), details:detailOf(part), path, fill, stroke:color};

@@ -46,6 +46,10 @@ Drag a violin into a gap to move it. At a shared gap, move the pointer from left
 from deeper to shallower levels. Drop onto a sibling name to group the two phases. You can move
 **Rest** among its own siblings.
 
+In the **+** menu, check a span to add it at the current level. To add its recorded branch, use the tree icon on its row. The viewer uses the side shown in the menu, keeps the path to the selected caller, includes folded descendants and reuses members already at the same path. One Undo restores the previous tree.
+
+Automatic phase colors use the largest share of total unit time that a branch has in any one dataset. A branch qualifies at 5%. If a child accounts for at least 85% of its parent's score, the viewer considers the children individually. Up to eight branches receive a hue. Reordering violins, folding rows, changing dataset roles and filtering queries preserve these choices. Open a violin's card and select its color dot to choose a palette color, **No color**, or **Auto**. A manual choice applies to the whole branch and replaces overlapping overrides. The layout stores that choice.
+
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
 The left fill is blue and the right fill is brown. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
@@ -57,7 +61,9 @@ ratios. Hover over a span for both times and the ratio. The legend dims datasets
 **Phases → Table** shows the same tree as the violins. Each filled side gets one column.
 Each active outline or dots dataset gets its own column. Click a column header to sort
 siblings. Click again to reverse the order and a third time to restore layout order.
-Drag a divider between two headers to resize a table column. The waterfall has a divider between the names and the time axis. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
+Drag the right edge of a column to resize it. In the phase table, drag the edge after **Speedup** to resize the value and speedup as a pair. The waterfall has a divider between the names and the time axis. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
+
+The automatic Timeline uses **Wall clock** for sequential units. It selects **By unit** when two units on the same recorded clock overlap by at least 10 µs and 5% of the shorter duration, or when an idle gap exceeds both 10 seconds and five times the longer adjacent duration. Manual order settings take priority. In the Waterfall, the route icon toggles the critical path.
 
 Search for part of a phase or span name to highlight matches. The phase search also looks inside folded branches and shows their ancestors. Clearing the search restores the original folds.
 Use the arrows beside **Phase** to fold or expand the tree. A line indicates that every

@@ -205,6 +205,38 @@ async def main():
             await rail.evaluate('el=>el.scrollLeft=el.scrollWidth')
             await page.wait_for_function("""()=>{const g=TX.violins.G,b=document.querySelector('#v-over').viewBox.baseVal;
               return g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;}""")
+            await page.evaluate("""() => { TX.layout.fresh(); TX.edit.openAdd('Request',{left:100,top:200,bottom:200}); }""")
+            before=await page.evaluate('JSON.stringify(TX.layout.state())')
+            await menu.get_by_role('button',name='Add subtree under Left',exact=True).click()
+            assert await menu.is_hidden()
+            left=await page.evaluate('TX.layout.configuredChildren("Request")[0]')
+            assert await page.evaluate('id=>TX.layout.configuredChildren(id).length>0',left)
+            await page.evaluate('id=>TX.openCard(id,{left:50})',left)
+            await page.locator('.card-palette summary').click()
+            await page.locator('[data-phase-hue=rose]').click()
+            assert await page.evaluate('id=>TX.layout.familyOf(id)',left)=='rose'
+            geometry=await page.evaluate("""id => {
+              const rect=document.querySelector('[data-phase-band="'+id+'"]').getBBox();
+              const ctx=document.querySelector('#v-hover').getContext('2d'), original=ctx.roundRect, calls=[];
+              ctx.roundRect=function(...args) { calls.push(args);return original.apply(this,args); };
+              try { TX.violins.drawHover(); } finally { ctx.roundRect=original; }
+              return calls.some(args=>[rect.x,rect.y,rect.width,rect.height].every((v,k)=>Math.abs(args[k]-v)<.11));
+            }""",left)
+            assert geometry
+            await page.locator('.card-palette summary').click()
+            await page.locator('[data-phase-hue=none]').press('Escape')
+            assert await page.locator('#card-pop').is_visible() and not await page.locator('.card-palette[open]').count()
+            await page.evaluate('TX.panel.closeCard();TX.layout.undo();TX.layout.undo()')
+            assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
+            await page.evaluate("TX.edit.openAdd('Request',{left:100,top:200,bottom:200})")
+            await menu.locator('[data-filter]').fill('Deep 02')
+            await menu.get_by_role('button',name='Add subtree under Deep 02',exact=True).first.click()
+            paths=await page.evaluate("""() => {
+              const paths=[];
+              function walk(n,path) { const here=[...path,n.span]; if (n.span==='Deep 02') paths.push(here); n.children.forEach(c=>walk(c,here)); }
+              walk(TX.layout.state().main,[]);return paths;
+            }""")
+            assert paths and all('Deep 01' in path for path in paths),paths
             assert not errors, errors
             await browser.close()
     print('Scoped picker: sibling order, recorded and allocated time, added markers, bulk selection, and suggestions passed')

@@ -55,9 +55,10 @@ async def main():
               const root=(at,ds='A')=>({at,ds,ms:10});
               return [choice([root(0),root(10)]),choice([root(0),root(0,'B')]),
                 choice([root(0),root(10010)]),choice([root(10011),root(0)]),choice([root(9),root(0)]),
-                choice([root(0),root(9)],'wall'),choice([root(0)],'unit')];
+                choice([root(0),root(9)],'wall'),choice([root(0)],'unit'),
+                choice([root(0),root(9.998)]),choice([{at:0,ms:60000,ds:'A'},root(72000)])];
             }""")
-            assert initial == ['wall','wall','wall','unit','unit','wall','unit'],initial
+            assert initial == ['wall','wall','wall','unit','unit','wall','unit','wall','wall'],initial
             for mode, selector in [('chart','#flame-canvas'),('waterfall','#timeline')]:
                 await page.evaluate('m=>TX.go("timeline",m)', mode)
                 full = await page.evaluate('TX.nav.win().slice()')

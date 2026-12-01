@@ -9,6 +9,7 @@
   const pick = (name) => '~pick:' + encodeURIComponent(name);
   const picked = (id) => (typeof id === 'string' && id.startsWith('~pick:') ? decodeURIComponent(id.slice(6)) : null);
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const phaseHues = ['teal','violet','gold','rose','olive','cyan','mauve','coral'];
   const noGuards = Object.freeze([]);
 
   function validate(unit, value) {
@@ -39,6 +40,7 @@
       )
         throw Error('A violin needs one span name or a group name');
       if (n.span !== undefined && (!n.span || /[\u0000-\u0003]/.test(n.span))) throw Error('Invalid span name');
+      if (n.color !== undefined && (n.id === unit || ![...phaseHues,'none'].includes(n.color))) throw Error('Invalid phase color');
       if (n.name !== undefined && typeof n.name !== 'string') throw Error('Invalid violin label');
       for(const [key,kind] of [['scope','group'],['sources','span']])
         if(n[key]!==undefined && (n[kind]===undefined || !Array.isArray(n[key]) || !n[key].length ||
@@ -60,7 +62,7 @@
         const members=new Set(n.children.flatMap(frontier));
         if(n.scope.some(name=>!members.has(name)))throw Error('Group scope must name a declared member');
       }
-      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','restIndex','scope','sources']);
+      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','restIndex','scope','sources','color']);
       if (Object.keys(n).some((k) => !allowed.has(k))) throw Error('Unexpected layout state');
     }
     visit(value.main, 0);
@@ -251,6 +253,35 @@
         at = list.findIndex((n) => n.id === id);
       if (at >= 0) return list.splice(at, 1)[0];
       return null;
+    }
+    addSubtree(parent, branch) {
+      if (parent !== ROOT2 && !this.nodes.has(parent)) throw Error('Unknown destination');
+      let added=0;
+      const merge=(children,row,group) => {
+        let n=children.find(child => child.span && (child.sources || [child.span]).includes(row.name));
+        if (!n && group) {
+          const member=this.get(row.addedId);
+          if (member?.span && this.inside(member.id,group.id) && (member.sources || [member.span]).includes(row.name)) n=member;
+          else if (!row.pick) throw Error('This caller cannot be added to the group scope');
+        }
+        if (!n) {
+          if (!added) this.reserveIds();
+          n={id:'n'+this.state.nextId++,span:row.name,children:[]};
+          children.push(n);
+          added++;
+        }
+        if (n.hidden) delete n.hidden;
+        if (row.children.length) {
+          n.open=true;
+          for (const child of row.children) merge(n.children,child);
+        }
+      };
+      const destination=this.get(parent);
+      merge(this.children(parent),branch,destination?.group !== undefined ? destination : null);
+      if (this.get(parent)) this.get(parent).open=true;
+      this.refresh();
+      if (added && this.get(parent)?.group !== undefined) this.captureScope(parent);
+      return added;
     }
     add(ids, parent) {
       const out = [];
@@ -597,5 +628,5 @@
     }
     return validate(unit, out);
   }
-  window.ViolinTree = { Tree, validate, migrate, GAP, ROOT2, rest, isRest, pick, picked };
+  window.ViolinTree = { phaseHues, Tree, validate, migrate, GAP, ROOT2, rest, isRest, pick, picked };
 })();

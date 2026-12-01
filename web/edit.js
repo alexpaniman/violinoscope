@@ -79,6 +79,22 @@
         renderList();
         return;
       }
+      const subtree=e.target.closest('[data-add-subtree]');
+      if (subtree) {
+        const row=rows.find(r=>r.route===Number(subtree.dataset.addSubtree));
+        if (row) safely(()=>{
+          const branch=X.layout.author.subtree(under,pickerSide==='right' ? 1 : 0,row.route);
+          const added=X.layout.addSubtree(under,branch);
+          if (!ticked.size) closeAdd();
+          else {
+            const existing=new Set(X.layout.configuredChildren(under).filter(id=>!X.layout.isMerged(id)).flatMap(id=>X.layout.spanNames(id)));
+            for (const id of ticked) if (existing.has(window.ViolinTree.picked(id))) ticked.delete(id);
+            renderList(false);
+          }
+          X.toast(added ? `Added ${added} ${added===1?'violin':'violins'}` : 'Subtree already in layout');
+        });
+        return;
+      }
       const branch=e.target.closest('[data-branch]');
       if(branch) {
         const route=Number(branch.dataset.branch);
@@ -330,6 +346,8 @@
       const pick=preview?.error ? null : r.id;
       const added=r.addedId ? '<small class="picker-added" title="'+esc('Already added under '+
         X.layout.label(X.layout.modelParent(r.addedId) || under))+'">'+(current ? 'Added' : 'In layout')+'</small>' : '';
+      const subtree = r.children.length && (r.existingId || (r.pick && !preview?.error))
+        ? `<button type="button" class="quiet-btn add-subtree" data-add-subtree="${r.route}" aria-label="${esc('Add subtree under '+r.label)}" title="Add this subtree with its recorded caller path">${X.icon('list-tree',14)}</button>` : '';
       const box=current ? '<input type="checkbox" checked disabled aria-label="'+
         esc(r.label+' already added')+'">' : check(pick);
       const value=v=>Number.isFinite(v) ? X.phaseStats.format(v,mode) : '—';
@@ -338,7 +356,7 @@
         '</span><span class="pct">'+value(violin?.[i])+'</span></div>' : '';
       return '<div class="add-row tree-row'+(highlightedPaths.has(r.route)?' path-match':'')+'" data-route="'+r.route+'" style="--depth:'+r.depth+'">'+
         '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc(preview?.error || r.label)+'">'+esc(r.label)+
-        '</span>'+added+'</label></div>'+pair+'</div>';
+        '</span>'+added+'</label>'+subtree+'</div>'+pair+'</div>';
     }
     const all=selectable.length ? '<label class="add-row all"><input type="checkbox" data-all><span class="nm">All shown</span></label>' : '';
     list.querySelector('.add-rows').innerHTML=rows.length? all+spacer(start)+
