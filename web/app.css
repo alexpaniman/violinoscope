@@ -166,6 +166,10 @@ button { cursor: pointer; }
 /* The time views' strip: where every compilation ran and the stretch shown. */
 .overview { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); height: 40px; z-index: 1; }
 .overview canvas { display: block; width: 100%; height: 40px; cursor: ew-resize; touch-action: none; }
+.ov-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none; }
+.ov-mask { fill:var(--bg); fill-opacity:.62; }
+#ov-selection { fill:var(--sel); }
+#ov-window { fill:none; stroke:var(--ink); stroke-width:1.5; }
 
 /* Compile-time card, opened from its chip */
 .card {
