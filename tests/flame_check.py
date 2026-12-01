@@ -132,6 +132,43 @@ async def check_colors(page):
     await page.evaluate('TX.select(null);TX.layout.fresh()')
 
 
+async def check_zoom_detail(page):
+    # Make the eight recorded units narrow enough to exercise both sides of the label threshold.
+    await page.evaluate("""()=>{TX.spans.pick(null);TX.select(null);TX.go('timeline','chart');
+      TX.layout.fresh();const ids=TX.layout.add(['~pick:Left','~pick:Shared'],'Request');
+      window.sharedColor=TX.T.cols[TX.data.columnIndex.get(ids[1])];}""")
+    for width in (21, 40):
+        result=await page.evaluate("""async width=>{
+          const el=document.querySelector('#flame'), c=document.querySelector('#flame-canvas');
+          const frame=()=>new Promise(requestAnimationFrame), m=TX.nav.model(), unit=m.units[2];
+          const duration=TX.data.units[unit].ms, start=m.start[unit], full=m.dMax-m.dMin;
+          el.style.width=(36+Math.ceil(full*width/duration))+'px';TX.render();
+          TX.nav.set(start,start+duration);await frame();await frame();
+          TX.nav.set(m.dMin,m.dMax);await frame();
+          const scale=(el.clientWidth-36)/full, x=f=>16+(start+f*duration-m.dMin)*scale;
+          const y=TX.contentTop()+26+6+2*15+7, g=c.getContext('2d'), bounds=el.getBoundingClientRect();
+          function sample() {
+            const t=g.getTransform();
+            return [.20,.40,.65].map(f=>[...g.getImageData(Math.floor(t.a*x(f)+t.e),Math.floor(t.d*y+t.f),1,1).data]);
+          }
+          const moving=sample();await new Promise(r=>setTimeout(r,140));
+          const settled=sample();
+          TX.spans.pick('Alpha');await frame();await frame();
+          const dim=sample();TX.spans.pick(null);await frame();await frame();
+          return {moving,settled,dim,hue:window.sharedColor,hit:[bounds.left+x(.2),bounds.top+y],gap:[bounds.left+x(.4),bounds.top+y]};
+        }""",width)
+        assert result['moving']==result['settled'],(width,result)
+        left,gap,right=result['moving']
+        assert left[3]==right[3]==255 and gap[3]==0,(width,result)
+        assert bytes(left[:3]).hex()==result['hue'][1:]==bytes(right[:3]).hex(),(width,result)
+        assert 70<=result['dim'][0][3]<=80 and result['dim'][1][3]==0,(width,result)
+        await page.mouse.move(*result['hit'])
+        assert 'Shared' in await page.locator('#tip').inner_text(),(width,result)
+        await page.mouse.move(*result['gap'])
+        assert not await page.locator('#tip').is_visible(),(width,result)
+    await page.evaluate("document.querySelector('#flame').style.width='';TX.layout.fresh();TX.render()")
+
+
 async def main():
     errors=[]
     with tempfile.TemporaryDirectory(prefix='violinoscope-flame-') as tmp:
@@ -141,6 +178,7 @@ async def main():
             page=await opened(browser,url,errors)
             await page.emulate_media(color_scheme='dark')
             await check_colors(page)
+            await check_zoom_detail(page)
             for mode in ['flame','callers','callees']:
                 await page.evaluate("mode=>{TX.select(null);TX.spans.pick('Shared');TX.go('profile',mode);}",mode)
                 await page.wait_for_timeout(150)

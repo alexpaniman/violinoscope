@@ -79,6 +79,30 @@
       flows.set(route,out);
       return out;
     }
+    function firstRun(list,start) {
+      let lo=0,hi=list.length/3;
+      while (lo<hi) {
+        const mid=(lo+hi)>>>1;
+        if (list[mid*3+1]<=start) lo=mid+1;
+        else hi=mid;
+      }
+      return lo*3;
+    }
+    // Sample the unit clock at evenly spaced times. Skip a whole ownership interval
+    // when it covers consecutive samples.
+    function sampleMain(i,firstTime,step,target,start,stop) {
+      const list=units[i]?.slices;
+      if (!list || !mainColors) { target.fill(-1,start,stop); return; }
+      for (let x=start;x<stop;) {
+        const time=firstTime+(x-start)*step, j=firstRun(list,time);
+        if (j>=list.length) { target.fill(-1,x,stop); break; }
+        const covered=list[j]<=time, edge=list[j+(covered ? 1 : 0)];
+        const next=Math.min(stop,Math.max(x+1,start+Math.ceil((edge-firstTime)/step)));
+        const part=covered ? mainColors[list[j+2]] : -1;
+        if (next===x+1) target[x]=part; else target.fill(part,x,next);
+        x=next;
+      }
+    }
     // The visitor receives microseconds in the unit clock. Gaps retain the neutral fill.
     function visit(i,r,start,end,emit,raw=X.rawSpans(i)) {
       if (!(end>start) || !units[i]) return;
@@ -88,13 +112,7 @@
       end=Math.min(end,flow.hi[r]);
       if (!(end>start)) return;
       const route=flow.main[r] ? -1 : flowRoutes[units[i].rowRoute[r]], list=runs(i,route);
-      let lo=0,hi=list.length/3;
-      while (lo<hi) {
-        const mid=(lo+hi)>>>1;
-        if (list[mid*3+1]<=start) lo=mid+1;
-        else hi=mid;
-      }
-      for (let j=lo*3;j<list.length && list[j]<end;j+=3)
+      for (let j=firstRun(list,start);j<list.length && list[j]<end;j+=3)
         emit(Math.max(start,list[j]),Math.min(end,list[j+1]),list[j+2]);
     }
     function accumulate(target,i,r,raw=X.rawSpans(i)) {
@@ -110,6 +128,6 @@
       return [...mix].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([part,us])=>
         (part<0 ? 'Unassigned' : X.data.columns[part].label)+' · '+X.fmtMs(us/1000));
     }
-    return {visit,accumulate,describe};
+    return {visit,sampleMain,accumulate,describe};
   };
 })();
