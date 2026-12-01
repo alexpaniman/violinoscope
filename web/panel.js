@@ -23,6 +23,12 @@
       }
     });
     card.addEventListener('click', (e) => {
+      const swatch=e.target.closest('[data-phase-hue]');
+      if (swatch) {
+        X.layout.setColor(S.card,swatch.dataset.phaseHue);
+        card.querySelector('.card-palette summary')?.focus({preventScroll:true});
+        return;
+      }
       if (e.target.closest('[data-close]')) { closeCard(); return; }
       const unit = e.target.closest('[data-unit]');
       if (unit) { const i = Number(unit.dataset.unit); if (S.sel === i) X.go('timeline'); else { X.select(i); renderCard(); } return; }
@@ -77,6 +83,14 @@
       }
     });
     card.addEventListener('keydown', (e) => {
+      const palette=e.target.closest('.card-palette[open]');
+      if (e.key==='Escape' && palette) {
+        e.preventDefault();
+        e.stopPropagation();
+        palette.open=false;
+        palette.querySelector('summary').focus();
+        return;
+      }
       if (!e.target.matches('input[data-rename]') || !['Enter', 'Escape'].includes(e.key)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -170,6 +184,7 @@
     const names = root ? [] : X.layout.spanNames(col.id);
     const tools = root ? [] : [
       !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
+      !X.layout.isRest(col.id) ? colorMenu(col.id) : '',
       col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
       `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`,
       names.length === 1 ? `<button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(names[0])} in the flame graph">View callers</button>` : ''];
@@ -189,6 +204,17 @@
       html += shareScatter(k, halves) + runsOf(k, halves, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id, halves));
     }
     card.innerHTML = html;
+  }
+
+  function colorMenu(id) {
+    const current=X.layout.colorChoice(id), hue=X.layout.familyOf(id);
+    const choices=['auto','none',...window.ViolinTree.phaseHues].map(key=>{
+      const name=key==='none' ? 'No color' : key[0].toUpperCase()+key.slice(1);
+      const label=X.T.phasePalette[key] ? `<i style="--swatch:${X.T.phasePalette[key]}"></i>` : name;
+      return `<button type="button" data-phase-hue="${key}" aria-label="${name}" title="${name}" aria-pressed="${current===key}">${label}</button>`;
+    });
+    return `<details class="card-palette"><summary class="quiet-btn" title="Branch color" aria-label="Branch color"><i style="--swatch:${X.T.phasePalette[hue] || 'transparent'}"></i></summary>`
+      + `<div role="group" aria-label="Branch color">${choices.join('')}</div></details>`;
   }
 
   // Its time summed over the units in view, and its share of theirs summed, per half; the root's, how many units and

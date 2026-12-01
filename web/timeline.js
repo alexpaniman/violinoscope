@@ -22,7 +22,7 @@
   function init() {
     root = $('timeline');
     root.innerHTML = '<div class="tl-head"><div class="tl-axis-row"><div class="tl-headcell"><span class="tl-th">Span</span><span class="tl-folds" role="group" aria-label="Fold spans">'
-      + X.foldButtons() + '</span><button class="tl-critical-toggle" aria-pressed="false" title="Highlight the recorded critical path; ordinary calls are assumed sequential">Critical path</button></div><div class="tl-ticks" title="Time since the first span in view began; each run counts from its own"></div></div></div>'
+      + X.foldButtons() + '</span><button class="quiet-btn tl-critical-toggle" aria-label="Critical path" aria-pressed="false" title="Highlight the recorded critical path">' + X.icon('route',15) + '</button></div><div class="tl-ticks" title="Time since the first span in view began; each run counts from its own"></div></div></div>'
       + '<div class="tl-rows"><div class="tl-grid"></div><div class="tl-layer"></div></div>';
     head = root.firstChild;
     const sizes=X.columnWidths.widths('waterfall');

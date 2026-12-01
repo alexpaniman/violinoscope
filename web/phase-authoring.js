@@ -416,7 +416,17 @@
       prune(state.main);
       return state;
     }
-    return { forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+    function subtree(parent,side,route) {
+      function find(rows) {
+        for (const row of rows) {
+          if (row.route===route) return row;
+          const child=find(row.children);
+          if (child) return {...row,children:[child]};
+        }
+      }
+      return find(scope(parent).forest(side));
+    }
+    return { subtree, forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, current, suggest: suggestedLayout };
   };
 

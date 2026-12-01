@@ -135,7 +135,7 @@
     function header(key, name, title, cls, reference=false) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      return `<th scope="col" class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${reference ? X.glyph('left',X.T.left,'Reference for speedup') : ''}${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
+      return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${reference ? X.glyph('left',X.T.left,'Reference for speedup') : ''}${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {

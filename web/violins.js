@@ -118,9 +118,13 @@
     // Under: bands, grid, violins.
     const u = [];
     const ends = R.subtreeEnd(p.cols);
-    p.cols.forEach((col, c) => {
-      if (col.root || depth[c] !== 1) return;
-      u.push(`<rect x="${n1(xOf(c) - colW / 2 + 2)}" y="${n1(V.y0 - 8)}" width="${n1((ends[c] - c + 1) * colW - 4)}" height="${n1(TR.y0 + labelY - V.y0 + 8)}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
+    const bands = p.cols.map((col,c) => {
+      const hue = data.columns[col.base]?.family;
+      const starts = hue && hue !== data.columns[X.parentIdx[col.base]]?.family;
+      const x = xOf(c)-colW/2+2, w = ((starts ? ends[c] : c)-c+1)*colW-4;
+      const box = [x,V.y0-8,w,TR.y0+labelY-V.y0+8,6];
+      if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
+      return box;
     });
     for (const t of sc.ticks) {
       const y = yOfU(sc.fwd(t.v));
@@ -337,7 +341,7 @@
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
     const deferDots = G && G.layoutVersion !== X.layout.version;
-    G = { W, H, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    G = { W, H, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
     pendingDots = drawDots;
     if (deferDots) {
       $('v-dots').hidden = true;
@@ -411,7 +415,7 @@
       ctx.globalAlpha = a;
       ctx.fillStyle = T.ink;
       ctx.beginPath();
-      ctx.roundRect(G.xOf(c) - G.colW / 2, G.V.y0 - 8, G.colW, G.TR.y0 + G.labelY - G.V.y0 + 8, 6);
+      ctx.roundRect(...G.bands[c]);
       ctx.fill();
       ctx.globalAlpha = 1;
     };

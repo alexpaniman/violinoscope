@@ -11,6 +11,23 @@ import layouts
 
 
 class LayoutValidation(unittest.TestCase):
+    def test_portable_branch_colors(self):
+        tree={'id':'R','span':'R','children':[{'id':'parse','span':'Parse','color':'gold'}]}
+        doc={'format':'violinoscope-layout','version':5,'unit':'R','tree':tree}
+        self.assertEqual(layouts.decode(doc)['layout']['main']['children'][0]['color'],'gold')
+        script="""const fs=require('fs'),vm=require('vm'),ctx={window:{TX:{}}};
+        for(const name of ['definition-model','tree-model','layout-files'])
+          vm.runInNewContext(fs.readFileSync('web/'+name+'.js','utf8'),ctx);
+        const io=ctx.window.TX.layoutFiles,doc=JSON.parse(fs.readFileSync(0,'utf8'));
+        const trial=color=>{doc.tree.children[0].color=color;try{return io.encode(io.decode(doc)).tree.children[0].color;}catch{return null;}};
+        console.log(JSON.stringify(['gold','none','#ff00ff','auto'].map(trial)));"""
+        output=subprocess.run(['node','-e',script],cwd=ROOT,input=json.dumps(doc),text=True,capture_output=True,check=True)
+        self.assertEqual(json.loads(output.stdout),['gold','none',None,None])
+        for bad in ['auto','#ff00ff']:
+            tree['children'][0]['color']=bad
+            with self.assertRaises(ValueError):
+                layouts.decode(doc)
+
     def test_python_and_javascript_agree(self):
         a,b,x='R\x01A','R\x01B','R\x01A\x01X'
         cases=[

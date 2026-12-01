@@ -2,6 +2,41 @@
 (function () {
   'use strict';
   const X = window.TX;
+  // Choose disjoint colored branches from the configured tree, including folded nodes.
+  // The score is a phase's largest share of total unit time in any one dataset.
+  X.phaseFamilies = function (roots, score) {
+    const palette = window.ViolinTree.phaseHues, pins = new Map(), reserved = new Set(), candidates = [];
+    function inspect(n) {
+      let pinnedBelow = false;
+      for (const child of n.children) if (inspect(child)) pinnedBelow = true;
+      if (n.color || pinnedBelow) reserved.add(n.id);
+      if (n.color && !pinnedBelow) pins.set(n.id,n.color);
+      return reserved.has(n.id);
+    }
+    function nominate(n) {
+      if (pins.has(n.id)) return;
+      const weight = score(n.id);
+      if (reserved.has(n.id) || n.children.some(child => weight > 0 && score(child.id) >= .85 * weight)) {
+        n.children.forEach(nominate);
+      } else if (weight >= .05) candidates.push({id:n.id,weight});
+    }
+    roots.forEach(inspect);
+    roots.forEach(nominate);
+    const free = palette.filter(hue => ![...pins.values()].includes(hue));
+    const byId = (a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    const winners = candidates.sort((a,b) => b.weight-a.weight || byId(a,b)).slice(0, free.length);
+    // Impact decides which branches to show. Stable IDs decide the hues among those branches.
+    winners.sort(byId).forEach(({id},i) => pins.set(id,free[i]));
+    const families = new Map();
+    function paint(n, inherited) {
+      const hue = pins.get(n.id) || inherited;
+      if (hue && hue !== 'none') families.set(n.id,hue);
+      for (const child of n.children) paint(child,hue);
+    }
+    roots.forEach(n => paint(n,null));
+    return families;
+  };
+
   X.phaseColors = function ({units=[], routes=[], patterns=[], analyses=new Map(), selects, occurrenceRoute, visible}={}) {
     const main = analyses.get('main');
     const mapOwners = a => {

@@ -161,11 +161,17 @@
   function initialTimeline(meta, units) {
     if (meta.sampled_cpu) return 'unit';
     if (meta.timeline !== 'auto') return meta.timeline || 'wall';
-    const ends = new Map();
+    const previous = new Map();
     for (const u of [...units].sort((a,b) => a.at-b.at)) {
-      const end = ends.get(u.ds);
-      if (end !== undefined && (u.at < end-1e-6 || u.at-end > GAP_MIN)) return 'unit';
-      ends.set(u.ds, u.at+u.ms);
+      const last = previous.get(u.ds);
+      if (last) {
+        const gap = u.at-last.end, shorter = Math.min(last.ms,u.ms);
+        if (gap > Math.max(GAP_MIN,5*Math.max(last.ms,u.ms))) return 'unit';
+        // Ignore small timestamp overlaps at handoff. Compare only clocks from the same run.
+        if (shorter>0 && -gap >= Math.max(.01,.05*shorter)) return 'unit';
+      }
+      const end=u.at+u.ms;
+      if (!last || end>last.end) previous.set(u.ds,{end,ms:u.ms});
     }
     return 'wall';
   }

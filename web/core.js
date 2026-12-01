@@ -348,17 +348,10 @@
   // ---------------------------------------------------------------------------------------------------------
   // Colours.
 
-  // Each of the first top-level columns gets a hue, kept clear of the halves' blue and orange, and the columns under it
-  // its shades; the rest are grey.
-  const PART_SHADES = {
-    light: { f0: ['#134e4a', '#1f6f68', '#3a9188', '#73b9ae', '#b3dcd3', '#d5ece7'], f1: ['#4b3a99', '#7c69c9', '#9b8ad8', '#cbc0ee', '#e2dcf6'],
-      f2: ['#7a5410', '#a8771f', '#c9973d', '#dfbb72', '#efd9a8'], f3: ['#7a1f45', '#a33a63', '#c45f84', '#de97b0', '#efc6d4'],
-      other: ['#5d646e', '#8e959f', '#c3c8cf', '#737a84'] },
-    dark: { f0: ['#1e6b64', '#2c8a81', '#4aa69c', '#7fc4b9', '#b0dbd3', '#cfe9e4'], f1: ['#6450c0', '#8a78d6', '#a594e3', '#cdc3f1', '#e0daf6'],
-      f2: ['#946a1c', '#b3822b', '#c39439', '#dcbc7a', '#ead6a9'], f3: ['#9b2f5a', '#b84a74', '#cf6f92', '#e3a1b8', '#f0c9d6'],
-      other: ['#6b727c', '#959ca6', '#c0c5cc', '#80878f'] },
+  const phasePalette = {
+    light: {teal:'#268277',violet:'#8063ac',gold:'#ae7e22',rose:'#b45074',olive:'#6e8738',cyan:'#307f9d',mauve:'#986698',coral:'#bf6954'},
+    dark: {teal:'#59ada2',violet:'#a08bd9',gold:'#c6a04c',rose:'#d380a3',olive:'#9cb564',cyan:'#72b4ce',mauve:'#b88fbd',coral:'#da9281'}
   };
-  const familyOf = (k) => (data.partition[k] && data.partition[k].family) || 'other';
   X.T = null;
   X.tokens = () => {
     const cs = getComputedStyle(document.documentElement);
@@ -391,16 +384,10 @@
       while(used.has(color)) color='#'+((parseInt(color.slice(1),16)+0x619b35)&0xffffff).toString(16).padStart(6,'0');
       t['dataset:'+id]=color; used.add(color);
     }
-    const shades = PART_SHADES[t.scheme];
-    t.cols = data.columns.map((c, k) => {
-      const list = shades[familyOf(k)];
-      const sib = X.parentIdx[k] >= 0 ? X.kids[X.parentIdx[k]].indexOf(k)
-        : data.columns.map((_, j) => j).filter((j) => X.parentIdx[j] < 0 && familyOf(j) === familyOf(k)).indexOf(k);
-      return list[Math.min(list.length - 1, X.depthIdx[k] + 1 + (sib % 2))];
-    });
-    // The split of a unit's time: a column's own share in its colour, what no column counts in grey.
-    t.parts = data.partition.map((p, k) => (k < data.partition.length - 1 ? t.cols[k] : shades.other[2]));
+    t.phasePalette = phasePalette[t.scheme];
     t.unowned = t.scheme === 'dark' ? '#3a3f47' : '#d9dde3';
+    t.cols = data.columns.map(c => t.phasePalette[c.family] || t.unowned);
+    t.parts = data.partition.map(p => t.phasePalette[p.family] || t.unowned);
     X.T = t;
     return t;
   };

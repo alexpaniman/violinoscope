@@ -12,6 +12,15 @@
   const back = [];
 
   X.nav = {};
+  let chosenOrder=false, orderView;
+  X.nav.savedOrder = () => chosenOrder ? S.timeline : X.meta.timeline || S.timeline;
+  X.nav.syncOrder = () => {
+    if (chosenOrder || X.meta.timeline !== 'auto' || X.meta.sampled_cpu) return;
+    const key=X.viewKey();
+    if (key===orderView) return;
+    orderView=key;
+    S.timeline=X.M.initialTimeline(X.meta,X.allInView().map(i=>data.units[i]));
+  };
   const shown = X.nav.shown = () => S.view === 'timeline' || S.view === 'flame';
   const heavy = () => S.view === 'flame' && S.flame === 'heavy';
   // What the strip spans and shows, and moving it: time, or the merged chart in left heavy.
@@ -120,7 +129,9 @@
   X.nav.showUnit = (i) => { model(); if (M.pos.has(i)) { const [a, b] = extent(i); X.nav.set(a, b, { animate: true, unit: i, push: true }); } };
   X.nav.fitAll = () => { const [a, b] = all(); X.nav.set(a, b, { animate: true, push: true }); };
   X.nav.arrange = (mode) => {
-    if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu || mode === S.timeline) return;
+    if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
+    chosenOrder=true;
+    if (mode===S.timeline) return;
     cancelAnimationFrame(anim);
     S.timeline = mode;
     model();

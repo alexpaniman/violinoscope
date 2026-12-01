@@ -1194,21 +1194,40 @@
     projectedRows = [];
     data.measuredColumns = columns;
   }
+  let families = new Map(), datasetDurations;
+  const impactCache = new WeakMap();
+  function impact(id) {
+    const ms = metrics.get(id)?.ms;
+    if (!ms) return 0;
+    if (!impactCache.has(ms)) {
+      if (!datasetDurations) {
+        datasetDurations = new Map();
+        for (const u of data.units) {
+          const dataset=u.ds ?? u.g;
+          datasetDurations.set(dataset,(datasetDurations.get(dataset) || 0) + u.ms);
+        }
+      }
+      const totals = new Map();
+      for (let i=0; i<ms.length; i++) {
+        const g=data.units[i].ds ?? data.units[i].g;
+        totals.set(g,(totals.get(g) || 0) + ms[i]);
+      }
+      let best=0;
+      for (const [g,total] of totals) if (datasetDurations.get(g)>0) best=Math.max(best,total/datasetDurations.get(g));
+      impactCache.set(ms,best);
+    }
+    return impactCache.get(ms);
+  }
+  const familyOf = id => families.get(isRest(id) ? id.slice(6) : id);
   function apply() {
     const previousVersion = numericVersion, previousColumns = data.columns;
     recompute();
     const {cols,N1} = displayColumns();
     data.columns = cols;
-    let family = 0;
-    const families = new Map();
-    for (const c of cols) {
-      if (c.depth === 1) families.set(c.id, c.second || family >= 4 ? 'other' : 'f' + family++);
-      else families.set(c.id, families.get(c.parent) || 'other');
-    }
-    data.partition = cols
-      .slice(0, N1)
-      .map((c) => ({ id: c.id, label: c.label, family: families.get(c.id), from: [c.id] }))
-      .concat([{ id: '~none', label: 'Under no violin', family: 'other', from: [] }]);
+    families = X.phaseFamilies([...tree.state.main.children,...tree.state.projections],impact);
+    for (const c of cols) c.family = familyOf(c.id);
+    data.partition = cols.slice(0,N1).map(c => ({id:c.id,label:c.label,family:c.family,from:[c.id]}))
+      .concat([{id:'~none',label:'Under no violin',from:[]}]);
     const positions = new Map(cols.map((c,k) => [c.id,k]));
     const changed = previousVersion !== numericVersion;
     if (!rowView || changed || cols.length !== previousColumns.length ||
@@ -1466,6 +1485,7 @@
       if (node(id) && !isRoot(id)) node(id).open = false;
     }),
     add: change(add),
+    addSubtree: change((parent,branch) => tree.addSubtree(normal(parent),branch)),
     hide: change((id) => tree.hide(normal(id))),
     unskip: change((id) => tree.reveal(id)),
     skippedAbove,
@@ -1500,6 +1520,18 @@
     }),
     transfer: change(moveTo),
     destinations,
+    familyOf,
+    colorChoice: id => node(id)?.color || 'auto',
+    setColor: change((id, hue) => {
+      const n=node(id);
+      if (!n || isRoot(id) || isRest(id)) return;
+      if (hue==='auto') { delete n.color; return; }
+      if (![...V.phaseHues,'none'].includes(hue)) throw Error('Unknown phase color');
+      // An explicit choice replaces any overlapping color overrides in this branch.
+      for (const other of tree.nodes.values()) if (other.color &&
+        (tree.inside(id,other.id) || tree.inside(other.id,id))) delete other.color;
+      n.color=hue;
+    }),
     rename: change((id, name) => {
       if (isRest(id)) return;
       const n = node(id);
