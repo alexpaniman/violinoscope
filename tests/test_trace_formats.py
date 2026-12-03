@@ -1,4 +1,5 @@
 from pathlib import Path
+import random
 import sys
 import unittest
 
@@ -28,6 +29,75 @@ class Formats(unittest.TestCase):
         self.assertEqual([s['parent'] for s in spans],['',''])
         with self.assertRaisesRegex(ValueError,'unfinished'):
             list(chrome_spans([{'ph':'B','name':'Start','ts':0}]))
+
+    def test_chrome_rounds_absolute_endpoints_to_nanoseconds(self):
+        for events in [
+            [dict(ph='B', ts=1.0006), dict(ph='E', ts=1.0012)],
+            [dict(ph='X', ts=1.0006, dur=0.0006)],
+        ]:
+            span, = chrome_spans(events)
+            self.assertEqual((span['start'], span['end']), (1000, 1001))
+        with self.assertRaisesRegex(ValueError, 'negative duration'):
+            list(chrome_spans([dict(ph='X', ts=1, dur=-0.0001)]))
+
+    def check_chrome_stack(self, seed, mixed):
+        rng = random.Random(seed)
+        events, completed, expected = [], [], {}
+        stacks = [[], []]
+        now = 0
+
+        def emit(tid, begin):
+            stack = stacks[tid]
+            if begin:
+                name = f'call {len(expected)}'
+                expected[name] = (stack[-1][0] if stack else None, now, None)
+                complete = mixed and rng.randrange(2)
+                stack.append((name, complete))
+                if not complete:
+                    events.append(dict(ph='B', tid=tid, ts=now, name=name))
+            else:
+                name, complete = stack.pop()
+                caller, start, _ = expected[name]
+                expected[name] = (caller, start, now)
+                if complete:
+                    completed.append(dict(ph='X', tid=tid, ts=start, dur=now-start, name=name))
+                else:
+                    events.append(dict(ph='E', tid=tid, ts=now))
+
+        for _ in range(60):
+            tid = rng.randrange(2)
+            emit(tid, not stacks[tid] or rng.random() < 0.48)
+            # Distinct timestamps give complete events an unambiguous containment tree.
+            now += 1 if mixed else rng.randrange(2)
+        for tid, stack in enumerate(stacks):
+            while stack:
+                emit(tid, False)
+                if mixed:
+                    now += 1
+        rng.shuffle(completed)
+        spans = list(chrome_spans(completed + events))
+        names = {s['id']: s['name'] for s in spans}
+        actual = {s['name']: (names.get(s['parent']), s['start']//1000, s['end']//1000)
+                  for s in spans}
+        self.assertEqual(actual, expected, f'seed {seed}')
+
+    def test_chrome_event_stack_with_shared_boundaries(self):
+        for seed in range(250):
+            self.check_chrome_stack(seed, mixed=False)
+
+    def test_chrome_shuffled_mixed_events(self):
+        for seed in range(2000):
+            self.check_chrome_stack(seed, mixed=True)
+
+    def test_chrome_mixed_complete_and_duration_events(self):
+        events = [dict(ph='B', name='Outer', ts=0), dict(ph='B', name='Inner', ts=2),
+                  dict(ph='E', ts=8), dict(ph='E', ts=10),
+                  dict(ph='X', name='Middle', ts=1, dur=8),
+                  dict(ph='X', name='Leaf', ts=3, dur=1)]
+        spans = list(chrome_spans(events))
+        names = {s['id']: s['name'] for s in spans}
+        self.assertEqual({s['name']: names.get(s['parent']) for s in spans},
+                         {'Outer': None, 'Middle': 'Outer', 'Inner': 'Middle', 'Leaf': 'Inner'})
 
     def test_perf_periods_coalesce_common_stack_and_ignore_wall_gaps(self):
         text = '''clang++ 100/101 1.000000: 1000000 cpu-clock:u:

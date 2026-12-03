@@ -55,12 +55,13 @@ class Reports(unittest.TestCase):
                     'startTimeUnixNano': '1000000000', 'endTimeUnixNano': '1010000000',
                     'attributes': [{'key': 'query.name', 'value': {'stringValue': 'q1'}}]}
             raw = {'resourceSpans': [{'scopeSpans': [{'spans': [span]}]}]}
-            (path / 'spans.json').write_text(json.dumps(raw))
+            (path / 'run=[1].json').write_text(json.dumps(raw))
+            (path / 'run=1.json').write_text('[]')  # Would match if the literal path were expanded as a glob.
             preset = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
                       'tree': {'id': 'R', 'span': 'R'}, 'view': {'axisMs': [0, 15], 'linear': True}}
             (path / 'layout.json').write_text(json.dumps(preset))
             spec = {'format': 'violinoscope-report', 'version': 1, 'unit': 'R', 'layout': 'layout.json',
-                    'inputs': [{'id': 'M', 'path': 'spans.json'}, {'id': 'P', 'path': 'spans.json'}],
+                    'inputs': [{'id': 'M', 'path': 'run=[1].json'}, {'id': 'P', 'path': 'run=[1].json'}],
                     'views': [{'id': 'case', 'name': 'Case', 'left': ['M'], 'right': ['P']}],
                     'paired': True, 'options': {'label_attr': 'query.name'}}
             def render(doc):

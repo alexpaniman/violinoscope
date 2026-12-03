@@ -226,12 +226,20 @@
     }
     reserveIds() {
       let k = this.state.nextId || 1;
-      for(const id of this.nodes.keys())if(/^n\d+$/.test(id))k=Math.max(k,Number(id.slice(1))+1);
+      for (const id of this.nodes.keys()) {
+        if (!/^n[1-9]\d*$/.test(id)) continue;
+        const next = Number(id.slice(1)) + 1;
+        if (Number.isSafeInteger(next)) k = Math.max(k, next);
+      }
       this.state.nextId = k;
+    }
+    takeId() {
+      if (this.state.nextId === Number.MAX_SAFE_INTEGER) throw Error('Layout identity counter exhausted');
+      return 'n' + this.state.nextId++;
     }
     freshId() {
       this.reserveIds();
-      return 'n' + this.state.nextId++;
+      return this.takeId();
     }
     create(span, parent) {
       if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
@@ -266,7 +274,7 @@
         }
         if (!n) {
           if (!added) this.reserveIds();
-          n={id:'n'+this.state.nextId++,span:row.name,children:[]};
+          n={id:this.takeId(),span:row.name,children:[]};
           children.push(n);
           added++;
         }

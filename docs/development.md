@@ -19,6 +19,7 @@ python3 tests/browser_check.py out-synthetic
 python3 tests/layout_files_check.py
 python3 tests/report_check.py
 python3 tests/comparison_check.py
+python3 tests/interaction_check.py
 python3 tests/parts_check.py out-synthetic
 python3 tests/flows_check.py
 python3 tests/causal_check.py

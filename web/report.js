@@ -29,7 +29,7 @@
     for (const [role, field] of Object.entries(fields))
       for (const id of view[field] || []) if (known.has(id)) X.S.side[id] = role;
     X.S.compareFlame = view.flameMode === 'compare' ||
-      (X.S.tab === 'profile' && X.S.prof === 'compare' && !!view.left?.length && !!view.right?.length);
+      (view.flameMode === undefined && X.S.tab === 'profile' && X.S.prof === 'compare' && !!view.left?.length && !!view.right?.length);
   }
   function select(id, render = true) {
     const view = views.find(item => item.id === id);
@@ -67,7 +67,8 @@
   }
   function refresh() {
     const state = current();
-    const match = views.find(v => v.id === selected && sameRoles(v,state)) || views.find(v => sameRoles(v,state));
+    const matches = v => sameRoles(v,state) && (v.flameMode === undefined || v.flameMode === state.flameMode);
+    const match = views.find(v => v.id === selected && matches(v)) || views.find(matches);
     if (match) selected = match.id;
     matchId=match?.id ?? null;
     const label=X.$('dataset-preset-name');

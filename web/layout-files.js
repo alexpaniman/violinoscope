@@ -24,9 +24,25 @@
     if (doc.format!=='violinoscope-layout') return validate(doc);
     if(doc.version===4 || doc.version===5){
       const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources','restIndex','color']:[])];
-      const children=(list,path)=>{const counts=new Map();return list.map(c=>{const kind=c.span!==undefined?'span':'group',key=JSON.stringify([kind,c[kind]]),nth=(counts.get(key)||0)+1;counts.set(key,nth);return node(c,false,[...path,[kind,c[kind],nth]]);});};
-      const node=(n,root=false,path=[])=>{if(!n||typeof n!=='object'||Array.isArray(n)||Object.keys(n).some(k=>!fields.includes(k)))throw Error('Invalid tree node');return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children||[],path)};};
-      return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections||[],['projections'])}});
+      function children(list, path) {
+        if (list === undefined) return [];
+        if (!Array.isArray(list)) throw Error('A violin needs a child list');
+        const counts = new Map();
+        return list.map(child => {
+          if (!child || typeof child !== 'object') throw Error('Invalid tree node');
+          const kind = child.span !== undefined ? 'span' : 'group';
+          const key = JSON.stringify([kind,child[kind]]), nth = (counts.get(key) || 0)+1;
+          counts.set(key,nth);
+          return node(child,false,[...path,[kind,child[kind],nth]]);
+        });
+      }
+      function node(n, root=false, path=[]) {
+        if (!n || typeof n!=='object' || Array.isArray(n) || Object.keys(n).some(k=>!fields.includes(k)))
+          throw Error('Invalid tree node');
+        return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children,path)};
+      }
+      return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,
+        ...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections,['projections'])}});
     }
     if (![1,2,3].includes(doc.version) || !Array.isArray(doc.paths)) throw Error('Unsupported layout format');
     const paths = doc.paths.map(p=>{

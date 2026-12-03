@@ -5,7 +5,7 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const STRIP = 40;
+  const STRIP = 40, MIN_WINDOW_MS = 1e-4;
 
   let M = null, canvas, anim = 0, drawn = 0;
   // Where the time views were before each jump in.
@@ -46,6 +46,8 @@
       dMax = Math.max(dMax, d + hi);
     });
     if (!units.length) { dMin = 0; dMax = 1; }
+    // A pending zoom uses the old coordinate system, including its dataset bounds.
+    cancelAnimationFrame(anim);
     const previous = M;
     M = { key, viewKey, units, pos, start, runs: fold.runs, gaps: fold.gaps, breaks: fold.breaks, boundaries:fold.boundaries, dMin, dMax };
     if (previous && previous.viewKey === viewKey) {
@@ -78,7 +80,7 @@
   // A compilation's stretch, its asynchronous tail included.
   function extent(i) {
     const [lo, hi] = X.spanExtent(i), a = M.start[i] + lo, b = M.start[i] + hi;
-    const pad = (b - a) * 0.04;
+    const pad = (b - a) * 0.04 || MIN_WINDOW_MS / 2;
     return [a - pad, b + pad];
   }
 
@@ -101,7 +103,7 @@
   // While gliding, the views hear `animating`, and settle only at the end.
   X.nav.set = (d0, d1, opts) => {
     const m = model(), whole = m.dMax - m.dMin || 1;
-    const span = clamp(d1 - d0, Math.max(whole * 1e-8, 1e-4), whole * 1.05);
+    const span = clamp(d1 - d0, Math.max(whole * 1e-8, MIN_WINDOW_MS), whole * 1.05);
     const a = clamp(d0, m.dMin - whole * 0.025, m.dMax + whole * 0.025 - span), to = [a, a + span];
     cancelAnimationFrame(anim);
     const from = S.tw;
@@ -116,8 +118,8 @@
       const wa = from[1] - from[0], wb = to[1] - to[0], w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
       const ca = (from[0] + from[1]) / 2, cb = (to[0] + to[1]) / 2, c = ca + (cb - ca) * e;
       S.tw = k < 1 ? [c - w / 2, c + w / 2] : to;
-      changed(k < 1 ? { animating: true } : opts);
       if (k < 1) anim = requestAnimationFrame(step);
+      changed(k < 1 ? { animating: true } : opts);
     };
     anim = requestAnimationFrame(step);
   };

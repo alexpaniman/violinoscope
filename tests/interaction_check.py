@@ -1,0 +1,155 @@
+"""Replay interrupted zooms, saved presets and random workflows in the offline UI."""
+import asyncio
+import json
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+
+from playwright.async_api import async_playwright
+from browser_check import ARGS
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLES = ['left', 'right', 'leftOutlines', 'rightOutlines', 'marker', 'off']
+VIEWS = [
+    dict(id='both', name='Merged', left=['A'], right=['B'], flameMode='merged'),
+    dict(id='compare', name='Compare', left=['A'], right=['B'], flameMode='compare'),
+    dict(id='solo', name='B only', left=['B']),
+]
+
+
+def fixture(folder):
+    layout = dict(format='violinoscope-layout', version=5, unit='Request',
+                  tree=dict(id='Request', span='Request', open=True,
+                            children=[dict(id='stage', span='Stage')]))
+    (folder/'layout.json').write_text(json.dumps(layout))
+    inputs = []
+    for group, lengths in [('A', [0, 100, 160]), ('B', [10, 30, 50])]:
+        name = f'{group}.json'
+        events = []
+        for i, duration in enumerate(lengths):
+            start = i*200000
+            events.append(dict(ph='B', name='Request', tid=i, ts=start))
+            if duration:
+                events.append(dict(ph='X', name='Stage', tid=i, ts=start+1, dur=duration*100))
+            events.append(dict(ph='E', tid=i, ts=i*200000+duration*1000))
+        (folder/name).write_text(json.dumps(events))
+        inputs.append(dict(id=group, path=name))
+    report = dict(format='violinoscope-report', version=2, unit='Request', inputs=inputs,
+                  layout='layout.json', views=VIEWS)
+    (folder/'report.json').write_text(json.dumps(report))
+    subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), '--report', str(folder/'report.json'),
+                    '-o', str(folder/'test.html')], check=True, capture_output=True)
+    return (folder/'test.html').as_uri()
+
+
+async def preset(page, index):
+    await page.locator('#comparison-presets').click()
+    await page.locator(f'[data-preset-load="{index}"]').click()
+    await page.locator('[data-preset-close]').click()
+
+
+async def transitions(page):
+    await page.click('[data-tab=profile]')
+    await preset(page, 1)
+    assert await page.locator('[data-prof=compare]').get_attribute('aria-pressed') == 'true'
+    await page.click('[data-prof=flame]')
+    assert await page.locator('#dataset-preset-name').inner_text() == 'Merged'
+    await page.click('[data-prof=compare]')
+    assert await page.locator('#dataset-preset-name').inner_text() == 'Compare'
+    await preset(page, 0)
+    assert await page.locator('[data-prof=flame]').get_attribute('aria-pressed') == 'true'
+    await page.click('[data-tab=timeline]')
+    # Trigger both events in one frame so the result does not depend on host speed.
+    await page.evaluate("""() => {
+      const end=TX.nav.model().dMax;
+      TX.nav.set(end-2,end-1,{animate:true});
+      TX.report.select('solo');
+      window.newWindow=TX.nav.win().slice();
+    }""")
+    # The transition takes 220 ms. Wait until a pending animation could have finished.
+    await page.wait_for_timeout(350)
+    assert await page.evaluate('TX.nav.win().every((n,i)=>n===newWindow[i])'), 'Stale zoom'
+    await preset(page, 0)
+    await page.evaluate("""() => {
+      TX.select(TX.data.units.findIndex(u=>u.ms===0), {keepWindow:true});
+      TX.nav.arrange(TX.S.timeline==='wall'?'unit':'wall');
+    }""")
+    lo, hi = await page.evaluate('TX.nav.win()')
+    assert lo < hi, ('Empty window on a zero-duration selection', lo, hi)
+    await page.evaluate('TX.select(null)')
+
+
+async def random_workflow(page, seed, steps=60):
+    rng = random.Random(seed)
+    await preset(page, 0)
+    await page.click('[data-tab=violins]')
+    roles = dict(A='left', B='right')
+    tab = 'violins'
+    for step in range(steps):
+        action = rng.choice(['tab', 'mode', 'role', 'resize', 'preset', 'search'])
+        try:
+            if action == 'tab':
+                tab = rng.choice(['violins','timeline','spans','profile'])
+                await page.click(f'[data-tab={tab}]')
+            elif action == 'role':
+                group, role = rng.choice(list(roles)), rng.choice(ROLES)
+                await page.click('#comparison-presets')
+                radio = page.get_by_role('radiogroup', name=group, exact=True).locator(f'input[value={role}]')
+                await radio.check()
+                await radio.press('Escape')
+                roles[group] = role
+            elif action == 'preset':
+                index = rng.randrange(len(VIEWS))
+                await preset(page, index)
+                roles = dict(A='off', B='left') if index==2 else dict(A='left', B='right')
+            elif action == 'resize':
+                await page.set_viewport_size(dict(width=rng.choice([390,768,1440]), height=780))
+            elif action == 'search':
+                if tab == 'violins':
+                    await page.click('[data-phase-view=table]')
+                field = page.locator('input.spans-find:visible')
+                if await field.count():
+                    await field.fill(rng.choice(['Stage','unknown','']))
+                    await field.press('Escape')
+            else:
+                selectors = dict(violins='[data-phase-view]', timeline='[data-tl]',
+                                 spans='[data-tree]', profile='[data-prof]')
+                controls = page.locator(selectors[tab]+':visible:enabled')
+                await controls.nth(rng.randrange(await controls.count())).click()
+            state = await page.evaluate("""() => ({
+              roles:TX.S.side, tab:document.querySelector('#views [aria-pressed=true]').dataset.tab,
+              panels:[...document.querySelectorAll('.view')].filter(e=>!e.hidden).map(e=>e.id),
+              panel:TX.S.view, active:document.querySelectorAll('#active-datasets .active-dataset').length,
+              units:TX.allInView().length, win:TX.nav.win()
+            })""")
+            assert state['tab']==tab and state['roles']==roles and state['panels']==[state['panel']], state
+            count = sum(r!='off' for r in roles.values())
+            assert state['active']==count and state['units']==3*count, state
+            assert state['win'][0]<state['win'][1], state
+        except Exception as error:
+            raise AssertionError(f'Seed {seed}, step {step}, action {action}, tab {tab}') from error
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        url = fixture(Path(tmp))
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(args=ARGS)
+            page = await browser.new_page()
+            page.set_default_timeout(4000)
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            await page.goto(url)
+            await page.wait_for_function('window.TX?.violins?.G && TX.layout.ready')
+            await transitions(page)
+            for seed in range(6):
+                await random_workflow(page, seed)
+            assert not errors, errors
+            await browser.close()
+    print('Preset, interrupted zoom, zero-duration selection and 360 seeded UI actions passed')
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

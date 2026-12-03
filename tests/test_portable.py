@@ -25,6 +25,21 @@ class Portable(unittest.TestCase):
         return subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), *args], cwd=self.folder,
                               capture_output=True, text=True)
 
+    def test_literal_and_glob_input_paths_with_equals(self):
+        for i, name in enumerate(['run=[1].json', 'run=1.json', 'other.json'], 1):
+            span = {**self.root, 'traceId': f'{i:032x}'}
+            (self.folder/name).write_text(json.dumps(span))
+        for pattern, count in [('run=[1].json', 1), ('M=run=[1].json', 1),
+                               ('./run=*.json', 2), ('M=run=*.json', 2), ('run=*.json', 3)]:
+            with self.subTest(pattern=pattern):
+                result = self.run_cli(pattern, '-o', 'view')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                summary = (self.folder/'view/data/summary.js').read_text().split('=', 1)[1]
+                units = json.loads(summary.strip().rstrip(';'))['units']
+                self.assertEqual(sorted(u['t'] for u in units), [f'{i:032x}' for i in range(1, count+1)])
+                if pattern.startswith('M='):
+                    self.assertTrue(all(u['ds']=='M' for u in units))
+
     def test_offline_default_and_layout(self):
         file = self.folder/'spans.json'
         file.write_text(json.dumps(self.doc))

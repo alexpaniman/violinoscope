@@ -272,12 +272,21 @@ def failure_detail(spans, root):
 
 def build(args):
     label_regex = re.compile(args.label_regex) if args.label_regex else None
-    sources = []
+    manifest = getattr(args, 'report_config', None)
+    sources = [(item['id'], [item['path']], True) for item in manifest['inputs']] if manifest else []
+    def input_paths(pattern):
+        return [pattern] if os.path.exists(pattern) else sorted(glob.glob(pattern))
+
     for item in args.inputs:
-        name, _, pattern = item.rpartition('=') if '=' in item and not os.path.exists(item) else ('', '', item)
-        paths = sorted(glob.glob(pattern)) or [pattern]
+        name, separator, pattern = item.partition('=')
+        # A bare NAME=glob names a dataset. An explicit path may contain '=' itself.
+        paths = input_paths(item) if not separator or os.path.dirname(name) or os.path.exists(item) else []
+        if paths or not separator:
+            name, pattern = '', item
+        else:
+            paths = input_paths(pattern)
         expanded = []
-        for p in paths:
+        for p in paths or [pattern]:
             expanded += sorted(os.path.join(p, f) for f in os.listdir(p)) if os.path.isdir(p) else [p]
         sources.append((name or os.path.splitext(os.path.basename(pattern.rstrip('/')))[0], expanded, bool(name)))
     if args.jaeger:
@@ -561,7 +570,7 @@ def main():
         args.report_config = reports.configure(args)
     except (ValueError, OSError, KeyError, TypeError) as error:
         ap.error(str(error))
-    if not args.inputs and not args.jaeger:
+    if not (args.inputs or args.jaeger or args.report_config):
         ap.error('give span files or --jaeger')
     if args.group_by not in ('label', 'dataset') and not args.group_by.startswith('attr:'):
         ap.error('--group-by is label, dataset or attr:KEY')

@@ -150,8 +150,13 @@ def decode_tree(doc):
         identity = n.get('id') if doc['version'] == 5 else unit if root else 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':'))
         counts = {}
         children = []
-        for c in n.get('children', []):
-            key = ('span', c.get('span')) if 'span' in c else ('group', c.get('group'))
+        entries = n.get('children', [])
+        if not isinstance(entries, list):
+            raise ValueError('A violin needs a child list')
+        for c in entries:
+            if not isinstance(c, dict) or not isinstance(c.get('span', c.get('group')), str):
+                raise ValueError('Invalid tree node')
+            key = ('span', c['span']) if 'span' in c else ('group', c['group'])
             counts[key] = counts.get(key, 0) + 1
             children.append(node(c, path=(*path, (*key, counts[key]))))
         return {**n, 'id': identity, 'children': children}

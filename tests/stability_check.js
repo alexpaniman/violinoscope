@@ -55,3 +55,18 @@ console.log('Stable IDs, explicit scopes, input independence, presentation indep
   T.load(saved.layout);
   assert.notEqual(T.add(['~pick:Optimize'],'Compile')[0],old,'Deleted IDs must not be recycled after saving');
 }
+
+// Imported IDs are strings. A timestamp-sized suffix cannot advance the numeric counter.
+{
+  const {T}=fixture(), state=T.state(), foreign='n1700000000000000000';
+  state.main.children=[{id:foreign,span:'Wait',children:[]}];
+  T.load(state);
+  assert.equal(T.add(['~pick:Prepare'],'Compile')[0],'n1');
+  const saved=F.decode(F.encode({unit:'Compile',layout:T.state()})).layout;
+  assert.equal(saved.main.children[0].id,foreign);
+  saved.nextId=Number.MAX_SAFE_INTEGER-1;
+  T.load(saved);
+  const before=JSON.stringify(T.state());
+  assert.throws(()=>T.addSubtree('Compile',{name:'Optimize',children:[{name:'Other',children:[]}]}),/counter exhausted/);
+  assert.equal(JSON.stringify(T.state()),before);
+}

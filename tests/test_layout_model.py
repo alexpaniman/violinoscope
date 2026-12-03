@@ -76,6 +76,11 @@ class LayoutValidation(unittest.TestCase):
         for update in ({'span':'R','group':False},{'span':'R','cuts':[]},{'span':'R','hidden':True},
                        {'span':'R','children':[{'span':'A'},{'span':'A'}]}, {'group':'R'}):
             doc=copy.deepcopy(good);doc['tree']=update;cases.append(doc)
+        for invalid in [None, False, '', {}, [None], [{'span': []}]]:
+            for field in ['children', 'projections']:
+                doc=copy.deepcopy(good)
+                (doc['tree'] if field=='children' else doc)[field]=invalid
+                cases.append(doc)
         script="""const fs=require('fs'),vm=require('vm');const c={window:{TX:{}}};
         for(const file of ['definition-model.js','tree-model.js','layout-files.js'])vm.runInNewContext(fs.readFileSync('web/'+file,'utf8'),c);
         const docs=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(docs.map(d=>{try{return c.window.TX.layoutFiles.decode(d);}catch(e){return null;}})));"""

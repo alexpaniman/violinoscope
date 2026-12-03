@@ -53,7 +53,6 @@ def configure(args):
         if item.get('sha256', digest) != digest:
             raise ValueError(f'Input hash mismatch: {identity}')
         inputs.append({**item, 'path': filename, 'sha256': digest})
-        args.inputs.append(identity + '=' + filename)
         if 'name' in item:
             args.name.append(identity + '=' + item['name'])
         if 'label' in item:

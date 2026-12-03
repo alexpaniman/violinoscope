@@ -12,47 +12,65 @@ def chrome_spans(document, source=''):
     epoch = int(document.get('beginningOfTime', 0)) * 1000 if isinstance(document, dict) else 0
     trace = hashlib.sha256(source.encode()).hexdigest()[:32]
     threads, stacks = defaultdict(list), defaultdict(list)
-    for event in events:
+    def counter(event):
+        # Clang's aggregate counters on artificial threads are not occurrences.
+        return event.get('name', '').startswith('Total ') and 'count' in event.get('args', {})
+
+    for order, event in enumerate(events):
         key = (event.get('pid', 0), event.get('tid', 0))
         phase = event.get('ph')
+        caller = None  # Complete events only record their interval.
         if phase == 'B':
-            stacks[key].append(event)
+            stack = stacks[key]
+            parent = stack[-1][2] if stack else -1
+            stack.append((order, event, parent if counter(event) else order))
             continue
         if phase == 'E':
-            if not stacks[key]:
+            stack = stacks[key]
+            if not stack:
                 raise ValueError('Chrome trace has an unmatched end event')
-            begin = stacks[key].pop()
-            event = {**begin, 'dur':Decimal(str(event['ts']))-Decimal(str(begin['ts']))}
-        elif phase != 'X':
+            end = Decimal(str(event['ts']))
+            order, event, enclosing = stack.pop()
+            if enclosing != order:
+                continue
+            caller = stack[-1][2] if stack else -1
+        elif phase != 'X' or counter(event):
             continue
-        # Clang also emits aggregate counters on artificial threads; these are not occurrences.
-        if event.get('name', '').startswith('Total ') and 'count' in event.get('args', {}):
-            continue
-        a = epoch + int(Decimal(str(event['ts'])) * 1000)
-        b = a + int(Decimal(str(event.get('dur', 0))) * 1000)
-        if b < a:
+        start = Decimal(str(event['ts']))
+        if phase == 'X':
+            end = start + Decimal(str(event.get('dur', 0)))
+        if end < start:
             raise ValueError('Chrome trace has a negative duration')
-        threads[key].append((a,b,event))
+        a, b = epoch + int(start * 1000), epoch + int(end * 1000)
+        threads[key].append((a, b, order, caller, event))
     if any(stacks.values()):
         raise ValueError('Chrome trace has an unfinished duration event')
     index = 0
     for events in threads.values():
-        parents = []
-        for a,b,event in sorted(events, key=lambda e:(e[0],-e[1])):
+        parents, begin_ids = [], {}
+        for a,b,order,caller,event in sorted(events, key=lambda e:(e[0],-e[1],e[2])):
             while parents and (a >= parents[-1][1] or b > parents[-1][1]):
                 parents.pop()
             index += 1
             ident = f'{index:016x}'
+            parent, _, enclosing_begin = parents[-1] if parents else ('', 0, -1)
+            if caller is not None:
+                # Keep an intervening complete event only when it is inside the
+                # recorded caller. Equal timestamps alone cannot identify that caller.
+                if enclosing_begin != caller:
+                    parent = begin_ids.get(caller, '')
+                begin_ids[order] = ident
+                enclosing_begin = order
             detail = event.get('args', {}).get('detail')
             attrs = {'trace.format':'chrome'}
             if detail:
                 attrs['job.name'] = str(detail)
-            if not parents and source:
+            if not parent and source:
                 attrs['job.name'] = Path(source).stem
-            yield {'trace':trace, 'id':ident, 'parent':parents[-1][0] if parents else '',
+            yield {'trace':trace, 'id':ident, 'parent':parent,
                    'name':event.get('name', 'Unnamed'), 'start':a, 'end':b, 'attrs':attrs,
                    'error':False, 'message':'', 'links':[]}
-            parents.append((ident,b))
+            parents.append((ident,b,enclosing_begin))
 
 
 def perf_spans(lines, source=''):
