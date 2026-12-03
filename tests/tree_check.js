@@ -31,6 +31,43 @@ test('nanosecond endpoints do not create phantom parent tails', () => {
   assert.equal(T.stats().mainSlices,T.stats().projectionSlices);
 });
 
+test('grouping keeps the first branch position, member order and the Rest slot', () => {
+  const {T}=fixture(), parent='Compile', rest='~rest:'+parent;
+  const [a,b,c,d,e]=T.add(['Prepare','Other','Optimize','Wait','Annotate IO'].map(pick),parent);
+  T.add([rest],parent);
+  T.transfer(rest,parent,c);
+  const group=T.merge([d,b],'Pair');
+  assert.deepEqual([...T.displayOrder(parent)],[a,group,rest,c,e]);
+  assert.deepEqual([...T.configuredChildren(group)],[b,d]);
+  assert.ok(T.undo());
+  assert.deepEqual([...T.displayOrder(parent)],[a,b,rest,c,d,e]);
+  const child=T.add([pick('Annotate KQL')],a)[0], mixed=T.merge([e,child],'Across branches');
+  assert.deepEqual([...T.displayOrder(parent)],[mixed,a,b,rest,c,d]);
+  assert.deepEqual([...T.configuredChildren(mixed)],[child,e]);
+});
+test('moving a selection preserves order and nesting, rolls back failures, and undoes once', () => {
+  const {T}=fixture(), parent='Compile';
+  const [a,b,c,d,e]=T.add(['Prepare','Other','Optimize','Wait','Annotate IO'].map(pick),parent);
+  const child=T.add([pick('Other')],a)[0];
+  const before=JSON.stringify(T.state());
+  T.dropSelection([d,child,a],parent,e);
+  assert.deepEqual([...T.configuredChildren(parent)],[b,c,a,d,e]);
+  assert.deepEqual([...T.configuredChildren(a)],[child]);
+  assert.ok(T.undo());
+  assert.equal(JSON.stringify(T.state()),before);
+  // a can move into e, but its selected sibling below duplicates e's existing child.
+  T.add([pick('Other')],e);
+  const beforeFailure=JSON.stringify(T.state());
+  assert.throws(()=>T.dropSelection([a,b],e));
+  assert.equal(JSON.stringify(T.state()),beforeFailure);
+  T.undo();
+  assert.equal(JSON.stringify(T.state()),before);
+  T.dropSelection([d,b],parent,b);
+  assert.deepEqual([...T.configuredChildren(parent)],[a,b,d,c,e]);
+  T.dropSelection([d,b],'~two');
+  assert.deepEqual([...T.configuredChildren('~two')].map(id=>T.label(id)),['Other','Wait']);
+  assert.deepEqual([...T.configuredChildren(parent)],[a,b,d,c,e]);
+});
 test('fresh layout contains only the expanded unit', () => {
   const { T, X } = fixture();
   assert.equal(T.state().main.open, true);
@@ -419,7 +456,7 @@ test('fuzz: every edit conserves time, survives roundtrip and undoes exactly', (
       state.projections.forEach(visit);
       const n = nodes[rand(nodes.length)],
         id = n.id,
-        op = rand(14),
+        op = rand(15),
         before = JSON.stringify(state);
       try {
         if (op === 0) add(['Work', 'malloc', 'Elsewhere'][rand(3)], rand(8) === 0 ? '~two' : id);
@@ -445,8 +482,13 @@ test('fuzz: every edit conserves time, survives roundtrip and undoes exactly', (
         else if (op === 11) T.add(T.restsOf(id), id);
         else if (op === 12) T.load(state);
         else if (op === 13 && n.group) T.ungroup(id);
+        else if (op === 14 && nodes.length < 40) {
+          const parent = rand(5) ? nodes[rand(nodes.length)].id : '~two';
+          const order = T.displayOrder(parent);
+          T.dropSelection([id,nodes[rand(nodes.length)].id],parent,order[rand(order.length+1)]);
+        }
       } catch (error) {
-        assert.match(error.message, /selected twice|already at|outside this subtree/);
+        assert.match(error.message, /selected twice|already at|outside this subtree|Independent work/);
         assert.equal(JSON.stringify(T.state()), before, `non-atomic reject ${seed}/${step}`);
       }
       try {

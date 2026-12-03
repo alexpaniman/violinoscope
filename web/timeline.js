@@ -418,9 +418,9 @@
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
     const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
-    const neutral=r===0 ? color : T.unowned, baseFill=async ? X.mix(neutral,T.bg,.82) : neutral;
+    const through=S.slabColors.timeline === 'through', neutral=r===0 || !through ? color : T.unowned, baseFill=async ? X.mix(neutral,T.bg,.82) : neutral;
     let background=baseFill;
-    if (t && x1>x0 && x1>0 && x0<100) {
+    if (through && t && x1>x0 && x1>0 && x0<100) {
       const a=t.flat[r*5+2], dur=t.flat[r*5+3], stops=[];
       const pos=us=>((us-a)/dur*100)+'%';
       const clock=M.nav.start[i];

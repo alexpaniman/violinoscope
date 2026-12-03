@@ -311,9 +311,57 @@
     return T.cols[node.part] ?? T.unowned;
   }
 
+  // A merged graph has no common clock. Pack children in graph order, then use
+  // the measured phase mix left over for the parent's own width. One strip per
+  // track gives every ancestor (and the minimap) the same horizontal boundaries.
+  function phaseStrip(chart,h) {
+    if (chart.strip) return chart.strip;
+    const runs=[], mix=k=>h.mix ? h.mix(k) : h.nodes[k].mix;
+    let index=0;
+    function append(end,part) {
+      const last=runs.at(-1);
+      if (last?.part===part) last.end=end;
+      else runs.push({end,part});
+    }
+    function visit() {
+      const bar=chart.rects[index++];
+      let x=bar.x0;
+      while (index<chart.rects.length && chart.rects[index].depth>bar.depth) x=visit();
+      if (x<bar.x1) {
+        const self=new Map(mix(bar.k));
+        for (const child of bar.node.kids.values())
+          for (const [part,us] of mix(child) || []) self.set(part,(self.get(part)||0)-us);
+        const parts=[...self].filter(([,us])=>us>0).sort(([a],[b])=>a-b);
+        const total=parts.reduce((sum,[,us])=>sum+us,0), width=bar.x1-x;
+        if (!total) append(bar.x1,bar.node.part);
+        for (let j=0;j<parts.length;j++) {
+          const [part,us]=parts[j];
+          x=Math.min(bar.x1,x+width*us/total);
+          append(j===parts.length-1 ? bar.x1 : x,part);
+        }
+      }
+      return bar.x1;
+    }
+    while (index<chart.rects.length) visit();
+    chart.strip=runs;
+    return runs;
+  }
+  function visitStrip(strip,start,end,draw) {
+    let lo=0, hi=strip.length;
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if (strip[mid].end<=start) lo=mid+1; else hi=mid;
+    }
+    for (let j=lo;j<strip.length && start<end;j++) {
+      const stop=Math.min(end,strip[j].end);
+      if (stop>start) draw(start,stop,strip[j].part);
+      start=stop;
+    }
+  }
+
+  // A label can cross two fills with very different luminance.
   function barText(text,x,y,base) {
-    // A chronological label can cross two fills with very different luminance.
-    ctx.strokeStyle=base;
+      ctx.strokeStyle=base;
     ctx.lineWidth=2;
     ctx.lineJoin='round';
     ctx.strokeText(text,x,y);
@@ -327,6 +375,7 @@
     if (!M.heavy || M.heavy.sel !== S.sel) mergeHeavy();
     const hv = M.heavy, rows = Math.max(1, hv.sync.maxDepth + 1), rh = (h - 6) / rows, ext = hv.extent;
     const width = Math.max(1, Math.ceil(w)), height = Math.max(1, Math.ceil(h - 6));
+    const strip=!hv.comparison && S.slabColors.profile==='through' ? phaseStrip(hv.sync,hv) : null;
     const pixels = new Int32Array(width * height).fill(-1), weights = new Float32Array(pixels.length);
     // Many call paths occupy the same minimap pixel. Paint its widest contributor once.
     hv.sync.rects.forEach((rc, k) => {
@@ -340,7 +389,10 @@
       while (end < width && pixels[y * width + end] === k) end++;
       if (k >= 0) {
         const bar=hv.sync.rects[k], h=Math.max(1,rh-.5);
-        c.fillStyle=heavyColor(bar.node,T); c.fillRect(x,3+y,end-x,h);
+        if (strip) visitStrip(strip,x/w*ext,end/w*ext,(a,b,part)=>{
+          c.fillStyle=T.cols[part] ?? T.unowned; c.fillRect(a/ext*w,3+y,(b-a)/ext*w,h);
+        });
+        else { c.fillStyle=heavyColor(bar.node,T); c.fillRect(x,3+y,end-x,h); }
       }
       x = end;
     }
@@ -681,7 +733,8 @@
   function sampleUnit(strip,sp,i,start,stop,a,scale) {
     const {width,density,offset,first,last}=strip, {flat,flow}=sp;
     const pxPerUs=scale*density/1000, origin=a*density+offset;
-    X.layout.colors.sampleMain(i,(start+.5-origin)/pxPerUs,1/pxPerUs,strip.owners,start,stop);
+    const through=S.slabColors.timeline === 'through';
+    if (through) X.layout.colors.sampleMain(i,(start+.5-origin)/pxPerUs,1/pxPerUs,strip.owners,start,stop);
     // The compact trace is already in memory. Scan it once and emit only covered pixels.
     // Overlapping spans at the same depth follow the detailed painter's (start, row) order.
     for (let r=0;r<flow.root.length;r++) {
@@ -705,6 +758,8 @@
       const opacity=S.name===null || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
       const colorStart=origin+flow.lo[r]*pxPerUs, colorEnd=origin+flow.hi[r]*pxPerUs;
+      const part=through || d===0 ? -1 : X.layout.partOfRow(i,r);
+      const solid=part<0 ? neutral : FIRST_PHASE+part;
       for (let x=left;x<right;x++) {
         const pos=base+x;
         if (strip.pixels[pos] && strip.units[pos]===i) {
@@ -712,7 +767,7 @@
           if (tick || (previous>=0 && flat[previous*5+2]>begin)) continue;
         }
         const owner=strip.owners[x];
-        const color=owner>=0 && colorStart<=x+.5 && x+.5<colorEnd ? FIRST_PHASE+owner : neutral;
+        const color=through && owner>=0 && colorStart<=x+.5 && x+.5<colorEnd ? FIRST_PHASE+owner : solid;
         strip.pixels[pos]=opacity*color;
         strip.units[pos]=i; strip.rows[pos]=tick ? ~r : r;
       }
@@ -726,7 +781,7 @@
     // Multiple subpixel spans on one row can share a physical pixel.
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
     const root = T.scheme === 'dark' ? '#4a505a' : '#a9b0ba';
-    const dim = S.name !== null;
+    const dim = S.name !== null, through = S.slabColors.timeline === 'through';
     const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
     const transform=ctx.getTransform(), density=transform.a, offset=transform.e;
     const pixel=x=>Math.ceil(x*density+offset-.5);
@@ -795,7 +850,7 @@
           if (y+h<top || y>H) continue;
           if (sel && flows) flows.pos.set(r, { x0: sx, x1: ex, y: y + h / 2 });
           if (bw*density < 1) { const px = Math.floor(sx*density+offset); if (px === lastPx[row]) continue; lastPx[row] = px; }
-          if (compact && !dim && async && bw*density<1) {
+          if (through && compact && !dim && async && bw*density<1) {
             const x=(Math.floor(sx*density+offset)-offset)/density;
             (asyncTicks ||= new Path2D()).rect(x,y,1/density,h);
             hot.bars.push({i,r,x0:x,x1:x+1/density,y0:y,y1:y+Math.max(h,3)});
@@ -803,11 +858,14 @@
           }
           if (async) flushTicks();
           // Separate logical flows are hollow; ordinary descendants keep their nesting within that flow.
-          const color = s.depth === 0 ? root : async ? T.faint : T.unowned;
+          const part = through ? -1 : X.layout.partOfRow(i,r);
+          const color = s.depth === 0 ? root : part >= 0 ? T.cols[part] : async && through ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
           if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
           const start=Math.max(sx,xL), stop=Math.min(xR,ex-(bw>3 ? 1 : 0));
-          if (bw>=1 && stop>start) {
+          if (!through && bw>=1 && stop>start) {
+            ctx.fillStyle=fill; ctx.fillRect(start,y,stop-start,h);
+          } else if (bw>=1 && stop>start) {
             // Adjacent phases can share a hue. Paint each continuous color once, including
             // the neutral gaps, so a long parent does not repaint every interval beneath it.
             let from=start, until=start, paint=fill;
@@ -917,8 +975,9 @@
     return y;
   }
 
-  function heavyRows({levels}, rows, y0, X_, T) {
-    const xL = LEFT, xR = W - RIGHT, h = M.heavy;
+  function heavyRows(chart, rows, y0, X_, T) {
+    const xL = LEFT, xR = W - RIGHT, h = M.heavy, {levels}=chart;
+    const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
     ctx.font = `500 11px ${X.SANS}`;
     const clipTop=X.contentTop()+AXIS, first=Math.max(0,Math.floor((clipTop-y0)/ROWH));
     for (let depth=first; depth<rows && y0+depth*ROWH<=H; depth++) {
@@ -939,8 +998,19 @@
         // Asynchronous spans hollow, as in the flame chart.
         const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color,T.bg,.8) : color;
         ctx.globalAlpha = h.comparison && S.name !== null && node.name !== S.name ? 0.3 : 1;
-        ctx.fillStyle = fill;
-        ctx.fillRect(sx, y, Math.max(1, bw - (bw > 3 ? 1 : 0)), ROWH - 1);
+        const width=Math.max(1,bw-(bw>3 ? 1 : 0));
+        if (strip) {
+          const start=Math.max(rc.x0,win.d0), end=Math.min(rc.x1,win.d1);
+          visitStrip(strip,start,end,(a,b,part)=>{
+            const tint=T.cols[part] ?? T.unowned;
+            ctx.fillStyle=hollow ? shade(T,tint) : tint;
+            const left=X_(a), right=Math.min(sx+width,X_(b));
+            if (right>left) ctx.fillRect(left,y,bw<1 ? 1 : right-left,ROWH-1);
+          });
+        } else {
+          ctx.fillStyle = fill;
+          ctx.fillRect(sx,y,width,ROWH-1);
+        }
         if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
         if (!h.comparison && node.name===S.name && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
@@ -957,7 +1027,8 @@
           ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+ROWH/2); }
+          if (t && strip) barText(t,tx,y+ROWH/2,fill);
+          else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+ROWH/2); }
         }
         ctx.globalAlpha = 1;
         hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });

@@ -90,6 +90,42 @@ async def main():
         assert await page.evaluate('TX.layout.configuredChildren(TX.layout.rootKey())')==children[::-1]
         assert await page.evaluate('(ids)=>ids.map(id=>Array.from(TX.layout.msOf(id)))',children)==times
         await page.keyboard.press('Control+z');assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
+        # Shift-pick in reverse order. Drag either picked name to move both phases in one edit.
+        root=await page.evaluate('TX.layout.rootKey()')
+        extra=await page.evaluate('''root=>{
+          const T=TX.layout, seen=new Set(T.configuredChildren(root).map(id=>T.sourceKey(id)));
+          const name=TX.rawSpans(0).names.find(n=>n!==root && !seen.has(n));
+          return T.add(['~pick:'+encodeURIComponent(name)],root)[0];
+        }''',root)
+        async def pick(id):
+            index=await page.evaluate('id=>TX.violins.G.p.cols.findIndex(c=>c.id===id)',id)
+            await page.locator(f'[data-col="{index}"]').click(modifiers=['Shift'])
+        await pick(children[1]);await pick(children[0])
+        assert await page.evaluate('TX.picked.size')==2
+        await drag_to(page,children[1],await tree_point(page,extra))
+        ordered='TX.layout.configuredChildren(TX.layout.rootKey())'
+        assert await page.evaluate(ordered)==[extra,*children]
+        assert await page.evaluate('TX.picked.size')==2
+        await page.click('[data-do=earlier]')
+        assert await page.evaluate(ordered)==[*children,extra]
+        await page.keyboard.press('Control+z')
+        assert await page.evaluate(ordered)==[extra,*children]
+        await page.keyboard.press('Control+z')
+        assert await page.evaluate(ordered)==[*children,extra]
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('Control+z')
+        assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
+        # A picked parent carries its picked child once, even when the drag starts on the child.
+        wrapper=await page.evaluate('id=>TX.layout.merge([id],"Wrapper")',children[0])
+        await pick(wrapper);await pick(children[0])
+        target_index=await page.evaluate('id=>TX.violins.G.p.cols.findIndex(c=>c.id===id)',children[1])
+        await drag_to(page,children[0],await centre(page,f'[data-col="{target_index}"]'))
+        assert await page.evaluate('id=>TX.layout.configuredChildren(id)',children[1])==[wrapper]
+        assert await page.evaluate('id=>TX.layout.configuredChildren(id)',wrapper)==[children[0]]
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('Control+z')
+        await page.keyboard.press('Control+z')
+        assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
         # A gap between slanted labels is a real insertion target; the drag can
         # begin on a violin body, and its line must be visible before dropping.
         target=await page.evaluate("""id=>{

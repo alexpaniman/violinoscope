@@ -403,9 +403,18 @@
       if(previousParent!==parent) { this.captureScope(previousParent); this.captureScope(parent); }
       return id;
     }
+    selectionRoots(ids) {
+      const picked = new Set(ids), roots = [];
+      const visit = n => {
+        if (n.id !== this.unit && picked.has(n.id)) roots.push(n.id);
+        else n.children.forEach(visit);
+      };
+      visit(this.state.main);
+      this.state.projections.forEach(visit);
+      return roots;
+    }
     merge(ids, name) {
-      ids = [...new Set(ids)].filter((id) => this.get(id) && id !== this.unit && !isRest(id));
-      ids = ids.filter((id) => !ids.some((other) => other !== id && this.inside(id, other)));
+      ids = this.selectionRoots(ids);
       if (!ids.length) return null;
       const names = ids.map((id) => this.get(id).span).filter(Boolean);
       if (new Set(names).size !== names.length) throw Error('This span is already selected at the merged level');
@@ -413,12 +422,19 @@
         throw Error('Merge within one analysis');
       const parent = this.common(ids),
         node = { id: this.freshId(), group: name || this.label(ids[0]), open: true, children: [] };
-      const previousParents = new Set(ids.map(id=>this.parents.get(id)));
-      for (const id of ids) {
-        const n = this.detach(id);
-        if (n && (!n.span || !node.children.some((c) => c.span === n.span))) node.children.push(n);
-      }
-      this.children(parent).push(node);
+      // Replace the first selected branch in display order. Rest can be between two picks.
+      let anchor = ids[0];
+      while (this.parents.get(anchor) !== parent) anchor = this.parents.get(anchor);
+      const picked = new Set(ids), previousParents = new Set(ids.map(id => this.parents.get(id)));
+      const order = this.displayOrder(parent,true);
+      order.splice(order.indexOf(anchor),0,node.id);
+      const remaining = order.filter(id => !picked.has(id));
+      for (const previous of previousParents) if (previous !== parent)
+        this.setRestIndex(previous,this.displayOrder(previous,true).filter(id => !picked.has(id)));
+      for (const id of ids) node.children.push(this.detach(id));
+      const at = remaining.filter(id => !isRest(id)).indexOf(node.id);
+      this.children(parent).splice(at,0,node);
+      this.setRestIndex(parent,remaining);
       if (this.get(parent)) this.get(parent).open = true;
       this.refresh();
       for(const previous of previousParents)this.captureScope(previous);

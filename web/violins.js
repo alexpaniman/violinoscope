@@ -421,7 +421,7 @@
     };
     if (S.card) { const c = G.p.cols.findIndex((col) => col.id === S.card); if (c >= 0) tint(c, 0.06); }
     if (lift && lift.moved) {
-      tint(lift.c, 0.05);
+      for (const c of lift.columns) tint(c, 0.05);
       if (lift.to !== null && lift.to >= 0) tint(lift.to, 0.14);
       if (lift.insert) {
         const { x, y, parent } = lift.insert;
@@ -828,12 +828,21 @@
   function carry(e, px, py) {
     const dx = px - lift.px, dy = py - lift.py;
     if (!lift.moved && dx * dx + dy * dy < 25) return;
-    const from = G.p.cols[lift.c];
+    const draggedId = G.p.cols[lift.c].id;
     if (!lift.moved) {
       lift.moved = true;
       $('stage').setPointerCapture(e.pointerId);
-      lift.allowed = new Set(X.layout.destinations(from.id).map(d => d.id));
-      lift.allowed.add(X.layout.modelParent(from.id));
+      lift.multi = X.picked.has(draggedId) && X.picked.size > 1;
+      lift.ids = lift.multi ? X.layout.selectionRoots(X.picked) : [draggedId];
+      const roots = new Set(lift.ids);
+      lift.columns = G.p.cols.flatMap((col,c) => roots.has(col.id) ? [c] : []);
+      const sources = new Set(lift.ids.map(id => X.layout.sourceKey(id)));
+      const allowed = lift.ids.map(id => new Set([X.layout.modelParent(id), ...X.layout.destinations(id).map(d => d.id)]));
+      lift.allowed = new Set([...allowed[0]].filter(parent => allowed.every(set => set.has(parent)) &&
+        (parent === X.ROOT2 || sources.size === lift.ids.length)));
+      const mainCount = lift.ids.filter(id => X.layout.treeOf(id) === 1).length;
+      lift.toProjections = mainCount > 0;
+      lift.copyVerb = mainCount === lift.ids.length ? 'Copy' : 'Move and copy';
       lift.slots = insertionSlots();
       root.classList.add('lifting');
       X.hideTip();
@@ -842,6 +851,7 @@
       clearTimeout(cardSoon);
     }
     const [lx, ly] = toLayer(px, py), cols = G.p.cols;
+    const from = lift.columns.includes(lift.c) ? cols[lift.c] : cols[lift.columns[0]];
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     const el = hit?.closest('[data-col]'), add = hit?.closest('[data-add]');
     // Below the branch endpoints, hit-test along the slanted labels. Their gaps
@@ -856,20 +866,20 @@
       return existing ? `Already ${X.layout.shown(existing) ? 'included' : 'hidden'} in ${X.layout.label(parent)}` : null;
     };
     const insert = (slot) => {
-      if (!lift.allowed.has(slot.parent) || slot.before === from.id) return false;
+      if (!lift.allowed.has(slot.parent) || (!lift.multi && slot.before === from.id)) return false;
       lift.insert = slot;
-      lift.copy = slot.parent === X.ROOT2 && !from.second;
-      const children = X.layout.configuredChildren(slot.parent).filter(id => id !== from.id);
+      lift.copy = slot.parent === X.ROOT2 && lift.toProjections;
+      const children = X.layout.configuredChildren(slot.parent).filter(id => !lift.ids.includes(id));
       const last = children.at(-1);
       const where = slot.before ? `before ${X.layout.label(slot.before)}` : last ? `after ${X.layout.label(last)}` : 'at the start';
-      say = `${lift.copy ? 'Copy' : 'Move'} ${where} · ${X.layout.label(slot.parent)}`;
+      say = `${lift.copy ? lift.copyVerb : 'Move'} ${where} · ${X.layout.label(slot.parent)}`;
       return true;
     };
     // Every boundary has one horizontal band. Going right leaves the deepest
     // branch first. Keep equal-depth targets in their original layout order.
     let gap = null;
     if (ly >= G.V.y0-8 && ly <= G.TR.y1) {
-      const valid = lift.slots.filter(s => lift.allowed.has(s.parent) && s.before !== from.id);
+      const valid = lift.slots.filter(s => lift.allowed.has(s.parent) && (lift.multi || s.before !== lift.ids[0]));
       const nearest = valid.reduce((best,s) => !best || Math.abs(s.x-columnX) < Math.abs(best.x-columnX) ? s : best,null);
       const radius = G.colW*.43;
       if (nearest && Math.abs(nearest.x-columnX) <= radius) {
@@ -892,8 +902,8 @@
     if (gap && !add && !onLabel) insert(gap);
     else if (el && !X.layout.isRest(from.id) && onto && onto.id !== from.id && !X.layout.isRest(onto.id)) {
       const duplicate = duplicateReason(onto.root ? X.layout.rootKey() : onto.id);
-      if (duplicate) say = duplicate;
-      else if (X.layout.modelParent(onto.id) === X.layout.modelParent(from.id) && X.layout.canMerge(from.id, onto.id)) {
+      if (!lift.multi && duplicate) say = duplicate;
+      else if (!lift.multi && X.layout.modelParent(onto.id) === X.layout.modelParent(from.id) && X.layout.canMerge(from.id, onto.id)) {
         lift.merge = onto.id; lift.to = c; say = `Group with ${onto.label}`;
       } else {
         const parent = onto.root ? X.layout.rootKey() : onto.id;
@@ -903,8 +913,8 @@
     } else if (add) {
       const parent = add.dataset.add === X.ROOT ? X.layout.rootKey() : add.dataset.add;
       if (lift.allowed.has(parent)) {
-        lift.target = parent; lift.copy = parent === X.ROOT2 && !from.second;
-        say = `${lift.copy ? 'Copy to' : 'Move into'} ${X.layout.label(parent)}`;
+        lift.target = parent; lift.copy = parent === X.ROOT2 && lift.toProjections;
+        say = `${lift.copy ? lift.copyVerb + ' to' : 'Move into'} ${X.layout.label(parent)}`;
         lift.to = cols.findIndex(col => col.id === parent || (col.root && parent === X.layout.rootKey()));
       }
       else say = duplicateReason(parent);
@@ -919,7 +929,7 @@
           y: pi < 0 ? G.nodeY(0) : G.nodeY(G.depth[pi]) });
       }
     }
-    X.edit.showLift(from.label, px, py, lift.target, say);
+    X.edit.showLift(lift.ids.length > 1 ? `${lift.ids.length} phases` : X.layout.label(lift.ids[0]), px, py, lift.target, say);
     X.schedule(drawHover);
   }
   function letGo(drop) {
@@ -931,9 +941,10 @@
     dragged = true;
     X.schedule(drawHover);
     if (!drop) return;
-    const a = G.p.cols[l.c].id;
+    const a = l.ids[0];
     try {
-      if (l.insert) flash(l.copy ? X.layout.copyOver(a, l.insert.before) : X.layout.transfer(a, l.insert.parent, l.insert.before));
+      if (l.multi && (l.insert || l.target)) flash(X.layout.dropSelection(l.ids,l.insert?.parent ?? l.target,l.insert?.before));
+      else if (l.insert) flash(l.copy ? X.layout.copyOver(a, l.insert.before) : X.layout.transfer(a, l.insert.parent, l.insert.before));
       else if (l.merge) flash(X.layout.merge([a, l.merge], X.layout.suggestName([a, l.merge])));
       else if (l.copy) flash(X.layout.copyOver(a));
       else if (l.target) flash(X.layout.transfer(a, l.target));

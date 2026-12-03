@@ -149,7 +149,14 @@
           X.layout.merge([...X.picked], bar.querySelector('[data-name]').value);
           clearPicked();
         });
-      else if (action === 'remove') removePicked();
+      else if (action === 'earlier' || action === 'later') {
+        const to = siblingStep(action);
+        if (to) {
+          safely(() => X.layout.dropSelection(X.picked,to.parent,to.before));
+          const next = bar.querySelector(`[data-do="${action}"]:enabled`) || bar.querySelector('[data-do]:enabled');
+          next?.focus();
+        }
+      } else if (action === 'remove') removePicked();
       else if (action === 'cancel') clearPicked();
     };
     X.on('layout', () => {
@@ -388,13 +395,25 @@
     X.violins.invalidate();
     X.render();
   }
+  function siblingStep(direction) {
+    const ids = X.layout.selectionRoots(X.picked), parent = X.layout.modelParent(ids[0]);
+    if (ids.length < 2 || !ids.every(id => X.layout.modelParent(id) === parent)) return null;
+    const order = X.layout.displayOrder(parent).filter(id => X.layout.shown(id));
+    const at = direction === 'earlier' ? order.indexOf(ids[0])-1 : order.indexOf(ids.at(-1))+1;
+    if (at < 0 || at >= order.length) return null;
+    return {parent,before:order[direction === 'earlier' ? at : at+1] ?? null};
+  }
   function syncBar() {
     const ids = [...X.picked];
     if (!ids.length) {
       bar.hidden = true;
       return;
     }
-    bar.innerHTML = `<span>${ids.length} selected</span><input data-name aria-label="Group name" value="${esc(X.layout.suggestName(ids))}"><button class="text-btn small" data-do="merge">Group</button><button class="text-btn small" data-do="remove">Delete</button><button class="quiet-btn" data-do="cancel" aria-label="Clear selection">×</button>`;
+    const steps = ids.length < 2 ? '' : ['earlier','later'].map(action => {
+      const label = 'Move selected phases ' + action;
+      return `<button class="quiet-btn step-${action}" data-do="${action}" aria-label="${label}" title="${label}"${siblingStep(action) ? '' : ' disabled'}>${X.icon('chevron-right',14)}</button>`;
+    }).join('');
+    bar.innerHTML = `<span title="Drag a selected phase to move the selection">${ids.length} selected</span>${steps}<input data-name aria-label="Group name" value="${esc(X.layout.suggestName(ids))}"><button class="text-btn small" data-do="merge">Group</button><button class="text-btn small" data-do="remove">Delete</button><button class="quiet-btn" data-do="cancel" aria-label="Clear selection">×</button>`;
     bar.hidden = false;
   }
   function removePicked() {

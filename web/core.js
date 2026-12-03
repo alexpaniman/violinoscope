@@ -115,6 +115,10 @@
     // flame graph, heavy), timeline (the waterfall) or spans (the table, as a list or a tree).
     tab: 'violins', tl: 'chart', phaseView: 'violins', prof: 'flame', view: 'violins', mode: 'share', linear: false, flame: 'time',
     timeline: M.initialTimeline(meta, data.units),
+    slabColors: {
+      timeline: meta.slabColors?.timeline === 'slab' ? 'slab' : 'through',
+      profile: meta.slabColors?.profile === 'through' ? 'through' : 'slab',
+    },
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null, search: '', matches: null,
     sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,

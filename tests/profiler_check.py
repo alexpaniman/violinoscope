@@ -50,11 +50,14 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.evaluate('TX.nav.model().dMax')==2
             await page.evaluate("TX.go('timeline');TX.nav.arrange('wall')")
             assert await page.evaluate('TX.nav.model().dMax')==11
+            await page.click('#timeline-order summary')
+            await page.click('[data-slab-color=slab]')
             async with page.expect_download() as pending:
                 await page.click('#download')
             await (await pending.value).save_as(folder/'saved.html')
             restored = await opened('saved')
             assert await restored.evaluate('TX.S.timeline')=='wall'
+            assert await restored.evaluate('TX.S.slabColors.timeline')=='slab'
             await restored.close()
             await page.close()
             page = await opened('perf')
@@ -63,7 +66,10 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.locator('[data-tab="timeline"]').inner_text()=='Samples'
             await page.click('[data-tab="timeline"]')
             assert await page.evaluate('TX.S.tab')=='timeline'
-            assert await page.locator('#timeline-order').is_hidden()
+            await page.click('#timeline-order summary')
+            assert await page.locator('#time-arrangement').is_hidden()
+            assert await page.locator('[data-slab-color=through]').is_visible()
+            await page.keyboard.press('Escape')
             assert await page.evaluate('TX.S.flame')=='time'
             assert await page.evaluate('TX.nav.model().dMax-TX.nav.model().dMin')==3
             assert await page.evaluate('TX.nav.model().gaps.length')==0

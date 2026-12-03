@@ -249,6 +249,7 @@ button { cursor: pointer; }
   background: var(--surface); border: 1px solid var(--edge); border-radius: 10px; box-shadow: var(--shadow);
 }
 .merge-bar > span { color: var(--muted); white-space: nowrap; }
+.merge-bar .step-earlier svg { transform:rotate(180deg); }
 .merge-bar .chip-x { border-left: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
 .card-top h3 input { font: inherit; width: 100%; box-sizing: border-box; border: 1px solid var(--edge); border-radius: 6px; padding: 1px 6px; color: var(--ink); background: var(--surface); }
 
@@ -666,6 +667,9 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 #timeline-order summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
 #timeline-order summary::-webkit-details-marker { display:none; }
 .order-menu { position:absolute; top:calc(100% + 4px); left:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
+.order-menu [role=group]:not([hidden]) { display:grid; }
+.order-menu #slab-color-label { color:var(--muted); font-size:11px; padding:4px 12px 2px; }
+.order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
 .order-menu button { border:0; border-radius:4px; padding:6px 12px; background:transparent; text-align:left; }
 .order-menu button:hover,.order-menu button[aria-pressed=true] { background:var(--raised); }
 .phase-table td:is(.phase-group,.phase-ratio):has(+ :is(.phase-group,.table-fill)) { box-shadow:inset -1px 0 var(--edge); }

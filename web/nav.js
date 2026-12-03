@@ -173,7 +173,7 @@
     const isHeavy=heavy(), m=isHeavy ? X.flame.profileModel() : model();
     // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
     if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.scale!==scale ||
-        strip.start!==a0 || strip.end!==b0) {
+        strip.start!==a0 || strip.end!==b0 || (isHeavy && strip.colors!==S.slabColors.profile)) {
       const g=canvas.getContext('2d');
       g.setTransform(...X.toView(X.fitCanvas(canvas,w,h,{x:0,y:0,w,h,s:scale})));
       g.clearRect(0,0,w,h);
@@ -190,7 +190,7 @@
           g.fillRect(xOf(m.start[i]),3+k/Math.max(1,n-1)*(h-8),Math.max(1,u.ms/(b0-a0)*w),2);
         });
       }
-      strip={model:m,theme:T,width:w,scale,start:a0,end:b0};
+      strip={model:m,theme:T,width:w,scale,start:a0,end:b0,colors:S.slabColors.profile};
     }
     const selected=!isHeavy && S.sel!==null && m.pos.has(S.sel);
     marker.style.display=selected ? '' : 'none';

@@ -1497,6 +1497,25 @@
       return moveTo(id, parent, after ? list[index + 1]?.id : next);
     }),
     transfer: change(moveTo),
+    selectionRoots: ids => tree.selectionRoots(ids),
+    // A drag is one history entry, including copies dropped on Projections.
+    dropSelection: change((ids, parent, before = null) => {
+      parent = normal(parent);
+      const roots = tree.selectionRoots(ids), moving = new Set(roots);
+      if (!roots.length) return null;
+      if (moving.has(before)) {
+        const order = tree.displayOrder(parent,true);
+        before = order.slice(order.indexOf(before)).find(id => !moving.has(id)) ?? null;
+      }
+      let first;
+      for (const id of roots) {
+        const copy = parent === ROOT2 && treeOf(id) === 1;
+        const placed = copy ? tree.duplicate(id) : id;
+        if (!copy || before !== null) moveTo(placed,parent,before);
+        first ??= placed;
+      }
+      return first;
+    }, 'transfer'),
     destinations,
     familyOf,
     colorChoice: id => node(id)?.color || 'auto',

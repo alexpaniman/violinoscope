@@ -114,13 +114,19 @@
     $('v-stat').value = S.stat;
     $('v-scale').value = S.linear ? 'linear' : 'curved';
     press('#tl-modes button', (d) => d.tl === S.tl);
-    press('#timeline-order button', (d) => d.timeline === S.timeline);
+    press('[data-timeline]', d => d.timeline === S.timeline);
+    press('[data-slab-color]', d => d.slabColor === S.slabColors[S.tab]);
     press('#prof-modes button', (d) => d.prof === S.prof);
     for (const mode of ['callers', 'callees']) document.querySelector(`#prof-modes [data-prof="${mode}"]`).hidden = S.name === null && S.profileRoot === null;
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
     $('v-scale').options[0].textContent = S.mode !== 'ms' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView); });
-    if (X.meta.sampled_cpu) $('timeline-order').hidden = true;
+    $('time-arrangement').hidden = S.tab !== 'timeline' || !!X.meta.sampled_cpu;
+    $('timeline-order').hidden = S.tab !== 'timeline' && (S.tab !== 'profile' || S.prof === 'compare');
+    const options = S.tab === 'profile' ? 'Flame graph options' : 'Timeline options';
+    const summary = $('timeline-order').querySelector('summary');
+    summary.title = options;
+    summary.setAttribute('aria-label',options);
     if ($('timeline-order').hidden) $('timeline-order').open=false;
   }
 
@@ -657,7 +663,7 @@
       [k('Esc'), 'Timeline: back to where it was before the last jump in'],
       [`${k('W')} ${k('S')} · ${k('A')} ${k('D')}`, 'Flame chart and flame graph: zoom · pan'],
       [k('F'), 'All of it again; or double-click empty space'], ['Double-click', 'A span: fit it'],
-      [`${k('Shift')}+click names`, 'Phases: pick violins to merge or remove'], [k('Delete'), 'Phases: remove the violins picked'],
+      [`${k('Shift')}+click names`, 'Phases: pick violins to move, group or delete'], [k('Delete'), 'Phases: remove the violins picked'],
       ['Drag a name', 'Phases: onto another violin, merge them; to the edge of a sibling, move it'],
       ['Double-click a name', 'Phases: rename it'],
       ['Paste', `A trace id or fingerprint: select its ${esc(X.UNIT)} span`], [k('Esc'), 'Close, then clear the selection'], [k('?'), 'This sheet'],
@@ -698,7 +704,12 @@
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
     const orderMenu=$('timeline-order');
     orderMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
-      X.nav.arrange(b.dataset.timeline); orderMenu.open=false; orderMenu.querySelector('summary').focus();
+      if (b.dataset.timeline) X.nav.arrange(b.dataset.timeline);
+      else {
+        S.slabColors[S.tab] = b.dataset.slabColor;
+        X.render();
+      }
+      orderMenu.open=false; orderMenu.querySelector('summary').focus();
     }));
     orderMenu.addEventListener('keydown',e=>{
       if (e.key==='Escape' && orderMenu.open) {

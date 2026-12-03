@@ -68,12 +68,21 @@ async def check_colors(page):
     async def after_paint():
         await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
     await after_paint()
+    async def choose(mode):
+        await page.click('#timeline-order summary')
+        await page.click(f'[data-slab-color={mode}]')
+        await after_paint()
+
     a,b=await page.evaluate('window.phaseColors')
     colors=await page.evaluate(sample,['chart',[.02,.20,.38]])
     assert colors==[a,b,a],('chart',colors,[a,b,a])
+    await choose('slab')
+    assert await page.evaluate(sample,['chart',[.02,.20,.38]])==[a,a,a]
     await page.evaluate("TX.go('timeline','waterfall')")
     await after_paint()
     bar=page.locator('.tl-row[data-unit="0"][data-row="1"] .tl-bar')
+    assert 'gradient' not in await bar.evaluate("el=>el.style.background")
+    await choose('through')
     fill=await bar.evaluate("el=>el.style.background")
     assert 'linear-gradient' in fill and '12.5%' in fill and '87.5%' in fill,fill
     await page.evaluate("TX.go('profile','flame')")
@@ -106,6 +115,23 @@ async def check_colors(page):
         await page.mouse.move(*(await bar_point(page,'Left')))
         tip=await page.locator('#tip').inner_text()
         assert tip.splitlines()[0]=='Left' and f'Shared · {30*units} ms' in tip,tip
+    # The merged graph packs the 30 ms Shared child first and the 10 ms of Left self time last.
+    for selected in [None,0]:
+        await page.evaluate('(i)=>TX.select(i)',selected)
+        await choose('through')
+        for depth in [0,1]:
+            assert await page.evaluate(sample,['profile',[.15,.62,.9],depth])==[b,b,a]
+        miniature=await page.evaluate("""()=>{
+          const h=TX.flame.profileModel(),bar=h.sync.rects.find(b=>b.node.name==='Left');
+          const c=document.createElement('canvas');c.width=400;c.height=(h.sync.maxDepth+1)*3+6;
+          const ctx=c.getContext('2d');TX.flame.drawMini(ctx,c.width,c.height,TX.T);
+          return [0,1].map(depth=>[.15,.62,.9].map(f=>{
+            const x=(bar.x0+f*(bar.x1-bar.x0))*c.width/h.extent;
+            return '#'+[...ctx.getImageData(x,4+depth*3,1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
+          }));
+        }""")
+        assert miniature==[[b,b,a],[b,b,a]],miniature
+        await choose('slab')
     await page.evaluate("""()=>{TX.select(null);TX.layout.fresh();
       TX.layout.add(['~pick:Left','~pick:Alpha'],'Request');TX.spans.pick('Shared');TX.go('profile','callers');}""")
     await after_paint()
