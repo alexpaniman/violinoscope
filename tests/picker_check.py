@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,129 @@ def comparison(folder):
                     '--group-by', 'dataset', '--unit', 'Request', '--left', 'A', '--right', 'B',
                     '-o', str(target)], check=True, capture_output=True)
     return target.as_uri()
+
+
+async def check_graph(page,menu):
+    async def open_menu():
+        await page.evaluate("TX.edit.openAdd('Request',{left:100,top:200,bottom:200})")
+    async def search(text):
+        await menu.locator('[data-filter]').fill(text)
+    async def choose(view):
+        await menu.locator(f'[data-mode={view}]').click()
+    async def layout():
+        return await page.evaluate("""()=>{
+          function branch(n){return [n.span || n.group,n.children.map(branch)];}
+          return TX.layout.state().main.children.map(branch);
+        }""")
+    def slab(name):
+        return menu.locator('[data-slab]').filter(has_text=re.compile('^'+re.escape(name)+'$'))
+
+    await page.evaluate("""()=>{TX.layout.fresh();TX.layout.add(['~pick:Alpha'],'Request')}""")
+    await open_menu()
+    bulk=menu.locator('[data-all]')
+    position=await bulk.bounding_box()
+    await search('missing-span')
+    assert await bulk.is_disabled() and await bulk.bounding_box()==position
+    await choose('flame')
+    assert await bulk.is_disabled() and await bulk.bounding_box()==position
+    await search('')
+    assert await bulk.is_enabled() and await bulk.bounding_box()==position
+    # Each Left contains 10 ms of the already configured Alpha out of 40 ms.
+    left=slab('Left')
+    assert '25%' in await left.get_attribute('title')
+    assert 'linear-gradient' in await left.evaluate('el=>getComputedStyle(el).backgroundImage')
+    for a in await slab('Alpha').all():
+        assert '100%' in await a.get_attribute('title')
+        assert await a.evaluate("""el=>getComputedStyle(el).backgroundColor===
+          getComputedStyle(document.querySelector('.picker-key'),'::before').backgroundColor""")
+    # Sibling calls can overlap in a trace. Their packed widths do not change
+    # their parent's measured gray share (8 ms covered, 2 ms still free).
+    paint=await page.evaluate("""()=>{
+      const leaf=route=>({route,children:[],weights:[6,6]});
+      const p={route:0,weights:[10,10],children:[leaf(1),leaf(2)]};
+      return TX.pickerFlame([p],0,{coverage:(_,row)=>row===p ? 0.8 : 1},'parent')[0].paint;
+    }""")
+    assert 'var(--picker-covered) 0% 80%' in paint and 'var(--picker-free) 80% 100%' in paint,paint
+    assert await slab('Alpha').first.get_attribute('aria-disabled')=='true'
+    width=(await left.bounding_box())['width']
+    await menu.get_by_role('button',name='Zoom in',exact=True).click()
+    assert abs((await left.bounding_box())['width']-2*width)<3
+    await menu.get_by_role('button',name='Zoom out',exact=True).click()
+    # Choose the grandchild first, then its caller in another representation.
+    beta=slab('Beta').last
+    await beta.click()
+    assert await beta.get_attribute('aria-pressed')=='true'
+    await choose('spans')
+    await menu.locator('[data-id="~pick:Left"]').check()
+    await choose('flame')
+    assert await left.get_attribute('aria-pressed')=='true'
+    assert await beta.get_attribute('aria-pressed')=='true'
+    assert await layout()==[['Alpha',[]]]
+    await menu.locator('[data-do=add]').click()
+    assert await layout()==[['Alpha',[]],['Left',[['Beta',[]]]]]
+    await page.evaluate('TX.layout.undo()')
+    assert await layout()==[['Alpha',[]]]
+    # Two equal names become distinct when they have different selected callers.
+    await open_menu()
+    for name in ['Left','Right','Shared']:
+        for button in await slab(name).all(): await button.click()
+    await menu.locator('[data-do=one]').click()
+    grouped=await layout()
+    assert sorted(grouped[-1][1])==[['Left',[['Shared',[]]]],['Right',[['Shared',[]]]]],grouped
+    await page.evaluate('TX.layout.undo()')
+    await open_menu()
+    await search('Shared')
+    await bulk.check()
+    assert await menu.locator('.add-count').inner_text()=='2 selected'
+    await search('Beta')
+    await bulk.check()
+    await bulk.uncheck()
+    await menu.locator('[data-do=add]').click()
+    assert await layout()==[['Alpha',[]],['Shared',[]]]
+    await open_menu()
+    await search('Right')
+    await slab('Right').press('Enter')
+    await page.keyboard.press('Escape')
+    assert await layout()==[['Alpha',[]],['Shared',[]]]
+    # A recorded zero is selectable in Tree. Switching sides keeps the pending route.
+    await open_menu()
+    await menu.locator('[data-picker-side=right]').click()
+    await search('Observed zero')
+    assert not await menu.locator('[data-slab]').count()
+    await choose('spans')
+    await menu.locator('[data-id="~pick:Observed%20zero"]').check()
+    await menu.locator('[data-picker-side=left]').click()
+    await search('Left')
+    await menu.locator('[data-id="~pick:Left"]').check()
+    await menu.locator('[data-do=add]').click()
+    assert await layout()==[['Alpha',[]],['Shared',[]],['Left',[]],['Observed zero',[]]]
+
+    # A configured nested member does not become an implicit pick in a group.
+    group=await page.evaluate("""()=>{
+      const t=TX.layout;t.fresh();
+      const [left,right]=t.add(['~pick:Left','~pick:Right'],'Request');
+      const group=t.merge([left,right],'Branches');
+      const [shared]=t.add(['~pick:Shared'],left);
+      t.add(['~pick:Alpha'],shared);return group;
+    }""")
+    await page.evaluate("id=>TX.edit.openAdd(id,{left:100,top:200,bottom:200})",group)
+    await search('Alpha')
+    await menu.locator('[data-id="~pick:Alpha"]').last.check()
+    await menu.locator('[data-do=add]').click()
+    assert await menu.is_hidden(), await page.locator('#toast').inner_text()
+    assert await page.evaluate('id=>TX.layout.configuredChildren(id).map(n=>TX.layout.spanName(n))',group)==['Left','Right','Alpha']
+    await page.evaluate("id=>TX.edit.openAdd(id,{left:100,top:200,bottom:200})",group)
+    before=await layout()
+    await search('Shared')
+    assert not await menu.locator('[data-id="~pick:Shared"]').count()
+    assert await bulk.is_disabled()
+    await choose('flame')
+    assert await slab('Shared').count()==2
+    for button in await slab('Shared').all():
+        assert await button.get_attribute('aria-disabled')=='true'
+        assert 'overlapping group scopes' in await button.get_attribute('title')
+    assert await bulk.is_disabled() and await layout()==before
+    await page.keyboard.press('Escape')
 
 
 async def main():
@@ -117,7 +241,8 @@ async def main():
             await menu.locator('[data-all]').uncheck()
             await shared.first.locator('input').check()
             await right_side.click()
-            assert await shared.last.locator('input').is_checked()
+            assert await shared.first.locator('input').is_checked()
+            assert not await shared.last.locator('input').is_checked()
             await menu.locator('[data-do=add]').click()
             assert await page.evaluate("""id=>[...TX.layout.msOf(id)][0]""", left) == 10
             await page.locator('[data-add]').first.click()
@@ -207,7 +332,10 @@ async def main():
               return g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;}""")
             await page.evaluate("""() => { TX.layout.fresh(); TX.edit.openAdd('Request',{left:100,top:200,bottom:200}); }""")
             before=await page.evaluate('JSON.stringify(TX.layout.state())')
-            await menu.get_by_role('button',name='Add subtree under Left',exact=True).click()
+            await menu.get_by_role('button',name='Expand Left',exact=True).click()
+            await menu.locator('[data-id="~pick:Shared"]').check()
+            await menu.locator('[data-id="~pick:Left"]').check()
+            await menu.locator('[data-do=add]').click()
             assert await menu.is_hidden()
             left=await page.evaluate('TX.layout.configuredChildren("Request")[0]')
             assert await page.evaluate('id=>TX.layout.configuredChildren(id).length>0',left)
@@ -230,13 +358,16 @@ async def main():
             assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
             await page.evaluate("TX.edit.openAdd('Request',{left:100,top:200,bottom:200})")
             await menu.locator('[data-filter]').fill('Deep 02')
-            await menu.get_by_role('button',name='Add subtree under Deep 02',exact=True).first.click()
+            await menu.locator('[data-id="~pick:Deep%2002"]').first.check()
+            await menu.locator('[data-do=add]').click()
             paths=await page.evaluate("""() => {
               const paths=[];
               function walk(n,path) { const here=[...path,n.span]; if (n.span==='Deep 02') paths.push(here); n.children.forEach(c=>walk(c,here)); }
               walk(TX.layout.state().main,[]);return paths;
             }""")
-            assert paths and all('Deep 01' in path for path in paths),paths
+            assert paths==[['Request','Deep 02']],paths
+            await page.evaluate('TX.layout.undo()')
+            await check_graph(page,menu)
             assert not errors, errors
             await browser.close()
     print('Scoped picker: sibling order, recorded and allocated time, added markers, bulk selection, and suggestions passed')

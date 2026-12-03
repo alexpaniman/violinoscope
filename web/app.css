@@ -230,7 +230,6 @@ button { cursor: pointer; }
 .add-list { overflow: auto; min-height: 0; flex: 1; padding: 0 4px; }
 .add-row { height: 28px; box-sizing: border-box; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
 .add-row:hover { background: var(--raised); }
-.add-row.all { color: var(--muted); border-bottom: 1px solid var(--grid); border-radius: 6px 6px 0 0; }
 .add-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-row small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .add-row .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -574,8 +573,6 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 
 /* The + list in two sections: the violin's children, then what is deeper inside */
 .add-section + .add-section { margin-top: 6px; }
-.add-section .add-row.all .nm { font-weight: 600; color: var(--ink); }
-.add-section .add-row.all .pct { color: var(--muted); font-size: 11.5px; }
 
 /* Editing and independent flame-graph navigation. */
 .layout-menu { position:fixed; z-index:12; display:flex; flex-direction:column; width:min(320px,calc(100vw - 16px)); box-sizing:border-box; padding:8px; gap:6px; overflow:hidden; background:var(--surface); border:1px solid var(--line); border-radius:9px; box-shadow:var(--shadow); }
@@ -694,7 +691,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
   padding-block: 3px; color: var(--muted); font-size: 11px; align-items: end; }
 .add-columns[hidden] { display: none; }
 .picker-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1px 5px; text-align: right; }
-.picker-name { display: grid; grid-template-columns: 15px minmax(0,1fr) 22px; gap: 4px; align-items: center; padding-inline-start: min(calc(var(--depth)*12px),35%); }
+.picker-name { display: grid; grid-template-columns: 15px minmax(0,1fr); gap: 4px; align-items: center; padding-inline-start: min(calc(var(--depth)*12px),35%); }
 .tree-row label { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .tree-row label:has(input:enabled) { cursor: pointer; }
 .tree-row label input { margin: 0; }
@@ -710,6 +707,20 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 #v-scroll > div { height: 1px; }
 .preset-action { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; margin: 4px 6px; }
 
-.add-subtree.quiet-btn { width:22px; height:24px; opacity:0; }
-.tree-row:is(:hover,:focus-within) .add-subtree { opacity:1; }
-@media (hover:none) { .add-subtree.quiet-btn { opacity:1; } }
+.picker-all { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer; }
+.picker-all input { flex:none; margin:0; }
+.picker-all:has(:disabled) { color:var(--muted); cursor:default; }
+.add-foot .add-count { margin-inline:auto 0; white-space:nowrap; }
+.picker-graph { --picker-free:color-mix(in srgb,var(--picker-side) 28%,var(--surface)); --picker-covered:var(--line); }
+.picker-graph .add-columns { display:flex; align-items:center; justify-content:space-between; left:0; }
+.picker-key,.picker-zoom { display:inline-flex; align-items:center; gap:4px; }
+.picker-key::before { content:''; width:10px; height:10px; border-radius:2px; background:var(--picker-covered); }
+.picker-plot { position:relative; margin:3px 0; }
+.picker-slab { position:absolute; box-sizing:border-box; height:22px; min-width:0; padding:0; text-indent:3px; border:0;
+  box-shadow:inset -1px 0 var(--surface); color:var(--ink); font:11px var(--sans); text-align:left;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.picker-slab.narrow span { visibility:hidden; }
+.picker-slab[aria-disabled=true] { cursor:default; }
+.picker-slab[aria-pressed=true],.picker-slab:focus-visible { outline:2px solid var(--picker-side); outline-offset:-2px; }
+.picker-slab[aria-pressed=true] { box-shadow:inset 0 0 0 3px var(--surface); }
+.picker-slab[aria-disabled=false]:hover { outline:1px solid var(--ink); outline-offset:-1px; }

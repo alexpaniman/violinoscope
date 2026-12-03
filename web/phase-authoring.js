@@ -124,6 +124,7 @@
             if (bases.has(routes[r].name)) anchors.add(r);
       }
       const main = tree.analysis.get(parent) === 'main';
+      const configuredNames=new Set((plan?.all || []).flatMap(n=>n.span ? n.sources || [n.span] : []));
       const existing = new Map();
       for (const child of tree.children(parent))
         if (child.span) for (const source of child.sources || [child.span]) existing.set(source,child.id);
@@ -141,6 +142,7 @@
           route: route.id,
           name,
           label: name === V.GAP ? 'Not covered by spans' : name,
+          configuredName: configuredNames.has(name),
           existingId: existing.get(name),
           addedId: existing.get(name) ?? (plan?.selected[route.id] ? plan.owners[route.id] : null),
           anchor: anchors.has(route.id) ? route.id : container?.anchor ?? route.parent,
@@ -226,7 +228,25 @@
         }
         return views.get(side);
       }
-      const result = {forest,recorded};
+      // "Covered" means that a phase has already claimed this time inside the
+      // picker scope. Time still owned by the scope or its ancestors is available.
+      let coveredPatterns;
+      function coverage(row,side) {
+        if (!coveredPatterns) {
+          const analyses=projection ? [...analysisCache].filter(([id])=>id!=='main').map(([,a])=>a)
+            : [analysisCache.get(tree.analysis.get(parent))];
+          const ancestors=new Set(plan?.ancestors.get(parent));
+          coveredPatterns=new Uint8Array(patterns.length);
+          for (const analysis of analyses) {
+            const claimed=analysis.plan.all.map(n=>!ancestors.has(n.id));
+            analysis.ownedPatterns.forEach((owner,p)=>{ if (claimed[owner]) coveredPatterns[p]=1; });
+          }
+        }
+        let covered=0;
+        for (const p of row.patterns) if (coveredPatterns[p]) covered+=seen[side].duration[p];
+        return row.weights[side] ? Math.min(1,covered/row.weights[side]) : 0;
+      }
+      const result = {forest,recorded,coverage};
       forests.set(parent, result);
       return result;
     }
@@ -416,17 +436,30 @@
       prune(state.main);
       return state;
     }
-    function subtree(parent,side,route) {
-      function find(rows) {
+    function selectedBranches(parent,selected) {
+      const roots=new Map();
+      let found=0;
+      // Project the recorded paths onto the picked callers. Equal names share
+      // one selector only when they land under the same retained caller.
+      function collect(rows,into) {
         for (const row of rows) {
-          if (row.route===route) return row;
-          const child=find(row.children);
-          if (child) return {...row,children:[child]};
+          let children=into;
+          if (selected.has(row.route) && row.pick) {
+            found++;
+            if (!into.has(row.name)) into.set(row.name,{name:row.name,pick:row.pick,children:new Map()});
+            children=into.get(row.name).children;
+          }
+          collect(row.children,children);
         }
       }
-      return find(scope(parent).forest(side));
+      collect(scope(parent).forest(null),roots);
+      if (found!==selected.size) throw Error('The available paths changed. Reopen the picker to update the selection.');
+      // Recorded weights determine browsing order. New IDs use stable name order.
+      const branches=nodes=>[...nodes.values()].sort((a,b)=>compare(a.name,b.name))
+        .map(n=>({...n,children:branches(n.children)}));
+      return branches(roots);
     }
-    return { subtree, forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+    return { selectedBranches, coverage:(parent,row,side)=>scope(parent).coverage(row,side), forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, current, suggest: suggestedLayout };
   };
 

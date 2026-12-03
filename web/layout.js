@@ -1463,7 +1463,14 @@
       if (node(id) && !isRoot(id)) node(id).open = false;
     }),
     add: change(add),
-    addSubtree: change((parent,branch) => tree.addSubtree(normal(parent),branch)),
+    addSubtree: change((parent,branch) => tree.addBranches(normal(parent),[branch]).added),
+    addRoutes: change((parent,selected,group=false) => {
+      parent=normal(parent);
+      const branches=X.layout.author.selectedBranches(parent,selected);
+      if (!branches.length) return;
+      const {roots}=tree.addBranches(parent,branches);
+      if (group) tree.merge(roots,suggestName(roots));
+    }),
     hide: change((id) => tree.hide(normal(id))),
     unskip: change((id) => tree.reveal(id)),
     skippedAbove,

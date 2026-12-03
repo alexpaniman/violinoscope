@@ -262,7 +262,7 @@
       if (at >= 0) return list.splice(at, 1)[0];
       return null;
     }
-    addSubtree(parent, branch) {
+    addBranches(parent, branches) {
       if (parent !== ROOT2 && !this.nodes.has(parent)) throw Error('Unknown destination');
       let added=0;
       const merge=(children,row,group) => {
@@ -283,13 +283,14 @@
           n.open=true;
           for (const child of row.children) merge(n.children,child);
         }
+        return n.id;
       };
       const destination=this.get(parent);
-      merge(this.children(parent),branch,destination?.group !== undefined ? destination : null);
+      const roots=branches.map(branch=>merge(this.children(parent),branch,destination?.group !== undefined ? destination : null));
       if (this.get(parent)) this.get(parent).open=true;
       this.refresh();
       if (added && this.get(parent)?.group !== undefined) this.captureScope(parent);
-      return added;
+      return {added,roots:[...new Set(roots)]};
     }
     add(ids, parent) {
       const out = [];
