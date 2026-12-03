@@ -448,15 +448,14 @@ def write_bundle(args, unit, records, failures, runs):
         'failures': [{'ds': f['dataset'], 'g': f['group'], 'l': f['label'], 't': f['trace'], 'reason': f['reason']} for f in failures],
     }
     reports.check_units(getattr(args, 'report_config', None), units)
-    write_js(os.path.join(out, 'data', 'summary.js'), 'EXPLORER_SUMMARY', summary)
+    doc = None
     if args.layout:
         doc = layouts.decode(json.loads(Path(args.layout).read_text()))
         if doc['unit'] != unit:
             raise ValueError(f"Layout is for {doc['unit']!r}, not {unit!r}")
         doc['saved'] = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
-        write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', doc)
-    elif not os.path.exists(os.path.join(out, 'data', 'layout.js')):
-        write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', None)
+    write_js(os.path.join(out, 'data', 'summary.js'), 'EXPLORER_SUMMARY', summary)
+    write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', doc)
     track_ids = {track["name"]: i for i, track in enumerate(tracks)}
     for k in range(0, len(records), CHUNK):
         chunk_names, chunk_index = [], {}

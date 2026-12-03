@@ -127,7 +127,7 @@
     const key = `${X.viewKey()}|${X.chunksLoaded()}|${X.layout.version}`;
     if (treeCache && treeCache.key === key) return treeCache;
     const roots = X.TRACKS.map((t, k) => 1 + k);
-    const nodes = [0, ...roots].map((r) => ({ name: '', part: -1, depth: -1, async: r > 0, kids: new Map(), dur: 0, n: 0, inner: 0, path: r ? `~${r}` : '' }));
+    const nodes = [0, ...roots].map((r) => ({ name: '', part: -1, depth: -1, async: r > 0, kids: new Map(), dur: 0, n: 0, self: 0, path: r ? `~${r}` : '' }));
     const into = (pk, s) => (s.flowStart ? 1 + s.track : pk);
     let loaded = 0;
     for (const i of units) {
@@ -139,12 +139,12 @@
         let k = nodes[p].kids.get(s.name);
         if (k === undefined) {
           k = nodes.length;
-          nodes.push({ name: s.name, part: s.part, depth: nodes[p].depth + 1, async: nodes[p].async, kids: new Map(), dur: 0, n: 0, inner: 0, path: `${nodes[p].path}\u0001${s.name}` });
+          nodes.push({ name: s.name, part: s.part, depth: nodes[p].depth + 1, async: nodes[p].async, kids: new Map(), dur: 0, n: 0, self: 0, path: `${nodes[p].path}\u0001${s.name}` });
           nodes[p].kids.set(s.name, k);
         }
         nodes[k].dur += s.dur;
         nodes[k].n++;
-        if (p === pk && nodes[p].depth >= 0) nodes[p].inner += s.dur;
+        nodes[k].self += s.self;
         map[r] = k;
       });
     }
@@ -156,17 +156,18 @@
   function ownTimes(tree, unit) {
     if (unit === null || !X.hasSpans(unit)) return null;
     const { nodes, into } = tree, rows = X.spansOf(unit).rows, map = new Int32Array(rows.length).fill(-1);
-    const dur = new Float64Array(nodes.length), inner = new Float64Array(nodes.length);
+    const dur = new Float64Array(nodes.length), self = new Float64Array(nodes.length), present = new Uint8Array(nodes.length);
     rows.forEach((s, r) => {
       const pk = s.parent >= 0 ? map[s.parent] : 0;
       if (pk < 0) return;
       const p = into(pk, s), k = nodes[p].kids.get(s.name);
       if (k === undefined) return;
       dur[k] += s.dur;
-      if (p === pk && nodes[p].depth >= 0) inner[p] += s.dur;
+      self[k] += s.self;
+      present[k] = 1;
       map[r] = k;
     });
-    return { dur, inner };
+    return { dur, self, present };
   }
 
   // Open or shut in the tree: as toggled, else open above the level set (two levels, at first).
@@ -213,8 +214,8 @@
       const nd = nodes[k];
       return { k, name: nd.name, part: nd.part, async: nd.async, path: nd.path, kids: nd.kids.size,
         open: q ? below[k] === 1 : isOpen(nd), context: q ? !hit(k) : false,
-        self: Math.max(0, nd.dur - nd.inner), total: nd.dur, n: nd.n,
-        one: one && one.dur[k] > 0 ? { self: Math.max(0, one.dur[k] - one.inner[k]), total: one.dur[k] } : null };
+        self: nd.self, total: nd.dur, n: nd.n,
+        one: one && one.present[k] ? { self: one.self[k], total: one.dur[k] } : null };
     };
     const visit = (list, lasts) => {
       const rs = (q ? list.filter((k) => below[k] || hit(k)) : list).map(rowOf).sort(cmp);
@@ -301,7 +302,7 @@
     const maxSelf = rows.reduce((v,r)=>Math.max(v,r.self),1e-9), maxTotal = rows.reduce((v,r)=>Math.max(v,r.total),1e-9);
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${S.sort.key === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${S.sort.key === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
       + `${label}<span class="arrow">${S.sort.key === k ? (S.sort.dir > 0 ? '↑' : '↓') : ''}</span></th>`;
-    const time = (v, max) => `<td class="num time" title="${X.fmtPct(v / all)} of ${esc(X.UNIT)} time"><span class="v">${v > 0 ? X.fmtUs(v) : '–'}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`;
+    const time = (v, max) => `<td class="num time" title="${X.fmtPct(v / all)} of ${esc(X.UNIT)} time"><span class="v">${X.fmtUs(v)}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`;
     // The groups a span is in, when it is not in all of them.
     const inView = data.groups.map((g, k) => k).filter((k) => groups.has(data.groups[k].id));
     const glyphs = (r) => (marks && r.groups.size < inView.length ? `<span class="marks" title="${esc(`Only in ${inView.filter((k) => r.groups.has(k)).map((k) => X.groupName(data.groups[k].id)).join(', ')}`)}">${inView.filter((k) => r.groups.has(k)).map((k) => {
@@ -311,7 +312,7 @@
     const u1 = one ? data.units[S.sel] : null;
     const maxOneSelf = rows.reduce((v,r)=>Math.max(v,r.one?.self||0),1e-9), maxOneTotal = rows.reduce((v,r)=>Math.max(v,r.one?.total||0),1e-9);
     const oneTime = (v, max) => (v === null ? '<td class="num time mine"><span class="v">–</span><span class="meter"></span></td>'
-      : `<td class="num time mine" title="${X.fmtPct(v / u1.ms)} of ${esc(u1.l)}"><span class="v">${v > 0 ? X.fmtUs(v) : '–'}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`);
+      : `<td class="num time mine" title="${X.fmtPct(v / u1.ms)} of ${esc(u1.l)}"><span class="v">${X.fmtUs(v)}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`);
     const swatch = (r) => (r.async
       ? `<i class="async${r.mixed ? ' mixed' : ''}" style="--swatch:${r.part >= 0 ? T.cols[r.part] : T.line};border-color:var(--swatch)" title="${r.mixed ? `${X.fmtInt(r.flowN)} of ${X.fmtInt(r.n)} occurrences in separate logical flows` : 'In a separate logical flow'}"></i>`
       : `<i style="background:${r.part >= 0 ? T.cols[r.part] : T.unowned}"></i>`);
@@ -374,9 +375,9 @@
   function focusTree(name, units = X.allInView()) {
     const key = `${name}|${X.layout.version}|${X.chunksLoaded()}|${units.join(',')}`;
     if (focusCache?.key === key) return focusCache.value;
-    const node = (nm, part) => ({ name: nm, part, dur: 0, n: 0, flowN: 0, kids: new Map() });
+    const node = (nm, part) => ({ name: nm, part, dur: 0, self: 0, n: 0, flowN: 0, kids: new Map() });
     const child = (p, nm, part) => { let c = p.kids.get(nm); if (!c) { c = node(nm, part); p.kids.set(nm, c); } return c; };
-    const count = (n, dur, async) => { n.dur += dur; n.n++; if (async) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
+    const count = (n, dur, self, async) => { n.dur += dur; n.self += self; n.n++; if (async) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
     const callers = node(name, -1), callees = node(name, -1);
     const flows = new Map(), origins = new Set();
     let loaded = 0, all = 0;
@@ -401,7 +402,7 @@
         }
         let c=callers;
         for (let q=r;;) {
-          count(c,dur,async);
+          count(c,dur,flow.selfUs[r]/1000,async);
           addFocus(c.mix ||= new Map());
           q=parent(q);
           if (q<0 || flow.root[q]!==flow.root[r]) break;
@@ -409,7 +410,7 @@
         }
         const origin = parent(flow.root[r]);
         if (origin >= 0) origins.add(nm(origin));
-        count(callees,dur,async);
+        count(callees,dur,flow.selfUs[r]/1000,async);
         addFocus(callees.mix ||= new Map());
         const at = new Map([[r, callees]]);
         for (let q = r + 1; q < rows && parent(q) >= r; q++) {
@@ -421,7 +422,7 @@
             if (!flows.has(path)) flows.set(path, {key:path, origin:nm(parent(q)), tree:node(nm(q),part(q))});
             d = flows.get(path).tree;
           } else d = child(at.get(parent(q)), nm(q), part(q));
-          count(d,f[q*5+3]/1000,flow.root[q]>0);
+          count(d,f[q*5+3]/1000,flow.selfUs[q]/1000,flow.root[q]>0);
           X.layout.colors.accumulate(d.mix ||= new Map(),i,q,raw);
           at.set(q, d);
         }

@@ -747,4 +747,24 @@ test('adding a subtree reuses IDs, keeps nested repeated names scoped, and undoe
   T.undo();
   assert.equal(JSON.stringify(T.state()),prior);
 });
+test('self time matches tick coverage with overlaps, unsorted siblings and separate flows', () => {
+  const {X}=fixture();
+  for (let seed=1;seed<=500;seed++) {
+    let state=seed;
+    const random=n=>((state=(Math.imul(state,1664525)+1013904223)>>>0)>>>8)%n;
+    const rows=[0,-1,0,100,0], intervals=[[0,100,-1,0]];
+    for (let row=1;row<50;row++) {
+      const parent=random(row), start=random(120)-10, duration=random(32), separate=random(5)===0?1:0;
+      rows.push(0,parent,start,duration,separate);
+      intervals.push([start,start+duration,parent,separate]);
+    }
+    const actual=X.traceFlows({rows}).selfUs;
+    intervals.forEach(([start,end],row)=>{
+      const kids=intervals.filter(([, ,parent,separate])=>parent===row && !separate);
+      let expected=0;
+      for(let tick=start;tick<end;tick++) if(!kids.some(([a,b])=>a<=tick && tick<b)) expected++;
+      assert.equal(actual[row],expected,`seed ${seed}, row ${row}`);
+    });
+  }
+});
 console.log(`${checks} model checks passed`);

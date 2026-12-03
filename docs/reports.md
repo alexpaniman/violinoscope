@@ -90,7 +90,7 @@ save a PNG.
 
 Optional input `sha256` values are checked before rendering. The page retains the actual input,
 preset, manifest and tool-source hashes and the manifest's `provenance` in its embedded data.
-The `paired` option checks query labels and repeat counts before the page is generated.
+The `paired` option requires a query key for every observation in a comparison. It checks the full workload and query key and the repeat count for each dataset before it writes the report.
 
 A v5 preset keeps persistent IDs. `span` is the exact default selector;
 `name` is a human label. An explicit `sources: ["old spelling", "new spelling"]`

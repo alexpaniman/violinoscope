@@ -474,10 +474,7 @@
       return [u.l, X.groupName(u.g), `${X.UNIT} ${X.fmtMs(u.ms)}`, ...top.map(([label, v]) => `${label} ${X.fmtPct(v)}`), criticalNote].filter(Boolean);
     }
     const f = t.flat, flags = f[5 * r + 4], dur = f[5 * r + 3] / 1000;
-    // Self time: less what its synchronous children cover.
-    let inner = 0;
-    for (let q = r + 1; q < r + t.size[r]; q++) if (t.depth[q] === t.depth[r] + 1 && !(f[5 * q + 4] & 1)) inner += f[5 * q + 3] / 1000;
-    const lines = [t.names[f[5 * r]], `${X.fmtMs(dur)} · self ${X.fmtMs(Math.max(0, dur - inner))}`, `from ${X.fmtMs(f[5 * r + 2] / 1000)} into ${u.l}`];
+    const lines = [t.names[f[5 * r]], `${X.fmtMs(dur)} · self ${X.fmtUs(t.flow.selfUs[r]/1000)}`, `from ${X.fmtMs(f[5 * r + 2] / 1000)} into ${u.l}`];
     lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),i,r)));
     if (t.flow.root[r] > 0) lines.push(t.flow.start[r] ? 'Starts a separate logical flow' : 'Within a separate logical flow');
     if (criticalNote) lines.push(criticalNote);

@@ -22,6 +22,12 @@
     } else {doc.layout=layout;doc.view=view;}
     store();
   }
+  function saveView() {
+    const doc = selected();
+    if (!doc || applying || doc.locked) return;
+    doc.view = X.readView();
+    store();
+  }
   function render() {
     $('layouts').disabled=!X.layout.ready;
     $('layouts').title=selected()?.name || 'Layouts';
@@ -30,7 +36,7 @@
   function apply(doc) {
     if(doc.unit!==X.UNIT)throw Error(`This layout is for ${doc.unit}; this page contains ${X.UNIT}`);
     saveCurrent();applying=true;
-    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;X.render();}
+    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;X.dropHiddenSelection();X.render();}
     finally {applying=false;}
     store();render();
   }
@@ -78,6 +84,18 @@
     if(from===to||from<0||to<0||to>=library.length)return;
     library.splice(to,0,library.splice(from,1)[0]);store();render();
   }
+  function readLibrary() {
+    let saved;
+    try { saved=JSON.parse(localStorage.getItem(key())); } catch (_) { return; }
+    if (!Array.isArray(saved?.library)) return;
+    for (const entry of saved.library) {
+      try {
+        const doc=X.layoutFiles.decode(entry);
+        if (doc.unit===X.UNIT) library.push({...doc,id:entry.id || newId(),locked:entry.locked===true});
+      } catch (_) { /* Other saved layouts can still be opened. */ }
+    }
+    active=library.find(d=>d.id===saved.active)?.id || library.find(d=>d.name===saved.active)?.id || null;
+  }
   function init() {
     menuUI=X.presetMenu({
       button:$('layouts'),menu:$('layout-menu'),title:'Layouts',prefix:'layout',
@@ -107,12 +125,12 @@
       if(!X.layout.ready)return;
       if(!initialized){
         initialized=true;
-        try{const saved=JSON.parse(localStorage.getItem(key())||'{}');library=(saved.library||[]).map(d=>({...X.layoutFiles.decode(d),id:d.id||newId(),locked:d.locked===true}));active=library.find(d=>d.id===saved.active||d.name===saved.active)?.id||null;}catch(_){library=[];}
+        readLibrary();
         const saved=window.EXPLORER_LAYOUT;
         if (saved?.layout) try {
           const doc=X.layoutFiles.decode({...saved,name:saved.name || 'Default'});
           const report=X.meta.report;
-          doc.id=saved.id || (report ? 'report:'+report.layout_sha256 : newId());
+          doc.id=saved.id || (report ? 'report:'+report.layout_sha256 : saved.saved ? 'layout:'+saved.saved : newId());
           doc.locked=saved.locked===true;
           if (report) {
             // Older reports used one shared ID for all default layouts.
@@ -123,13 +141,27 @@
               library.splice(library.indexOf(previous),1);
             }
             library.unshift(doc);active=doc.id;
-          } else if (!library.length) {library.push(doc);active=doc.id;}
+          } else if (!X.layout.resumed || !selected()) {
+            const previous=library.find(d=>d.id===doc.id);
+            if (!previous || JSON.stringify(previous.layout)!==JSON.stringify(doc.layout) ||
+                JSON.stringify(previous.view)!==JSON.stringify(doc.view)) {
+              if (previous) doc.id=newId();
+              library.push(doc);
+            }
+            active=doc.id;
+          }
         } catch(e) {X.toast(`Couldn’t read saved layout: ${e.message}`);}
+        const restored=selected();
+        if (!saved?.layout && !X.layout.resumed && restored) {
+          applying=true;
+          try { X.layout.load(restored.layout); } finally { applying=false; }
+        }
+        if (restored?.view && (X.layout.resumed || !saved?.layout)) X.applyView(restored.view);
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();
     };
     X.on('layout',ready);ready();
   }
-  X.layouts={init,current,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
+  X.layouts={init,current,saveView,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
 })();

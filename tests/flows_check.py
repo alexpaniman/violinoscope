@@ -112,6 +112,54 @@ async def delayed_tail(browser, folder, errors):
             assert window[0] <= 0 and window[1] >= 38000, window
         await page.close()
 
+    # A missing transfer and a script with no registered data both permit a later retry.
+    broken = await browser.new_page()
+    await broken.add_init_script("""window.reads=[0,0];const append=Node.prototype.appendChild;
+      Node.prototype.appendChild=function(n){
+        const m=n.tagName==='SCRIPT' && n.src.match(/trees-000([01])[.]js$/);
+        if(m && ++reads[+m[1]]===1){queueMicrotask(()=>+m[1]===0?n.onerror():n.onload());return n;}
+        return append.call(this,n);
+      };""")
+    await broken.goto(url)
+    await broken.wait_for_function('TX.layout.ready && TX.chunksLoaded()===2', timeout=10000)
+    assert await broken.evaluate('reads') == [2,2]
+    await broken.close()
+
+
+async def overlapping_children(browser, folder, errors):
+    t = Trace(random.Random(1), 0)
+    root = t.span('Root', '', 0, 100000000)
+    work = t.span('Work', root, 10000000, 90000000)
+    for name, a, b in [('First',10,40), ('Second',30,50), ('Late',70,105), ('Point',25,25)]:
+        t.span(name, work, a*1000000, b*1000000)
+    t.span('Independent', work, 50000000, 70000000, {'span.flow':'async'})
+    path = folder/'overlap.json'
+    path.write_text(json.dumps(t.spans))
+    target = folder/'overlap.html'
+    subprocess.run([sys.executable,str(ROOT/'violinoscope.py'),str(path),'-o',str(target)],check=True,capture_output=True)
+    page = await opened(browser,target.as_uri(),errors)
+    await page.click('[data-tab=spans]')
+    await page.evaluate('TX.select(0,{keepWindow:true})')
+    for tree in ['false','true']:
+        await page.click(f'[data-tree={tree}]')
+        if tree=='true':
+            await page.click('#spans [data-level=all]')
+        row = page.locator('#spans tr[data-name=Work]')
+        assert await row.locator('.time .v').all_text_contents() == ['20 ms','80 ms','20 ms','80 ms']
+        assert await page.locator('#spans tr[data-name=Point] .mine .v').all_text_contents() == ['0 µs','0 µs']
+    await page.click('[data-tab=profile]')
+    for selection in [None,0]:
+        await page.evaluate('i=>TX.select(i,{keepWindow:true})',selection)
+        assert await page.evaluate("""()=>{const h=TX.flame.profileModel();
+          const k=h.sync.rects.find(r=>r.node.name==='Work').k;return [h.self(k),h.inner(k)]}""") == [20,60]
+    await page.evaluate("TX.spans.pick('Work');TX.go('profile','callees')")
+    assert await page.evaluate('TX.flame.profileModel().self(TX.flame.profileModel().sync.rects[0].k)')==20
+    await page.evaluate("TX.go('timeline','waterfall')")
+    await page.locator('#timeline [data-level=all]').click()
+    await page.locator('.tl-row[data-row="1"]').hover()
+    assert 'self 20 ms' in await page.locator('#tip').inner_text()
+    await page.close()
+
 
 async def main():
     errors = []
@@ -252,6 +300,7 @@ async def main():
                 await tail_page.close()
             with tempfile.TemporaryDirectory(prefix='violinoscope-delayed-') as delayed:
                 await delayed_tail(browser, Path(delayed), errors)
+                await overlapping_children(browser, Path(delayed), errors)
             await browser.close()
     assert not errors, errors
     print('Flow checks passed: dependency coverage, inheritance, mixed indicators, waterfall, independent caller/callee flows, long tails, gaps, multiple runs, All and selection')

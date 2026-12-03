@@ -154,7 +154,7 @@
   // over what is selected, a compilation, or else every compilation in view. As in the flame chart, the compiler's
   // spans make one chart and each asynchronous track another, so the time spent beside the compiler shows in full:
   // spans that overlap add up. Everything in view is merged once (M.merged); a selection only merges its own spans.
-  // dur, inner and n read a node's time, its children's, and its count, for what is shown.
+  // dur, self and n read a node's total time, self time and count for the current selection.
   function mergeHeavy() {
     if ((S.tab === 'profile' && S.prof === 'compare')) {
       const c=X.comparison.selection(), {root}=X.comparison.paths(c.pairs);
@@ -186,10 +186,10 @@
       const moved = !M.heavy || M.heavy.sel !== S.sel;
       const one = S.sel !== null && M.pos.has(S.sel),
         source = X.spans.focusTree(S.profileRoot, one ? [S.sel] : M.units),
-        tree = source[S.prof], nodes = [{name:'',depth:-1,kids:new Map(),dur:0,inner:0,n:0,part:-1}], roots = [];
+        tree = source[S.prof], nodes = [{name:'',depth:-1,kids:new Map(),dur:0,self:0,n:0,part:-1}], roots = [];
       const append = (tree, parent, depth) => {
         const k = nodes.length, kids = new Map();
-        nodes.push({...tree, depth, kids, inner:[...tree.kids.values()].reduce((sum,n)=>sum+n.dur,0)});
+        nodes.push({...tree, depth, kids});
         nodes[parent].kids.set(tree.name,k);
         for (const child of tree.kids.values()) append(child,k,depth+1);
         return k;
@@ -197,22 +197,22 @@
       append(tree,0,0);
       if (S.prof === 'callees') for (const flow of source.flows) {
         const root = nodes.length;roots.push(root);
-        nodes.push({name:'',depth:-1,kids:new Map(),dur:flow.tree.dur,inner:0,n:0,part:-1});
+        nodes.push({name:'',depth:-1,kids:new Map(),dur:flow.tree.dur,self:0,n:0,part:-1});
         append(flow.tree,root,0);
       }
       const total = tree.dur || 1, dur = k=>nodes[k].dur,
         chart = root=>chartTree(nodes,root,dur,1/total), sync=chart(0), tracks=roots.map(chart);
       M.heavy = {nodes,sync,tracks,total,units:source.loaded,all:source.all,unit:one?S.sel:null,sel:S.sel,
         focus:S.profileRoot,direction:S.prof,origins:source.origins,
-        extent:Math.max(1,...tracks.map(t=>t.width)),dur,inner:k=>nodes[k].inner,n:k=>nodes[k].n};
+        extent:Math.max(1,...tracks.map(t=>t.width)),dur,self:k=>nodes[k].self,inner:k=>dur(k)-nodes[k].self,n:k=>nodes[k].n};
       if (moved) heavyWin = {d0:0,d1:M.heavy.extent,key:M.key};
       return;
     }
     if (!M.merged) M.merged = mergeAll();
     const { nodes, into, chart, roots } = M.merged, moved = !M.heavy || M.heavy.sel !== S.sel;
-    M.heavy = Object.assign({}, M.merged, { unit: null, sel: S.sel, dur: (k) => nodes[k].dur, inner: (k) => nodes[k].inner, n: (k) => nodes[k].n });
+    M.heavy = Object.assign({}, M.merged, { unit: null, sel: S.sel, dur: (k) => nodes[k].dur, self: (k) => nodes[k].self, inner: (k) => nodes[k].dur-nodes[k].self, n: (k) => nodes[k].n });
     if (S.sel !== null && M.pos.has(S.sel) && X.hasSpans(S.sel)) {
-      const sp = X.spansOf(S.sel), own = new Float64Array(nodes.length), inner = new Float64Array(nodes.length);
+      const sp = X.spansOf(S.sel), own = new Float64Array(nodes.length), self = new Float64Array(nodes.length);
       const mixes = new Map(), raw=X.rawSpans(S.sel);
       const count = new Float64Array(nodes.length), map = new Int32Array(sp.rows.length);
       sp.rows.forEach((s, r) => {
@@ -222,7 +222,7 @@
         if (!mixes.has(k)) mixes.set(k,new Map());
         X.layout.colors.accumulate(mixes.get(k),S.sel,r,raw);
         count[k]++;
-        if (p === pk) inner[pk] += s.dur;
+        self[k] += s.self;
       });
       let total = 0;
       for (const k of nodes[0].kids.values()) total += own[k];
@@ -230,7 +230,7 @@
       const mine = k=>own[k], selectedChart = r=>chart(r,mine,1/total);
       const sync=selectedChart(0), tracks=roots.map(selectedChart);
       Object.assign(M.heavy, { unit: S.sel, sync, tracks, total, units: 1, extent: Math.max(1, ...tracks.map((t) => t.width)),
-        mix:k=>mixes.get(k), dur: mine, inner: (k) => inner[k], n: (k) => count[k] });
+        mix:k=>mixes.get(k), dur: mine, self: (k) => self[k], inner: (k) => own[k]-self[k], n: (k) => count[k] });
     }
     // Another selection starts on all of its chart.
     if (moved) heavyWin = { d0: 0, d1: M.heavy.extent, key: M.key };
@@ -240,7 +240,7 @@
     let loaded = 0;
     // Node 0 is the root of the compiler's chart, and 1 + k that of asynchronous track k.
     const roots = X.TRACKS.map((t, k) => 1 + k);
-    const nodes = [0, ...roots].map((r) => ({ name: '', part: -1, depth: -1, async: r > 0, kids: new Map(), dur: 0, n: 0, inner: 0 }));
+    const nodes = [0, ...roots].map((r) => ({ name: '', part: -1, depth: -1, async: r > 0, kids: new Map(), dur: 0, n: 0, self: 0 }));
     // Only a new flow starts at its track's root. Ordinary descendants remain under their flow's parent.
     const into = (pk, s) => (s.flowStart ? 1 + s.track : pk);
     for (const i of units) {
@@ -252,14 +252,13 @@
         let k = nodes[p].kids.get(s.name);
         if (k === undefined) {
           k = nodes.length;
-          nodes.push({ name: s.name, part: s.part, depth: nodes[p].depth + 1, async: nodes[p].async, kids: new Map(), dur: 0, n: 0, inner: 0 });
+          nodes.push({ name: s.name, part: s.part, depth: nodes[p].depth + 1, async: nodes[p].async, kids: new Map(), dur: 0, n: 0, self: 0 });
           nodes[p].kids.set(s.name, k);
         }
         nodes[k].dur += s.dur;
         X.layout.colors.accumulate(nodes[k].mix ||= new Map(),i,r,raw);
         nodes[k].n++;
-        // A synchronous child's time is not its parent's own.
-        if (p === pk) nodes[pk].inner += s.dur;
+        nodes[k].self += s.self;
         map[r] = k;
       });
     }
@@ -995,7 +994,8 @@
       }
       const who = h.unit !== null ? data.units[h.unit].l : null, dur = h.dur(k), n = h.n(k);
       const lines = [root && !h.focus ? who || 'All in view' : node.name, `${X.fmtMs(dur)} · ${X.fmtPct(dur / h.total)}${who ? ` of ${who}` : ''}`];
-      lines.push(node.async ? 'Separate logical flow; overlapping occurrences add up' : `self ${X.fmtMs(Math.max(0, dur - h.inner(k)))}`);
+      const selfLabel = h.direction === 'callers' ? 'self of '+h.focus : 'self';
+      lines.push(node.async ? 'Separate logical flow; overlapping occurrences add up' : `${selfLabel} ${X.fmtUs(h.self(k))}`);
       // How often it runs: spans on this path, and per compilation.
       lines.push(h.units > 1 ? `${X.fmtInt(n)} spans, ${X.round3(n / h.units)} per ${X.UNIT} · ${X.fmtMs(dur / h.units)} each` : `${X.fmtInt(n)} ${n === 1 ? 'span' : 'spans'}`);
       if (h.focus) {

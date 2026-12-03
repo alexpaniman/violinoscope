@@ -40,6 +40,24 @@ class Portable(unittest.TestCase):
                 if pattern.startswith('M='):
                     self.assertTrue(all(u['ds']=='M' for u in units))
 
+    def test_regenerate_directory_with_a_different_unit(self):
+        spans = self.folder/'spans.json'
+        spans.write_text(json.dumps(self.root))
+        layout = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'Request',
+                  'tree': {'id': 'Request', 'span': 'Request'}}
+        (self.folder/'layout.json').write_text(json.dumps(layout))
+        result = self.run_cli('spans.json', '--layout', 'layout.json', '--split-data', '-o', 'view')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = self.folder/'view/data/summary.js'
+        before = summary.read_bytes()
+        spans.write_text(json.dumps({**self.root, 'name': 'Different unit'}))
+        result = self.run_cli('spans.json', '--layout', 'layout.json', '--split-data', '-o', 'view')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(summary.read_bytes(), before)
+        result = self.run_cli('spans.json', '--split-data', '-o', 'view')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.folder/'view/data/layout.js').read_text().strip(), 'window.EXPLORER_LAYOUT=null;')
+
     def test_offline_default_and_layout(self):
         file = self.folder/'spans.json'
         file.write_text(json.dumps(self.doc))

@@ -62,7 +62,7 @@
   const units = new Array(X.NU).fill(null);
   let indexed = 0,
     rootPath = -1,
-    ready = false;
+    ready = false, resumed = false;
 
   const pathText = new Map();
   function pathKey(id) {
@@ -94,29 +94,6 @@
     return id;
   }
 
-  // Merged length of flat intervals [a0, b0, a1, b1, …] within [lo, hi].
-  function coveredIn(list, lo, hi) {
-    if (!list) return 0;
-    const pairs = [];
-    for (let k = 0; k < list.length; k += 2) {
-      const a = Math.max(lo, list[k]),
-        b = Math.min(hi, list[k + 1]);
-      if (b > a) pairs.push([a, b]);
-    }
-    pairs.sort((x, y) => x[0] - y[0]);
-    let len = 0,
-      a = -Infinity,
-      b = -Infinity;
-    for (const [x, y] of pairs) {
-      if (x > b) {
-        if (b > a) len += b - a;
-        a = x;
-        b = y;
-      } else if (y > b) b = y;
-    }
-    return len + (b > a ? b - a : 0);
-  }
-
   function indexUnit(i, chunk) {
     const u = data.units[i],
       tree = chunk.trees[i - u.k * meta.chunk],
@@ -124,8 +101,7 @@
       n = f.length / 5,
       flow = X.traceFlows(tree);
     const L = n ? Math.max(1, f[3]) : 1;
-    const rowPath = new Int32Array(n),
-      kids = new Array(n);
+    const rowPath = new Int32Array(n);
     for (let r = 0; r < n; r++) {
       const name = chunk.names[f[5 * r]],
         parent = f[5 * r + 1];
@@ -135,9 +111,6 @@
       P.independent = !P.main;
       P.flow = P.flow || flow.root[r] > 0;
       P.dependency = P.dependency || !!flow.dependency[r];
-      // A span's self time is its length less what its synchronous children cover.
-      if (parent >= 0 && !(f[5 * r + 4] & 1))
-        (kids[parent] || (kids[parent] = [])).push(f[5 * r + 2], spanEnd(f, r));
     }
     if (n && rootPath < 0) rootPath = rowPath[0];
     const order = Array.from({ length: n }, (_, r) => r).sort(
@@ -169,7 +142,7 @@
         if (flow.root[r] > 0) flowCount++;
         c++;
         d += s1 - s0;
-        s += Math.max(0, s1 - s0 - coveredIn(kids[r], s0, s1));
+        s += flow.selfUs[r];
         if (flow.main[r] && flow.hi[r] > flow.lo[r]) {
           const x = flow.lo[r],
             y = flow.hi[r];
@@ -1287,7 +1260,11 @@
     try {
       own = JSON.parse(localStorage.getItem(storeKey()) || 'null');
     } catch (_) {}
-    load(!meta.report && own && own.base === (saved()?.saved || null) ? own.layout : saved()?.layout);
+    resumed = !meta.report && !!own?.layout && own.base === (saved()?.saved || null);
+    if (resumed) {
+      try { load(own.layout); } catch (_) { resumed = false; }
+    }
+    if (!resumed) load(saved()?.layout);
     apply();
   }
   const past = [],
@@ -1423,6 +1400,7 @@
     get second() {
       return tree.state.projections.length > 0;
     },
+    get resumed() { return resumed; },
     get saved() {
       return saved();
     },

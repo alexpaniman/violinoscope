@@ -24,7 +24,7 @@ def validate_view(view):
         pair = view.get(key)
         if pair is not None and (not isinstance(pair, list) or len(pair) != 2 or
                 any(type(x) not in (int, float) or not math.isfinite(x) for x in pair) or
-                not 0 <= pair[0] < pair[1]):
+                not 0 <= pair[0] <= pair[1] or (key == 'axisMs' and pair[0] == pair[1])):
             raise ValueError('Invalid ' + key)
     return view
 

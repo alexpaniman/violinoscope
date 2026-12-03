@@ -112,12 +112,19 @@ def check_units(report, units):
     if not report:
         return
     from collections import Counter
-    cohorts = {item['id']: Counter(u['l'] for u in units if u['ds'] == item['id']) for item in report['inputs']}
+    cohorts = {item['id']: Counter() for item in report['inputs']}
+    workloads = {item['id']: item.get('workload', '') for item in report['inputs']}
+    for u in units:
+        dataset = u['ds']
+        cohorts[dataset][workloads[dataset], u['match']] += 1
     for identity, cohort in cohorts.items():
         if not cohort:
             raise ValueError('No successful units in report dataset ' + identity)
     if report['paired']:
         for view in report['views']:
-            members = sum((view.get(side, []) for side in VIEW_SIDES), [])
-            if any(cohorts[m] != cohorts[members[0]] for m in members[1:]):
-                raise ValueError('Query labels/repeat counts differ in paired view ' + view['id'])
+            members = [m for side in VIEW_SIDES for m in view.get(side, [])]
+            if len(members) < 2:
+                continue
+            reference = cohorts[members[0]]
+            if any(key is None for _, key in reference) or any(cohorts[m] != reference for m in members[1:]):
+                raise ValueError('Query identities or repeat counts differ or are missing in paired view ' + view['id'])

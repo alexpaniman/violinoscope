@@ -469,8 +469,8 @@
   const loadScript = (src) => new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(src));
+    s.onload = () => { s.remove(); resolve(); };
+    s.onerror = () => { s.remove(); reject(new Error(src)); };
     document.head.appendChild(s);
   });
   X.chunk = (k) => chunks.get(k);
@@ -498,7 +498,7 @@
         chunks.set(k, c);
         X.emit('chunk', k);
         return c;
-      }, (e) => { chunkLoads.delete(k); throw e; }));
+      }).catch(e => { chunkLoads.delete(k); throw e; }));
     }
     return chunkLoads.get(k);
   };
@@ -509,11 +509,19 @@
   X.prefetchChunks = () => {
     if (prefetching) return;
     prefetching = true;
-    let k = 0;
+    let k = 0, retryDelay = 500;
     const next = () => {
       while (k < X.chunkCount && chunks.has(k)) k++;
-      if (k >= X.chunkCount) return;
-      X.loadChunk(k++).then(() => setTimeout(next, 0), () => setTimeout(next, 500));
+      if (k === X.chunkCount) {
+        if (chunks.size < X.chunkCount) {
+          k = 0;
+          setTimeout(next, retryDelay);
+          retryDelay = Math.min(30000, retryDelay * 2);
+        } else prefetching = false;
+        return;
+      }
+      X.loadChunk(k++).then(() => { retryDelay = 500; setTimeout(next, 0); },
+        () => setTimeout(next, 0));
     };
     next();
   };
@@ -592,6 +600,7 @@
       const fr = flow.root[r];
       s.name = names[f[r * 5]]; s.parent = f[r * 5 + 1];
       s.start = f[r * 5 + 2] / 1000; s.dur = f[r * 5 + 3] / 1000;
+      s.self = flow.selfUs[r] / 1000;
       s.part = X.layout.partOfRow(unit, r); s.flowStart = !!flow.start[r];
       s.flowRoot = fr; s.flowDepth = flow.depth[r];
       s.track = fr > 0 ? trackIndex.get(names[f[fr * 5]]) : -1;
@@ -620,7 +629,7 @@
       if (async && lane > top[track]) top[track] = lane;
       if (async) depths[track][lane] = Math.max(depths[track][lane] || 0, flow.depth[r] + 1);
       rows[r] = { name, parent, start: flat[5 * r + 2] / 1000, dur: flat[5 * r + 3] / 1000, depth, part: X.layout.partOfRow(unit, r), track, lane, flags,
-        flowStart: !!flow.start[r], flowDepth:flow.depth[r], flowRoot:fr, dependency:!!flow.dependency[r] };
+        self: flow.selfUs[r] / 1000, flowStart: !!flow.start[r], flowDepth:flow.depth[r], flowRoot:fr, dependency:!!flow.dependency[r] };
     }
     const out = { rows, maxDepth, links: tree.links || [], total: rows[0] ? rows[0].dur : u.ms };
     trackLanes[unit] = top;

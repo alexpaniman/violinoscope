@@ -154,7 +154,7 @@
     if (!$('rangecard').hidden) renderCard();
   };
   // A selection the filters leave out is cleared.
-  const dropHidden = () => {
+  X.dropHiddenSelection = () => {
     if (S.sel === null) return;
     const u = data.units[S.sel];
     if (!X.included(u.g) || (S.range && (u.ms < S.range[0] || u.ms > S.range[1]))) X.select(null);
@@ -261,7 +261,9 @@
   // The filter's chip says what the range is; the card with the histogram opens under it.
   function renderChip() {
     const r = S.range;
-    $('range-value').textContent = r ? `${X.round3(r[0])}–${X.round3(r[1])} ms` : 'all';
+    const labels = r?.map(X.round3);
+    const bounds = labels && labels[0]===labels[1] ? r : labels;
+    $('range-value').textContent = r ? bounds.join('–')+' ms' : 'all';
     $('range-chip').classList.toggle('on', !!r);
     $('range-clear').hidden = !r;
   }
@@ -348,8 +350,8 @@
     svg.innerHTML = out.join('');
     Object.assign(rc, { W, PAD, w, xOfL, DOM0, DOMH });
     const shown = r || [10 ** rc.lo, 10 ** rc.hi];
-    if (document.activeElement !== $('range-lo')) $('range-lo').value = String(X.round3(shown[0]));
-    if (document.activeElement !== $('range-hi')) $('range-hi').value = String(X.round3(shown[1]));
+    if (document.activeElement !== $('range-lo')) $('range-lo').value = String(r ? shown[0] : X.round3(shown[0]));
+    if (document.activeElement !== $('range-hi')) $('range-hi').value = String(r ? shown[1] : X.round3(shown[1]));
     $('range-all').disabled = !r;
   }
 
@@ -550,7 +552,7 @@
       const at = cardPointer(e);
       if (!at || at.x < RC.PAD || at.x > RC.PAD + RC.w) return;
       const rc = RC, r = S.range || [10 ** rc.lo, 10 ** rc.hi];
-      const xa = rc.xOfL(Math.log10(r[0])), xb = rc.xOfL(Math.log10(r[1]));
+      const xa = rc.xOfL(clamp(Math.log10(r[0]),rc.lo,rc.hi)), xb = rc.xOfL(clamp(Math.log10(r[1]),rc.lo,rc.hi));
       drag = { which: Math.abs(at.x - xa) <= 9 ? 'a' : Math.abs(at.x - xb) <= 9 ? 'b' : 'new', start: at.l, moved: false, range: r.slice(),
         part: e.target.closest('[data-k]') ? Number(e.target.closest('[data-k]').dataset.k) : -1 };
       svg.setPointerCapture(e.pointerId);
@@ -605,7 +607,7 @@
     for (const [id, k] of [['range-lo', 0], ['range-hi', 1]]) {
       $(id).addEventListener('change', () => {
         const v = parseFloat($(id).value.replace(',', '.'));
-        if (!Number.isFinite(v) || v <= 0) { renderCard(); return; }
+        if (!Number.isFinite(v) || v < 0) { renderCard(); return; }
         const r = (S.range || [10 ** RC.lo, 10 ** RC.hi]).slice();
         r[k] = v;
         setRange(r[0] <= r[1] ? r : [r[1], r[0]]);
@@ -619,10 +621,7 @@
 
   function setRange(r) {
     if (r && RC && r[0] <= 10 ** RC.lo * 1.0001 && r[1] >= 10 ** RC.hi * 0.9999) r = null;
-    S.range = r ? [X.round3(r[0]), X.round3(r[1])] : null;
-    dropHidden();
-    X.spans.invalidate();
-    X.render();
+    changeView({range:r});
   }
   X.setRange = setRange;
 
@@ -677,6 +676,13 @@
   // ---------------------------------------------------------------------------------------------------------
   // Wiring.
 
+  function changeView(settings) {
+    Object.assign(S,settings);
+    if ('range' in settings) { X.dropHiddenSelection(); X.spans.invalidate(); }
+    X.layouts.saveView();
+    X.render();
+  }
+
   function wire() {
     X.on('history', (event) => {
       const labels = {merge:'Merged violins', transfer:'Moved violin', hide:'Hidden violin', remove:'Removed violins', exclude:'Updated membership', include:'Updated membership', leave:'Updated membership', ungroup:'Split violin'};
@@ -684,11 +690,11 @@
       X.toast(labels[event.action]);
     });
     document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => X.go(b.dataset.tab)));
-    document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { S.mode = b.dataset.mode; X.render(); }));
+    document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { changeView({mode:b.dataset.mode}); }));
     document.querySelectorAll('#phase-modes button').forEach(b => b.addEventListener('click', () => X.go('violins', b.dataset.phaseView)));
-    document.querySelectorAll('#statistics button').forEach(b => b.addEventListener('click', () => { S.stat = b.dataset.stat; X.render(); }));
-    $('v-stat').addEventListener('change', e => { S.stat = e.target.value; X.render(); });
-    $('v-scale').addEventListener('change', e => { S.linear = e.target.value === 'linear'; X.render(); });
+    document.querySelectorAll('#statistics button').forEach(b => b.addEventListener('click', () => { changeView({stat:b.dataset.stat}); }));
+    $('v-stat').addEventListener('change', e => { changeView({stat:e.target.value}); });
+    $('v-scale').addEventListener('change', e => { changeView({linear:e.target.value === 'linear'}); });
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
     const orderMenu=$('timeline-order');
     orderMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
@@ -793,12 +799,12 @@
       if (S.view === 'flame' && X.flame.key(e)) { e.preventDefault(); return; }
       if (S.view === 'timeline' && (e.key === 'f' || e.key === 'F')) { X.nav.fitAll(); e.preventDefault(); return; }
       if (S.tab === 'violins') {
-        if (e.key === '1') { S.mode = 'share'; X.render(); }
-        if (e.key === '2') { S.mode = 'ms'; X.render(); }
+        if (e.key === '1') { changeView({mode:'share'}); }
+        if (e.key === '2') { changeView({mode:'ms'}); }
       }
       if (S.view === 'violins') {
         if (e.key === 'f' || e.key === 'F') X.violins.fit();
-        if (e.key === 'l' || e.key === 'L') { S.linear = !S.linear; X.render(); }
+        if (e.key === 'l' || e.key === 'L') { changeView({linear:!S.linear}); }
       }
     });
     X.on('name', () => { if (S.view === 'flame') X.flame.render(); });

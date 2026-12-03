@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import layouts
+import reports
 
 
 class Reports(unittest.TestCase):
@@ -47,6 +48,27 @@ class Reports(unittest.TestCase):
         identity = layouts.decode(old)['layout']['main']['children'][0]['id']
         old['tree']['children'].insert(0, {'span': 'Unrelated'})
         self.assertEqual(layouts.decode(old)['layout']['main']['children'][1]['id'], identity)
+
+    def test_pairing_uses_the_viewer_query_identity(self):
+        report = {'paired': True, 'inputs': [{'id': 'M'}, {'id': 'A'}],
+                  'views': [{'id': 'pair', 'left': ['M'], 'right': ['A']}]}
+        cases = [
+            (['q', 'q'], ['q', 'q'], '', True),
+            (['q', 'q'], ['q'], '', False),
+            (['q'], ['q'], 'other workload', False),
+            (['deadbeef01'], ['deadbeef02'], '', False),
+            ([None], [None], '', False),
+        ]
+        for left, right, workload, accepted in cases:
+            with self.subTest(left=left, right=right, workload=workload):
+                report['inputs'][1]['workload'] = workload
+                units = [{'ds': ds, 'l': 'same display label', 'match': key}
+                         for ds, keys in [('M', left), ('A', right)] for key in keys]
+                if accepted:
+                    reports.check_units(report, units)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'paired view pair'):
+                        reports.check_units(report, units)
 
     def test_declarative_report_and_rejections(self):
         with tempfile.TemporaryDirectory() as temp:

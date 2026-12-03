@@ -80,6 +80,17 @@ async def transitions(page):
     assert lo < hi, ('Empty window on a zero-duration selection', lo, hi)
     await page.evaluate('TX.select(null)')
 
+    await page.evaluate('TX.setRange([9.9998,9.9999])')
+    assert await page.evaluate('TX.allInView().length') == 0
+    await page.evaluate('TX.setRange([0,0])')
+    assert await page.evaluate('TX.allInView().map(i=>TX.data.units[i].ms)') == [0]
+    saved = await page.evaluate('TX.layoutFiles.encode(TX.layouts.current())')
+    assert saved['view']['range'] == [0,0]
+    await page.evaluate('TX.setRange(null);TX.select(TX.data.units.findIndex(u=>u.ms===160),{keepWindow:true})')
+    await page.evaluate('doc=>TX.layouts.importText(JSON.stringify(doc))', saved)
+    assert await page.evaluate('TX.S.sel') is None
+    await page.evaluate('TX.setRange(null)')
+
 
 async def random_workflow(page, seed, steps=60):
     rng = random.Random(seed)

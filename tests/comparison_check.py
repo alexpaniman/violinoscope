@@ -2,6 +2,9 @@
 """Check comparison arithmetic, curves and saved presets through the offline viewer."""
 import asyncio
 import json
+import math
+import random
+import statistics
 from pathlib import Path
 import subprocess
 import sys
@@ -312,11 +315,76 @@ async def check(browser, path):
     await page.close()
 
 
+async def numeric_oracle(browser, folder):
+    # Compare visible values and speeds with calculations made from the source timings.
+    rng = random.Random(58587)
+    samples = [{}, {}]
+    for side, dataset in enumerate(['L','R']):
+        spans = []
+        for q in range(side*3,45+side*3):
+            values = samples[side][q] = []
+            for repeat in range(rng.randrange(1,5)):
+                trace = f'{len(spans)+1:032x}'
+                root = {'traceId':trace, 'spanId':'1'*16, 'name':'Unit',
+                        'startTimeUnixNano':'0', 'endTimeUnixNano':'100000000',
+                        'attributes':[{'key':'query', 'value':{'stringValue':str(q)}}]}
+                spans.append(root)
+                if rng.randrange(4):
+                    ms = rng.randrange(35)
+                    values.append(ms)
+                    spans.append({**root,'spanId':'2'*16,'parentSpanId':root['spanId'],
+                                  'name':'Phase','endTimeUnixNano':str(ms*1000000)})
+        (folder/f'{dataset}.json').write_text(json.dumps(spans))
+    layout={'format':'violinoscope-layout','version':5,'unit':'Unit',
+            'tree':{'id':'Unit','span':'Unit','open':True,'children':[{'id':'part','span':'Phase'}]}}
+    (folder/'layout.json').write_text(json.dumps(layout))
+    manifest={'format':'violinoscope-report','version':2,'unit':'Unit','layout':'layout.json',
+              'options':{'label_attr':'query'},
+              'inputs':[{'id':k,'path':k+'.json'} for k in ['L','R']],
+              'views':[{'name':'Forward','id':'lr','left':['L'],'right':['R']},
+                       {'name':'Reverse','id':'rl','left':['R'],'right':['L']}]}
+    (folder/'report.json').write_text(json.dumps(manifest))
+    target=folder/'numbers.html'
+    subprocess.run([sys.executable,str(ROOT/'violinoscope.py'),'--report',str(folder/'report.json'),
+                    '-o',str(target)],check=True,capture_output=True)
+    page=await browser.new_page()
+    await page.goto(target.as_uri())
+    await page.wait_for_function('window.TX?.layout?.ready && TX.violins.G')
+    shared=[q for q in samples[0].keys() & samples[1].keys() if samples[0][q] and samples[1][q]]
+    for preset,left,right in [('lr',*samples),('rl',*reversed(samples))]:
+        await page.evaluate('id=>TX.report.select(id)',preset)
+        await page.click('[data-tab=profile]')
+        await page.click('[data-prof=compare]')
+        v=await page.evaluate("""()=>TX.flame.profileModel().sync.rects.find(r=>r.node.name==='Phase').node.value""")
+        means=[statistics.mean(statistics.mean(side[q]) for q in shared) for side in [left,right]]
+        assert v['count']==len(shared)
+        assert all(math.isclose(v[k],n) for k,n in zip(['left','right','speed'],[*means,means[0]/means[1]])), v
+        await page.click('[data-tab=violins]')
+        await page.click('[data-phase-view=table]')
+        await page.click('[data-mode=ms]')
+        row=page.locator('#phase-overview [data-phase=part]')
+        for stat,overall,per_query in [('mean',statistics.mean,statistics.mean),
+                                       ('median',statistics.median,statistics.median),
+                                       ('total',sum,statistics.mean)]:
+            await page.click(f'[data-stat={stat}]')
+            values=await row.locator('td.num').all_text_contents()
+            expected=[overall([n for group in side.values() for n in group]) for side in [left,right]]
+            # The UI displays three significant digits. Speed uses paired query statistics.
+            for shown,ms in zip(values,expected):
+                number,unit=shown.split()
+                assert math.isclose(float(number)*(1000 if unit=='s' else 1),ms,rel_tol=.005),(stat,shown,ms)
+            combine=statistics.median if stat=='median' else statistics.mean
+            a,b=[combine([per_query(side[q]) for q in shared]) for side in [left,right]]
+            assert math.isclose(float(values[2].removesuffix('×')),a/b,rel_tol=.005),values
+    await page.close()
+
+
 async def main():
     with tempfile.TemporaryDirectory() as directory:
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
             await check(browser,Path(directory))
+            await numeric_oracle(browser,Path(directory))
             await browser.close()
     print('Comparison graph, phase table, outlines, preset library and offline export passed')
 

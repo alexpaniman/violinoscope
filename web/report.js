@@ -41,7 +41,7 @@
   function changed() {
     const state = X.S;
 
-    if (state.sel !== null && !X.included(X.data.units[state.sel].g)) X.select(null);
+    X.dropHiddenSelection();
     X.spans.invalidate();
     if (state.tab === 'profile' && state.prof === 'compare' && !state.compareFlame) X.go('profile','flame');
     else if (state.compareFlame && state.tab === 'profile') X.go('profile','compare');

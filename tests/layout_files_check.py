@@ -39,8 +39,30 @@ async def main():
             assert await page.evaluate('JSON.stringify(TX.layout.state())') != state
             await page.click('[data-layout-load="1"]')
             assert await page.evaluate('JSON.stringify(TX.layout.state())') == state
+            await page.click('#layouts')
+            await page.click('[data-mode=ms]')
+            await page.locator('#v-stat').select_option('total')
+            await page.locator('#v-scale').select_option('linear')
+            # A damaged entry must not erase the other named layouts on load.
+            await page.evaluate("""() => {
+              const key='violinoscope.layouts.'+TX.UNIT, saved=JSON.parse(localStorage.getItem(key));
+              saved.library.push({id:'broken',unit:TX.UNIT,layout:{v:7}});
+              localStorage.setItem(key,JSON.stringify(saved));
+            }""")
             await page.reload();await page.wait_for_function(READY)
             assert await page.evaluate('JSON.stringify(TX.layout.state())') == state
+            assert await page.locator('#layouts').get_attribute('title') == 'My layout'
+            view = await page.evaluate('TX.readView()')
+            assert (view['mode'], view['stat'], view['linear']) == ('ms','total',True), view
+            await page.evaluate("""() => {
+              const key='violinoscope.tree.'+TX.UNIT, draft=JSON.parse(localStorage.getItem(key));
+              draft.layout.main.children=null;
+              localStorage.setItem(key,JSON.stringify(draft));
+            }""")
+            await page.reload()
+            await page.wait_for_function(READY)
+            assert await page.evaluate('JSON.stringify(TX.layout.state())') == state
+            assert await page.evaluate('TX.readView()') == view
             await page.click('#layouts')
             await page.locator('[data-layout-load="1"]').press('F2')
             await page.fill('.layout-name','Renamed');await page.press('.layout-name','Enter')
