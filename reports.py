@@ -22,12 +22,34 @@ def tool_sha256():
 VIEW_SIDES = ('left', 'right', 'markers', 'leftOutlines', 'rightOutlines')
 
 
+def validate_matching(config, datasets, unit):
+    if not isinstance(config, dict) or set(config) - datasets:
+        raise ValueError('Path matches must use a declared dataset')
+    for spec in config.values():
+        if not isinstance(spec, dict) or set(spec) - {'only', 'rules'} or not isinstance(spec.get('only', False), bool):
+            raise ValueError('Invalid path matching options')
+        rules = spec.get('rules', [])
+        if not isinstance(rules, list):
+            raise ValueError('Path matches must be a list')
+        seen = set()
+        for rule in rules:
+            if not isinstance(rule, dict) or set(rule) != {'from', 'to'}:
+                raise ValueError('Each match needs a recorded and a shared path')
+            for path in rule.values():
+                if not isinstance(path, list) or len(path) < 2 or not all(isinstance(s, str) and s.strip() for s in path) or path[0] != unit:
+                    raise ValueError('Each path must start at the report unit and end at a span')
+            source = tuple(rule['from'])
+            if source in seen:
+                raise ValueError('A recorded path has two destinations')
+            seen.add(source)
+
+
 def configure(args):
     if not args.report:
         return None
     path = Path(args.report).resolve()
     spec = json.loads(path.read_text())
-    allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options', 'provenance', 'paired'}
+    allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options', 'provenance', 'paired', 'pathMatching'}
     if not isinstance(spec, dict) or set(spec) - allowed or spec.get('format') != 'violinoscope-report' or spec.get('version') not in (1, 2):
         raise ValueError('Unsupported report manifest')
     if args.inputs or args.jaeger:
@@ -103,7 +125,10 @@ def configure(args):
         args.right = ','.join(views[0].get('right', []))
     if 'paired' in spec and not isinstance(spec['paired'], bool):
         raise ValueError('Invalid paired setting')
-    return {'manifest_sha256': sha256(path), 'layout_sha256': sha256(args.layout), 'tool_sha256': tool_sha256(),
+    if 'pathMatching' in spec:
+        validate_matching(spec['pathMatching'], ids, args.unit)
+    return {**({'pathMatching': spec['pathMatching']} if 'pathMatching' in spec else {}),
+            'manifest_sha256': sha256(path), 'layout_sha256': sha256(args.layout), 'tool_sha256': tool_sha256(),
             'inputs': inputs, 'views': views, 'paired': spec.get('paired', False),
             'provenance': spec.get('provenance', {})}
 

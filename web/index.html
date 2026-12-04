@@ -88,6 +88,7 @@
         <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
+        <button id="open-setup" class="text-btn small" type="button" aria-haspopup="dialog" aria-controls="path-setup" disabled>Setup</button>
         <div class="chips">
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
@@ -102,6 +103,24 @@
     </div>
 
     <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><svg class="ov-overlay" aria-hidden="true" focusable="false"><rect id="ov-selection" width="1.5" height="100%"/><g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g><rect id="ov-window" y=".75"/></svg><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
+    <dialog id="path-setup" aria-labelledby="setup-title">
+      <header class="setup-head"><div><h2 id="setup-title">Match span paths</h2><p>Give equivalent calls the same path across datasets. Timeline shows the recording.</p></div>
+        <button type="button" class="quiet-btn" data-setup-close aria-label="Close setup"><i data-icon="x"></i></button></header>
+      <div class="setup-tools"><label>Dataset <select id="setup-dataset"></select></label>
+        <label><input id="setup-only" type="checkbox"> Keep only matched paths</label></div>
+      <input id="setup-search" type="search" aria-label="Find a span path" placeholder="Find a span…">
+      <div class="setup-panes">
+        <section><h3>Recorded paths</h3><div id="setup-source" class="setup-tree"></div></section>
+        <section><h3>Shared paths <select id="setup-reference" aria-label="Browse shared paths from dataset"></select></h3><div id="setup-target" class="setup-tree"></div></section>
+      </div>
+      <div class="setup-editor" hidden>
+        <label for="setup-path">Shared path</label><input id="setup-path" spellcheck="false" aria-describedby="setup-hint">
+        <button type="button" class="text-btn small" id="setup-match">Set match</button>
+      </div>
+      <div id="setup-hint" class="setup-note" role="status"></div>
+      <details id="setup-rules"><summary>Matches</summary><div></div></details>
+      <footer><button type="button" class="text-btn" data-setup-close>Cancel</button><button type="button" class="text-btn primary" id="setup-apply">Apply</button></footer>
+    </dialog>
     <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
@@ -145,6 +164,8 @@
 <script src="data/summary.js"></script>
 <script src="data/layout.js"></script>
 <script src="core.js"></script>
+<script src="path-matching.js"></script>
+<script src="alignment.js"></script>
 <script src="flows.js"></script>
 <script src="critical.js"></script>
 <script src="definition-model.js"></script>
@@ -172,5 +193,6 @@
 <script src="comparison.js"></script>
 <script src="phase-table.js"></script>
 <script src="report.js"></script>
+<script src="setup.js"></script>
 <script src="main.js"></script>
 </body></html>

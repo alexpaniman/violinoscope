@@ -45,6 +45,70 @@
     ghost.className = 'lift-ghost';
     ghost.hidden = true;
     $('violins').appendChild(ghost);
+    let pan=null, pinch=null, suppressClick=false;
+    const contacts=new Map();
+    function touchPair() {
+      const [a,b]=contacts.values();
+      return {x:(a.x+b.x)/2,distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+    }
+    menu.addEventListener('wheel',e=>{
+      if (mode!=='flame' || !e.target.closest('.add-rows') || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const delta=e.deltaY*(e.deltaMode===1 ? 16 : e.deltaMode===2 ? menu.clientHeight : 1);
+      zoomGraph(graphZoom*Math.exp(-clamp(delta,-300,300)*.008),e.clientX);
+    },{passive:false});
+    menu.addEventListener('pointerdown',e=>{
+      suppressClick=false;
+      if (mode!=='flame' || e.button!==0 || !e.target.closest('.picker-plot')) return;
+      const list=menu.querySelector('.add-list');
+      if (e.pointerType==='touch') {
+        contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if (contacts.size===2) {
+          const {x,distance}=touchPair();
+          pinch={zoom:graphZoom,distance,at:(list.scrollLeft+x-list.getBoundingClientRect().left)/graphZoom};
+          for (const id of contacts.keys()) list.setPointerCapture(id);
+          pan=null;return;
+        }
+      }
+      pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:list.scrollLeft,top:list.scrollTop,list,moved:false};
+    });
+    menu.addEventListener('pointermove',e=>{
+      if (contacts.has(e.pointerId)) contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if (pinch && contacts.size===2) {
+        const {x,distance}=touchPair(),list=menu.querySelector('.add-list');
+        zoomGraph(pinch.zoom*distance/pinch.distance,x);
+        list.scrollLeft=pinch.at*graphZoom-x+list.getBoundingClientRect().left;
+        return;
+      }
+      if (e.pointerId!==pan?.id) return;
+      if (!pan.moved && Math.hypot(e.clientX-pan.x,e.clientY-pan.y)<5) return;
+      pan.moved=true;
+      pan.list.setPointerCapture(e.pointerId);
+      pan.list.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);
+    });
+    const finishPan=e=>{
+      contacts.delete(e.pointerId);
+      if (pinch) {pinch=null;pan=null;suppressClick=true;return;}
+      if (e.pointerId!==pan?.id) return;
+      suppressClick=pan.moved;
+      pan=null;
+    };
+    menu.addEventListener('pointerup',finishPan);
+    menu.addEventListener('pointercancel',finishPan);
+    menu.addEventListener('click',e=>{
+      if (suppressClick && e.detail) {suppressClick=false;e.stopImmediatePropagation();e.preventDefault();}
+    },true);
+    menu.addEventListener('keydown',e=>{
+      if (mode!=='flame' || !e.target.closest('.picker-slab,.picker-zoom')) return;
+      const frame=e.target.closest('[data-slab]');
+      if (frame && e.key.toLowerCase()==='f') {e.preventDefault();fitSlab(frame);return;}
+      const factor={'+':2,'=':2,'-':.5,'0':0}[e.key];
+      if (factor===undefined) return;
+      e.preventDefault();
+      const route=e.target.closest('[data-slab]')?.dataset.route;
+      zoomGraph(factor ? graphZoom*factor : 1);
+      if (route) menu.querySelector('[data-slab][data-route="'+route+'"]')?.focus({preventScroll:true});
+    });
     menu.oninput = (e) => {
       if (e.target.matches('[data-filter]')) {
         query = e.target.value;
@@ -53,7 +117,7 @@
     };
     menu.onpointerover = menu.onfocusin = (e) => {
       const row=e.target.closest('[data-route]');
-      if(row) showPreview(Number(row.dataset.route));
+      if(row && !pan?.moved) showPreview(Number(row.dataset.route));
     };
     menu.onchange = (e) => {
       if (e.target.matches('[data-all]')) {
@@ -74,14 +138,12 @@
     menu.onclick = (e) => {
       const zoom=e.target.closest('[data-graph-zoom]');
       if (zoom) {
-        const list=menu.querySelector('.add-list'), width=list.clientWidth;
-        const center=(list.scrollLeft+width/2)/graphZoom;
-        graphZoom=clamp(graphZoom*Number(zoom.dataset.graphZoom),1,64);
-        renderList(false);
-        list.scrollLeft=center*graphZoom-width/2;
+        const factor=Number(zoom.dataset.graphZoom);
+        zoomGraph(factor ? graphZoom*factor : 1);
         return;
       }
       const slab=e.target.closest('[data-slab]');
+      if (slab && e.altKey) {fitSlab(slab);return;}
       if (slab && slab.getAttribute('aria-disabled')!=='true') {
         const route=Number(slab.dataset.route);
         if (ticked.has(route)) ticked.delete(route); else ticked.add(route);
@@ -325,10 +387,10 @@
       head.hidden=!pickerSide;
       if (mode==='flame') {
         head.hidden=false;
-        head.innerHTML='<span class="picker-key" title="Gray shows time already assigned to another phase in this scope">Covered time</span>'+
-          '<div class="picker-zoom">'+[.5,2].map(factor=>{
-            const label=factor===2 ? 'Zoom in' : 'Zoom out';
-            return `<button type="button" class="quiet-btn small" data-graph-zoom="${factor}" aria-label="${label}" title="${label}"${(factor===2 ? graphZoom>=64 : graphZoom<=1) ? ' disabled' : ''}>${X.icon(factor===2?'plus':'minus',13)}</button>`;
+        head.innerHTML='<span class="picker-key" title="Phase colors show assigned time. Pinch or Ctrl+wheel to zoom. Drag to pan. Alt-click a span or press F to fit it.">Phase coverage</span>'+
+          '<div class="picker-zoom">'+[.5,0,2].map(factor=>{
+            const label=factor===2 ? 'Zoom in' : factor===0 ? 'Fit graph' : 'Zoom out';
+            return `<button type="button" class="quiet-btn small" data-graph-zoom="${factor}" aria-label="${label}" title="${label}"${(factor===2 ? graphZoom>=256 : graphZoom<=1) ? ' disabled' : ''}>${X.icon(factor===2?'plus':factor===0?'maximize-2':'minus',13)}</button>`;
           }).join('')+'</div>';
       }
     } else rows=X.layout.hiddenCandidates(under,query);
@@ -378,6 +440,25 @@
         '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>').join('')+
       spacer(rows.length-end) : '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
   }
+  function fitSlab(slab) {
+    const list=menu.querySelector('.add-list'), width=slab.offsetWidth, route=slab.dataset.route;
+    if (!width) return;
+    const center=(slab.offsetLeft+width/2)/graphZoom;
+    zoomGraph(graphZoom*(list.clientWidth-10)/width);
+    list.scrollLeft=center*graphZoom-list.clientWidth/2;
+    menu.querySelector('[data-slab][data-route="'+route+'"]')?.focus({preventScroll:true});
+  }
+  function zoomGraph(value,clientX) {
+    const list=menu.querySelector('.add-list');
+    const anchor=clientX==null ? list.clientWidth/2 : clamp(clientX-list.getBoundingClientRect().left,0,list.clientWidth);
+    const at=(list.scrollLeft+anchor)/graphZoom;
+    graphZoom=clamp(value,1,256);
+    renderGraph(list);
+    list.scrollLeft=at*graphZoom-anchor;
+    for (const button of menu.querySelectorAll('[data-graph-zoom]'))
+      button.disabled=Number(button.dataset.graphZoom)===2 ? graphZoom>=256 : graphZoom<=1;
+    syncSelection();
+  }
   function renderGraph(list) {
     const byRoute=new Map(rows.map(r=>[r.route,r]));
     const needle=query.trim().toLowerCase();
@@ -392,7 +473,7 @@
     let levels=0;
     const slabs=[];
     selectable=[];
-    for (const {row,x0,x1,depth,paint,share} of graphBars) {
+    for (const {row,x0,x1,depth,paint,share,detail} of graphBars) {
       const r=byRoute.get(row.route);
       if (!r || x1<=lo || x0>=hi || hi<=lo) continue;
       const left=(x0-lo)/(hi-lo)*plotWidth, w=(x1-x0)/(hi-lo)*plotWidth;
@@ -400,7 +481,7 @@
       if (end-start<1) continue;
       if (r.id) selectable.push(r.route);
       levels=Math.max(levels,depth+1);
-      const title=r.label+' · '+X.fmtPct(share)+' covered'+(r.conflict?' · '+r.conflict:r.existingId?' · Already added':'');
+      const title=r.label+' · '+X.fmtPct(share)+' covered'+(detail?'\n'+detail:'')+(r.conflict?' · '+r.conflict:r.existingId?' · Already added':'');
       // Cropping a search result must also crop the band of coverage inside each frame.
       slabs.push(`<button type="button" class="picker-slab${end-start<24?' narrow':''}" data-slab data-route="${r.route}" aria-label="${esc(title)}" title="${esc(title)}"
         aria-disabled="${!r.id}" aria-pressed="${ticked.has(r.route)}" style="left:${start}px;top:${depth*23}px;width:${end-start}px;background:${paint};background-size:${w}px 100%;background-position:${left-start}px 0"><span>${esc(r.label)}</span></button>`);

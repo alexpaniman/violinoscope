@@ -124,7 +124,7 @@
       const x = xOf(c)-colW/2+2, w = ((starts ? ends[c] : c)-c+1)*colW-4;
       const box = [x,V.y0-8,w,TR.y0+labelY-V.y0+8,6];
       if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
-      return box;
+      return [x,box[1],colW-4,box[3],box[4]];
     });
     for (const t of sc.ticks) {
       const y = yOfU(sc.fwd(t.v));

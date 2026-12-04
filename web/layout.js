@@ -1,4 +1,4 @@
-(function () {
+(function install(previous) {
   'use strict';
   const X = window.TX,
     data = X.data,
@@ -60,6 +60,7 @@
   const paths = [];
   const pathByKey = new Map();
   const units = new Array(X.NU).fill(null);
+  const derivedRoutes=new Map();
   let indexed = 0,
     rootPath = -1,
     ready = false, resumed = false;
@@ -140,7 +141,7 @@
           s0 = f[5 * r + 2],
           s1 = spanEnd(f, r);
         if (flow.root[r] > 0) flowCount++;
-        c++;
+        if (!tree.derived?.[r]) c++;
         d += s1 - s0;
         s += flow.selfUs[r];
         if (flow.main[r] && flow.hi[r] > flow.lo[r]) {
@@ -192,6 +193,12 @@
       flows: Int32Array.from(flows),
     };
     indexAtoms(units[i], tree, flow);
+    tree.derived?.forEach((derived,r)=>{
+      if (!derived) return;
+      const route=units[i].rowRoute[r];
+      if (!derivedRoutes.has(route)) derivedRoutes.set(route,new Set());
+      derivedRoutes.get(route).add(i);
+    });
     indexed++;
   }
 
@@ -442,7 +449,7 @@
       U.projectionSlices = U.slices;
   }
   let tree = null,
-    version = 0,
+    version = previous?.version || 0,
     numericVersion = 0,
     numericKey = '',
     metrics = new Map(),
@@ -696,6 +703,11 @@
       n = node(id);
     if (n?.group !== undefined) return n.children.flatMap((c) => matchedRoutes(c.id));
     return plan?.matches.get(normal(id)) || [];
+  }
+  function includesDerived(id,cohort) {
+    if (!derivedRoutes.size) return false;
+    const routes=matchedRoutes(isRest(id) ? id.slice(6) : id);
+    return routes.some(r=>derivedRoutes.has(r) && cohort.some(i=>derivedRoutes.get(r).has(i)));
   }
   const independent = (id) => matchedRoutes(id).length > 0 && matchedRoutes(id).every((r) => routes[r].independent);
   const flowOf = (id) => matchedRoutes(id).some((r) => routes[r].independent || paths[routes[r].path]?.flow);
@@ -1264,7 +1276,11 @@
     if (resumed) {
       try { load(own.layout); } catch (_) { resumed = false; }
     }
-    if (!resumed) load(saved()?.layout);
+    if (previous) {
+      load(previous.state);
+      for (const [id,f] of previous.factors) X.S.factors.set(id,f);
+    } else if (!resumed) load(saved()?.layout);
+    X.layout=layout;
     apply();
   }
   const past = [],
@@ -1373,7 +1389,10 @@
     return tree.move(id, parent, before);
   }
   let authorKey, author;
-  X.layout = {
+  const layout = {
+    indexChunk, includesDerived,
+    reactivate(afterVersion) { X.layout=layout;version=Math.max(version,afterVersion);apply(); },
+    rebuild:(state,factors)=>install({state,factors,version}),
     get author() {
       const key = JSON.stringify([version, X.viewKey(), X.S.sel]);
       if (key !== authorKey || !author) {
@@ -1582,5 +1601,9 @@
     redo,
     check,
   };
-  X.on('chunk', indexChunk);
+  if (!previous) {
+    X.layout=layout;
+    X.on('chunk',k=>X.layout.indexChunk(k));
+  }
+  return layout;
 })();

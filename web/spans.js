@@ -101,7 +101,7 @@
   // Which names call each name, and which it calls, from the compilations whose spans are in so far.
   let linkCache = null;
   function links(units) {
-    const key = `${X.viewKey()}|${X.chunksLoaded()}`;
+    const key = `${X.viewKey()}|${X.chunksLoaded()}|${X.layout.version}`;
     if (linkCache && linkCache.key === key) return linkCache;
     const by = new Map();
     const of = (name) => { let e = by.get(name); if (!e) { e = { callers: new Set(), callees: new Set() }; by.set(name, e); } return e; };
@@ -143,7 +143,7 @@
           nodes[p].kids.set(s.name, k);
         }
         nodes[k].dur += s.dur;
-        nodes[k].n++;
+        if (!s.derived) nodes[k].n++;
         nodes[k].self += s.self;
         map[r] = k;
       });
@@ -377,7 +377,7 @@
     if (focusCache?.key === key) return focusCache.value;
     const node = (nm, part) => ({ name: nm, part, dur: 0, self: 0, n: 0, flowN: 0, kids: new Map() });
     const child = (p, nm, part) => { let c = p.kids.get(nm); if (!c) { c = node(nm, part); p.kids.set(nm, c); } return c; };
-    const count = (n, dur, self, async) => { n.dur += dur; n.self += self; n.n++; if (async) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
+    const count = (n, dur, self, async, derived) => { n.dur += dur; n.self += self; if (!derived) n.n++; if (async && !derived) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
     const callers = node(name, -1), callees = node(name, -1);
     const flows = new Map(), origins = new Set();
     let loaded = 0, all = 0;
@@ -402,7 +402,7 @@
         }
         let c=callers;
         for (let q=r;;) {
-          count(c,dur,flow.selfUs[r]/1000,async);
+          count(c,dur,flow.selfUs[r]/1000,async,raw.tree.derived?.[r]);
           addFocus(c.mix ||= new Map());
           q=parent(q);
           if (q<0 || flow.root[q]!==flow.root[r]) break;
@@ -410,7 +410,7 @@
         }
         const origin = parent(flow.root[r]);
         if (origin >= 0) origins.add(nm(origin));
-        count(callees,dur,flow.selfUs[r]/1000,async);
+        count(callees,dur,flow.selfUs[r]/1000,async,raw.tree.derived?.[r]);
         addFocus(callees.mix ||= new Map());
         const at = new Map([[r, callees]]);
         for (let q = r + 1; q < rows && parent(q) >= r; q++) {
@@ -422,7 +422,7 @@
             if (!flows.has(path)) flows.set(path, {key:path, origin:nm(parent(q)), tree:node(nm(q),part(q))});
             d = flows.get(path).tree;
           } else d = child(at.get(parent(q)), nm(q), part(q));
-          count(d,f[q*5+3]/1000,flow.selfUs[q]/1000,flow.root[q]>0);
+          count(d,f[q*5+3]/1000,flow.selfUs[q]/1000,flow.root[q]>0,raw.tree.derived?.[q]);
           X.layout.colors.accumulate(d.mix ||= new Map(),i,q,raw);
           at.set(q, d);
         }

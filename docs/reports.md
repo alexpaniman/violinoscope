@@ -140,3 +140,29 @@ and dataset IDs but fewer inputs. No per-unit attribution may change. `audit.jso
 also reports observed/total units per node and dataset, making unavailable or
 partially observed selectors reviewable. These checks cannot prove the semantic
 equivalence of manually declared aliases; that remains a review of instrumentation.
+
+## Match span paths
+
+Open **Setup** beside the dataset selector. Select a recorded path. Choose its destination
+in **Shared paths**, or enter the path. The selector in that tree can show paths from
+another dataset. Use **Set match** to preview the result. Use **Apply** to update the report.
+
+Each match belongs to one dataset and uses the full recorded path. Descendants follow
+their matched parent. **Keep only matched paths** retains the unit and the explicit matches.
+A missing shared parent covers the union of its children's intervals. Hover a tree row to
+see its total time and recorded call count. Timeline retains the original recording.
+
+A report manifest can supply the same rules in a top-level field. For example:
+
+```json
+"pathMatching": {
+  "suite-candidate": {
+    "rules": [{
+      "from": ["Compile query", "Optimize query", "Run rules"],
+      "to": ["Compile query", "Run rules"]
+    }]
+  }
+}
+```
+
+A downloaded report includes its matches and original recordings, so you can edit the matches offline.

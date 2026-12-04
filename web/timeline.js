@@ -144,7 +144,7 @@
   function treeOf(i) {
     let t = trees.get(i);
     if (t) return t;
-    const u = data.units[i], chunk = X.chunk(u.k);
+    const u = data.units[i], chunk = X.recordedChunk(u.k);
     if (!chunk) return null;
     const tree = chunk.trees[i - u.k * X.meta.chunk], flat = tree.rows, n = flat.length / 5;
     const depth = new Int16Array(n), size = new Int32Array(n).fill(1), kids = new Int32Array(n);
@@ -168,7 +168,7 @@
     const visible = new Map();
     for (let k = 0; k < units.length; k++) {
       const i = units[k], closed = folded.get(i);
-      let count = (X.rawSpans(i)?.flat.length ?? 5)/5;
+      let count = (X.recordedSpans(i)?.flat.length ?? 5)/5;
       if (closed?.size) {
         const t = treeOf(i), rows = [];
         for (let r = 0; r < count; r++) {
@@ -414,7 +414,7 @@
 
   function rowHtml(j, {unit:i,row:r,start,end}, y, T, w) {
     const t = treeOf(i), u = data.units[i], span = w[1] - w[0];
-    const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i, r), depth = t ? t.depth[r] : 0;
+    const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i,X.alignedRow(i,r)), depth = t ? t.depth[r] : 0;
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
     const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
@@ -430,7 +430,7 @@
         const tint=async ? X.mix(T.cols[part],T.bg,.82) : T.cols[part];
         stops.push(tint+' '+pos(lo)+' '+pos(hi));
         last=hi;
-      });
+      },X.recordedSpans(i));
       if (stops.length) {
         if (last<a+dur) stops.push(baseFill+' '+pos(last)+' 100%');
         background=stops.length===1 ? stops[0].split(' ')[0] : 'linear-gradient(to right,'+stops.join(',')+')';
@@ -475,7 +475,7 @@
     }
     const f = t.flat, flags = f[5 * r + 4], dur = f[5 * r + 3] / 1000;
     const lines = [t.names[f[5 * r]], `${X.fmtMs(dur)} · self ${X.fmtUs(t.flow.selfUs[r]/1000)}`, `from ${X.fmtMs(f[5 * r + 2] / 1000)} into ${u.l}`];
-    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),i,r)));
+    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),i,r,X.recordedSpans(i))));
     if (t.flow.root[r] > 0) lines.push(t.flow.start[r] ? 'Starts a separate logical flow' : 'Within a separate logical flow');
     if (criticalNote) lines.push(criticalNote);
     return lines.filter((l, k) => l || k < 3);

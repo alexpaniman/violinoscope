@@ -56,6 +56,7 @@
     const {independent,groups,pairs}=comparison;
     const sides=[[],[]], stat=S.stat==='median' ? 'median' : 'mean';
     for (const pair of independent ? groups : pairs) {
+      if (!col.root && pair.some(side=>X.layout.includesDerived(col.id,side))) return {speed:NaN,derived:true};
       const v=pair.map(units=>samples(col,units,'ms',stat).value);
       if (!independent && !v.every(Number.isFinite)) continue;
       v.forEach((n,i)=>{if (Number.isFinite(n)) sides[i].push(n);});

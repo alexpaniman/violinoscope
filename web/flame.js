@@ -107,7 +107,7 @@
       const cached=chartCache.get(i);
       chartCache.delete(i); chartCache.set(i,cached); return cached;
     }
-    const raw = X.rawSpans(i);
+    const raw = X.recordedSpans(i);
     if (!raw) return null;
     const {flat:f,flow} = raw, levels = [];
     for (let r=0; r<f.length/5; r++) {
@@ -222,7 +222,7 @@
         own[k] += s.dur;
         if (!mixes.has(k)) mixes.set(k,new Map());
         X.layout.colors.accumulate(mixes.get(k),S.sel,r,raw);
-        count[k]++;
+        if (!s.derived) count[k]++;
         self[k] += s.self;
       });
       let total = 0;
@@ -258,7 +258,7 @@
         }
         nodes[k].dur += s.dur;
         X.layout.colors.accumulate(nodes[k].mix ||= new Map(),i,r,raw);
-        nodes[k].n++;
+        if (!s.derived) nodes[k].n++;
         nodes[k].self += s.self;
         map[r] = k;
       });
@@ -682,7 +682,7 @@
       const opacity=S.name===null || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
       const colorStart=origin+flow.lo[r]*pxPerUs, colorEnd=origin+flow.hi[r]*pxPerUs;
-      const part=through || d===0 ? -1 : X.layout.partOfRow(i,r);
+      const part=through || d===0 ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
       const solid=part<0 ? neutral : FIRST_PHASE+part;
       for (let x=left;x<right;x++) {
         const pos=base+x;
@@ -733,7 +733,7 @@
         if (isolated) hot.ticks.push({i,r:0,x0:px,x1:px+1,y0:l.y0,y1:l.y0+ROWH-1});
       }
       if (compact && stop<=start && !isolated) continue;
-      const sp = compact ? (line.raw[j] ||= X.rawSpans(i)) : chartSpans(i);
+      const sp = compact ? (line.raw[j] ||= X.recordedSpans(i)) : chartSpans(i);
       if (compact) {
         // An event narrower than one device pixel can still stand alone in that pixel.
         const left=stop>start ? start : Math.floor(spanStart*density+offset);
@@ -782,7 +782,7 @@
           }
           if (async) flushTicks();
           // Separate logical flows are hollow; ordinary descendants keep their nesting within that flow.
-          const part = through ? -1 : X.layout.partOfRow(i,r);
+          const part = through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
           const color = s.depth === 0 ? root : part >= 0 ? T.cols[part] : async && through ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
           if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
@@ -992,7 +992,7 @@
       const selfLabel = h.direction === 'callers' ? 'self of '+h.focus : 'self';
       lines.push(node.async ? 'Separate logical flow; overlapping occurrences add up' : `${selfLabel} ${X.fmtUs(h.self(k))}`);
       // How often it runs: spans on this path, and per compilation.
-      lines.push(h.units > 1 ? `${X.fmtInt(n)} spans, ${X.round3(n / h.units)} per ${X.UNIT} · ${X.fmtMs(dur / h.units)} each` : `${X.fmtInt(n)} ${n === 1 ? 'span' : 'spans'}`);
+      lines.push(n===0 && dur>0 ? 'Derived from child intervals' : h.units > 1 ? `${X.fmtInt(n)} spans, ${X.round3(n / h.units)} per ${X.UNIT} · ${X.fmtMs(dur / h.units)} each` : `${X.fmtInt(n)} ${n === 1 ? 'span' : 'spans'}`);
       if (h.focus) {
         lines.push(`${h.direction === 'callers' ? 'Callers of' : 'Callees of'} ${h.focus}`);
         if (h.origins.length && root) lines.push(`Flow started by ${h.origins.join(', ')}`);
@@ -1002,9 +1002,10 @@
     }
     const u = data.units[b.i];
     if (b.r < 0) return [u.l, X.groupName(u.g), `${X.UNIT} ${X.fmtMs(u.ms)}`];
-    const s = X.spansOf(b.i).rows[b.r];
+    const raw=X.recordedSpans(b.i), f=raw.flat, offset=b.r*5;
+    const s={name:raw.names[f[offset]],dur:f[offset+3]/1000,start:f[offset+2]/1000,lane:raw.flow.root[b.r]>0 ? 0 : -1,flowStart:raw.flow.start[b.r]};
     const lines = [s.name, `${X.fmtMs(s.dur)} · from ${X.fmtMs(s.start)} into ${u.l}`];
-    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),b.i,b.r)));
+    lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),b.i,b.r,raw)));
     if (s.lane >= 0) lines.push(s.flowStart ? 'Starts a separate logical flow' : 'Within a separate logical flow');
     return lines;
   }
@@ -1046,7 +1047,7 @@
       if (b.r >= 0) {
         spanHi = {unit:b.i,row:b.r};
         X.panelShowSpan(b.i,b.r);
-        const raw=X.rawSpans(b.i);
+        const raw=X.recordedSpans(b.i);
         if (raw) X.spans.pick(raw.names[raw.flat[b.r*5]]);
       }
       request();
@@ -1069,7 +1070,7 @@
   function zoomToSpan(unit, row, reveal = false) {
     model();
     if (S.flame !== 'time' || !M.pos.has(unit)) return;
-    const raw = X.rawSpans(unit);
+    const raw = X.recordedSpans(unit);
     if (!raw || row < 0 || row >= raw.flat.length / 5) return;
     const a = M.nav.start[unit] + raw.flat[row * 5 + 2] / 1000, duration = raw.flat[row * 5 + 3] / 1000;
     spanHi = {unit, row};

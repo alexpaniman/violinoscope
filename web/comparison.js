@@ -71,6 +71,7 @@
     }
     for (const [l,r] of cohort.groups) record(stats,mean(l),mean(r));
     const row=result(stats,cohort.independent);
+    if (cohort.groups.some(pair=>pair.some(units=>X.layout.includesDerived(id,units)))) {row.speed=row.delta=NaN;row.derived=true;}
     phaseCache.set(id,row);
     return row;
   }
@@ -92,7 +93,7 @@
   // Intern the path under its actual parent. An async track has its own root,
   // as it does in the merged flame graph. Sum repeated calls within a run first.
   function basis(row) {
-    return row.independent ? 'Independent queries · '+row.leftCount+' left, '+row.rightCount+' right' :
+    return row.derived ? 'Includes a derived interval' : row.independent ? 'Independent queries · '+row.leftCount+' left, '+row.rightCount+' right' :
       row.count+' matched queries';
   }
   function paths(pairs = selection().pairs) {
@@ -117,6 +118,7 @@
           const parent = span.parent < 0 || span.flowStart ? root : parents[span.parent];
           const n = node(parent,span.name,span.flowStart ? 'track' : 'span');
           parents[index] = n;
+          if (span.derived) n.derived=true;
           times.set(n,(times.get(n) || 0)+span.dur);
         });
         for (const [n,time] of times) {
@@ -137,7 +139,10 @@
         record(n.stats,l ? l.sum/l.n : NaN,r ? r.sum/r.n : NaN);
       }
     }
-    for (const n of nodes.values()) n.value = result(n.stats,c.independent);
+    for (const n of nodes.values()) {
+      n.value=result(n.stats,c.independent);
+      if (n.derived) {n.value.delta=NaN;n.value.speed=NaN;n.value.derived=true;}
+    }
     return pathCache = {root,nodes};
   }
   X.comparison = {selection, paths, phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};

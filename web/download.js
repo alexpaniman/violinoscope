@@ -24,6 +24,7 @@
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const summary = JSON.parse(X.summaryText);
     summary.meta.datasetPresets = X.report.exportState();
+    summary.meta.pathMatching = X.alignment.spec;
     summary.meta.timeline = X.nav.savedOrder();
     summary.meta.slabColors = {...X.S.slabColors};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
@@ -34,7 +35,7 @@
       `<script>window.EXPLORER_SUMMARY=${inScript(JSON.stringify(summary))};</script>\n`,
       `<script>window.EXPLORER_LAYOUT=${inScript(JSON.stringify(doc))};</script>\n`];
     for (let k = 0; k < X.chunkCount; k++) {
-      const stream = new Blob([JSON.stringify(X.chunk(k))]).stream().pipeThrough(new CompressionStream('gzip'));
+      const stream = new Blob([JSON.stringify(X.recordedChunk(k))]).stream().pipeThrough(new CompressionStream('gzip'));
       const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
       let binary = '';
       for (let at = 0; at < bytes.length; at += 32768) binary += String.fromCharCode(...bytes.subarray(at, at + 32768));

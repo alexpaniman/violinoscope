@@ -364,6 +364,8 @@
       t[k] = cs.getPropertyValue(`--${k}`).trim();
     }
     t.scheme = cs.getPropertyValue('--scheme').trim() === 'dark' ? 'dark' : 'light';
+    for (const [hue,color] of Object.entries(phasePalette[t.scheme]))
+      document.documentElement.style.setProperty('--picker-'+hue,'color-mix(in srgb,'+color+' 52%,var(--surface))');
     const used = new Set([t.left,t.right].map(c=>c.toLowerCase()));
     // Allocate accents in identity order, independent of the active preset or legend order.
     for (const {id} of [...data.groups].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {
@@ -477,7 +479,8 @@
     s.onerror = () => { s.remove(); reject(new Error(src)); };
     document.head.appendChild(s);
   });
-  X.chunk = (k) => chunks.get(k);
+  X.recordedChunk = k => chunks.get(k);
+  X.chunk = k => X.alignment ? X.alignment.chunk(k) : chunks.get(k);
   // A page downloaded as one file has them all in it already.
   X.loadChunk = (k) => {
     if (chunks.has(k)) return Promise.resolve(chunks.get(k));
@@ -571,12 +574,15 @@
     return trackDepths[unit];
   };
   // Aggregations read compact rows without allocating an object for every occurrence.
-  X.rawSpans = (unit) => {
-    const u = data.units[unit], chunk = chunks.get(u.k);
+  function readSpans(unit,recorded) {
+    const u = data.units[unit], chunk = recorded ? chunks.get(u.k) : X.chunk(u.k);
     if (!chunk) return null;
     const tree = chunk.trees[unit - u.k * meta.chunk];
-    return {tree, flat:tree.rows, names:chunk.names, flow:X.traceFlows(tree)};
-  };
+    return {tree, flat:tree.rows, names:chunk.names, flow:X.traceFlows(tree), recorded};
+  }
+  X.rawSpans=unit=>readSpans(unit,false);
+  X.recordedSpans=unit=>readSpans(unit,true);
+  X.alignedRow=(i,r)=>{const u=data.units[i];return X.chunk(u.k)?.trees[i-u.k*meta.chunk]?.rawIndex?.[r] ?? r;};
   function prepareTracks(unit) {
     const top = new Int16Array(X.TRACKS.length).fill(-1), depths = new Array(X.TRACKS.length);
     const index = spanTree(unit).timeline;
@@ -588,7 +594,7 @@
     if (index) {
       for (let j=3; j<index.length; j+=3) record(index[j],index[j+1],index[j+2]);
     } else {
-      const {flat,names,flow} = X.rawSpans(unit);
+      const {flat,names,flow} = X.recordedSpans(unit);
       for (const r of flow.asyncRows) {
         const offset = flow.root[r]*5;
         record(trackIndex.get(names[flat[offset]]),flat[offset+4] >>> 10,flow.depth[r]+1);
@@ -602,12 +608,13 @@
     const {flat:f, names, flow} = raw, s = {};
     for (let r = 0; r < f.length / 5; r++) {
       const fr = flow.root[r];
+      s.derived = !!raw.tree.derived?.[r];
       s.name = names[f[r * 5]]; s.parent = f[r * 5 + 1];
       s.start = f[r * 5 + 2] / 1000; s.dur = f[r * 5 + 3] / 1000;
       s.self = flow.selfUs[r] / 1000;
       s.part = X.layout.partOfRow(unit, r); s.flowStart = !!flow.start[r];
       s.flowRoot = fr; s.flowDepth = flow.depth[r];
-      s.track = fr > 0 ? trackIndex.get(names[f[fr * 5]]) : -1;
+      s.track = fr > 0 ? trackIndex.get(raw.tree.tracks?.[fr] ?? names[f[fr * 5]]) : -1;
       s.lane = fr > 0 ? f[fr * 5 + 4] >>> 10 : -1;
       visit(s, r);
     }
@@ -618,7 +625,7 @@
       spanCache.delete(unit); spanCache.set(unit, hit);
       return hit;
     }
-    const u = data.units[unit], chunk = chunks.get(u.k);
+    const u = data.units[unit], chunk = X.chunk(u.k);
     if (!chunk) return null;
     const tree = chunk.trees[unit - u.k * meta.chunk], flat = tree.rows, n = flat.length / 5, flow = X.traceFlows(tree);
     const rows = new Array(n), top = new Int16Array(X.TRACKS.length).fill(-1);
@@ -628,16 +635,15 @@
       const parent = flat[5 * r + 1], flags = flat[5 * r + 4], name = chunk.names[flat[5 * r]];
       const depth = parent >= 0 ? rows[parent].depth + 1 : 0;
       const async = flow.root[r] > 0, fr = flow.root[r];
-      const track = async ? trackIndex.get(chunk.names[flat[5 * fr]]) : -1, lane = async ? flat[5 * fr + 4] >>> 10 : -1;
+      const track = async ? trackIndex.get(tree.tracks?.[fr] ?? chunk.names[flat[5 * fr]]) : -1, lane = async ? flat[5 * fr + 4] >>> 10 : -1;
       if (!async && depth > maxDepth) maxDepth = depth;
       if (async && lane > top[track]) top[track] = lane;
       if (async) depths[track][lane] = Math.max(depths[track][lane] || 0, flow.depth[r] + 1);
-      rows[r] = { name, parent, start: flat[5 * r + 2] / 1000, dur: flat[5 * r + 3] / 1000, depth, part: X.layout.partOfRow(unit, r), track, lane, flags,
+      rows[r] = { derived:!!tree.derived?.[r], name, parent, start: flat[5 * r + 2] / 1000, dur: flat[5 * r + 3] / 1000, depth, part: X.layout.partOfRow(unit, r), track, lane, flags,
         self: flow.selfUs[r] / 1000, flowStart: !!flow.start[r], flowDepth:flow.depth[r], flowRoot:fr, dependency:!!flow.dependency[r] };
     }
     const out = { rows, maxDepth, links: tree.links || [], total: rows[0] ? rows[0].dur : u.ms };
-    trackLanes[unit] = top;
-    trackDepths[unit] = depths;
+    if (!tree.rawIndex) {trackLanes[unit] = top;trackDepths[unit] = depths;}
     // Evict oldest units, retaining nearby pans instead of clearing the entire cache.
     while (cachedRows + n > 100000 && spanCache.size) {
       const oldest = spanCache.keys().next().value;

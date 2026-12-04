@@ -13,6 +13,15 @@ import reports
 
 
 class Reports(unittest.TestCase):
+    def test_dataset_path_matches(self):
+        rule = {'from': ['R', 'wrapper', 'step'], 'to': ['R', 'step']}
+        reports.validate_matching({'main': {'only': True, 'rules': [rule]}}, {'main'}, 'R')
+        for config in ({'other': {}}, {'main': {'rules': [rule, rule]}},
+                       {'main': {'rules': [{'from': ['R'], 'to': ['S', 'step']}]}},
+                       {'main': {'only': 1}}):
+            with self.assertRaises(ValueError):
+                reports.validate_matching(config, {'main'}, 'R')
+
     def test_portable_validation_agrees(self):
         base = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
                 'tree': {'id': 'R', 'span': 'R', 'children': [{'id': 'keep', 'group': 'G', 'scope': ['A'],

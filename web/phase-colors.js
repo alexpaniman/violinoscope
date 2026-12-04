@@ -111,7 +111,7 @@
       start=Math.max(start,flow.lo[r]);
       end=Math.min(end,flow.hi[r]);
       if (!(end>start)) return;
-      const route=flow.main[r] ? -1 : flowRoutes[units[i].rowRoute[r]], list=runs(i,route);
+      const route=flow.main[r] ? -1 : flowRoutes[units[i].rowRoute[raw.recorded ? X.alignedRow(i,r) : r]], list=runs(i,route);
       for (let j=firstRun(list,start);j<list.length && list[j]<end;j+=3)
         emit(Math.max(start,list[j]),Math.min(end,list[j+1]),list[j+2]);
     }

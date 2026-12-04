@@ -230,23 +230,39 @@
       }
       // "Covered" means that a phase has already claimed this time inside the
       // picker scope. Time still owned by the scope or its ancestors is available.
-      let coveredPatterns;
-      function coverage(row,side) {
-        if (!coveredPatterns) {
+      // Part 0 is free. Part 1 is claimed without a unique color. The rest
+      // refer to the layout palette, so a folded phase keeps its family.
+      let owners,claims;
+      function ownership(row,side) {
+        if (!owners) {
           const analyses=projection ? [...analysisCache].filter(([id])=>id!=='main').map(([,a])=>a)
             : [analysisCache.get(tree.analysis.get(parent))];
           const ancestors=new Set(plan?.ancestors.get(parent));
-          coveredPatterns=new Uint8Array(patterns.length);
+          owners=new Uint8Array(patterns.length);
+          claims=new Array(patterns.length);
           for (const analysis of analyses) {
-            const claimed=analysis.plan.all.map(n=>!ancestors.has(n.id));
-            analysis.ownedPatterns.forEach((owner,p)=>{ if (claimed[owner]) coveredPatterns[p]=1; });
+            const parts=analysis.plan.all.map(n=>ancestors.has(n.id) ? 0 :
+              V.phaseHues.indexOf(X.layout.familyOf(n.id))+2);
+            analysis.ownedPatterns.forEach((owner,p)=>{
+              const part=parts[owner];
+              if (!part) return;
+              owners[p]=owners[p] && owners[p]!==part ? 1 : part;
+              const id=analysis.plan.all[owner].id;
+              claims[p]=claims[p]===undefined || claims[p]===id ? id : null;
+            });
           }
         }
-        let covered=0;
-        for (const p of row.patterns) if (coveredPatterns[p]) covered+=seen[side].duration[p];
-        return row.weights[side] ? Math.min(1,covered/row.weights[side]) : 0;
+        const mix=new Map(), byPhase=new Map();
+        for (const p of row.patterns) {
+          const owner=owners[p], time=seen[side].duration[p];
+          mix.set(owner,(mix.get(owner)||0)+time);
+          if (owner && time) byPhase.set(claims[p],(byPhase.get(claims[p])||0)+time);
+        }
+        const detail=[...byPhase].sort((a,b)=>b[1]-a[1]).slice(0,4)
+          .map(([id,time])=>(id===null?'Shared phases':label(id))+' · '+X.fmtPct(time/row.weights[side])).join('\n');
+        return {mix,detail};
       }
-      const result = {forest,recorded,coverage};
+      const result = {forest,recorded,ownership};
       forests.set(parent, result);
       return result;
     }
@@ -459,7 +475,7 @@
         .map(n=>({...n,children:branches(n.children)}));
       return branches(roots);
     }
-    return { selectedBranches, coverage:(parent,row,side)=>scope(parent).coverage(row,side), forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+    return { selectedBranches, ownership:(parent,row,side)=>scope(parent).ownership(row,side), forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, current, suggest: suggestedLayout };
   };
 

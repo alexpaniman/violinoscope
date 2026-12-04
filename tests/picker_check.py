@@ -81,21 +81,53 @@ async def check_graph(page,menu):
     assert 'linear-gradient' in await left.evaluate('el=>getComputedStyle(el).backgroundImage')
     for a in await slab('Alpha').all():
         assert '100%' in await a.get_attribute('title')
-        assert await a.evaluate("""el=>getComputedStyle(el).backgroundColor===
-          getComputedStyle(document.querySelector('.picker-key'),'::before').backgroundColor""")
-    # Sibling calls can overlap in a trace. Their packed widths do not change
-    # their parent's measured gray share (8 ms covered, 2 ms still free).
+        style=await a.get_attribute("style")
+        assert "--picker-" in style and "--picker-free" not in style,style
+    # Packed overlapping siblings fill their parent's width. Every horizontal
+    # position must have the same phase color at both depths.
     paint=await page.evaluate("""()=>{
       const leaf=route=>({route,children:[],weights:[6,6]});
       const p={route:0,weights:[10,10],children:[leaf(1),leaf(2)]};
-      return TX.pickerFlame([p],0,{coverage:(_,row)=>row===p ? 0.8 : 1},'parent')[0].paint;
+      const colorMix=(_,row)=>row===p ? new Map([[2,4],[3,4],[0,2]]) : new Map([[row.route+1,6]]);
+      return TX.pickerFlame([p],0,{ownership:(p,r)=>({mix:colorMix(p,r)})},'parent').map(bar=>bar.paint);
     }""")
-    assert 'var(--picker-covered) 0% 80%' in paint and 'var(--picker-free) 80% 100%' in paint,paint
+    assert paint[1:] == ['var(--picker-teal)','var(--picker-violet)'],paint
+    assert 'var(--picker-teal) 0% 50%' in paint[0] and 'var(--picker-violet) 50% 100%' in paint[0],paint
     assert await slab('Alpha').first.get_attribute('aria-disabled')=='true'
     width=(await left.bounding_box())['width']
     await menu.get_by_role('button',name='Zoom in',exact=True).click()
     assert abs((await left.bounding_box())['width']-2*width)<3
     await menu.get_by_role('button',name='Zoom out',exact=True).click()
+    # Pinch/Control+wheel anchors the point under the cursor. A drag pans
+    # without staging the slab at either end of the drag.
+    measure="el=>[el.clientWidth,el.scrollLeft,el.querySelector('.picker-plot').offsetWidth]"
+    scroller=menu.locator('.add-list')
+    before=await scroller.evaluate(measure)
+    await left.dispatch_event('wheel',{'ctrlKey':True,'deltaY':-160,'clientX':(await left.bounding_box())['x']+16})
+    width_now,offset,plot=await scroller.evaluate(measure)
+    assert plot>before[2]*2 and offset>0
+    bounds=await scroller.bounding_box()
+    x,y=bounds['x']+width_now*.6,bounds['y']+54
+    await page.mouse.move(x,y);await page.mouse.down()
+    await page.mouse.move(x-50,y,steps=8);await page.mouse.up()
+    assert (await scroller.evaluate(measure))[1]>offset+25
+    assert not await menu.locator('[data-slab][aria-pressed=true]').count()
+    await menu.get_by_role('button',name='Fit graph').click()
+    assert (await scroller.evaluate(measure))[1]==0
+    # Touch zoom uses two pointers on the plot. Releasing both must leave
+    # every staged selection intact.
+    cdp=await page.context.new_cdp_session(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled',{'enabled':True,'maxTouchPoints':2})
+    frame=await left.bounding_box()
+    cx,cy=frame['x']+frame['width']/2, frame['y']+frame['height']/2
+    for event,distance in [('touchStart',12),('touchMove',28),('touchEnd',0)]:
+        points=[{'id':i,'x':cx+sign*distance,'y':cy} for i,sign in enumerate([-1,1])] if distance else []
+        await cdp.send('Input.dispatchTouchEvent',{'type':event,'touchPoints':points})
+    assert (await scroller.evaluate(measure))[2]>before[2]*1.8
+    assert not await menu.locator('[data-slab][aria-pressed=true]').count()
+    await cdp.send('Emulation.setTouchEmulationEnabled',{'enabled':False})
+    await cdp.detach()
+    await menu.get_by_role('button',name='Fit graph').click()
     # Choose the grandchild first, then its caller in another representation.
     beta=slab('Beta').last
     await beta.click()
@@ -347,8 +379,14 @@ async def main():
               const rect=document.querySelector('[data-phase-band="'+id+'"]').getBBox();
               const ctx=document.querySelector('#v-hover').getContext('2d'), original=ctx.roundRect, calls=[];
               ctx.roundRect=function(...args) { calls.push(args);return original.apply(this,args); };
-              try { TX.violins.drawHover(); } finally { ctx.roundRect=original; }
-              return calls.some(args=>[rect.x,rect.y,rect.width,rect.height].every((v,k)=>Math.abs(args[k]-v)<.11));
+              const width=TX.violins.G.colW-4, same=args=>[rect.x,rect.y,width,rect.height].every((v,k)=>Math.abs(args[k]-v)<.11);
+              const card=TX.S.card,hover=TX.S.hoverCol;
+              try {
+                TX.S.hoverCol=null;TX.violins.drawHover();
+                if (rect.width<=width+1 || !calls.some(same)) return false;
+                calls.length=0;TX.S.card=null;TX.S.hoverCol=TX.violins.G.p.cols.findIndex(c=>c.id===id);
+                TX.violins.drawHover();return calls.some(same) && calls.every(a=>a[2]<=width+.11);
+              } finally {ctx.roundRect=original;TX.S.card=card;TX.S.hoverCol=hover;TX.violins.drawHover();}
             }""",left)
             assert geometry
             await page.locator('.card-palette summary').click()
