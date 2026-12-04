@@ -26,16 +26,17 @@ def validate_matching(config, datasets, unit):
     if not isinstance(config, dict) or set(config) - datasets:
         raise ValueError('Path matches must use a declared dataset')
     for spec in config.values():
-        if not isinstance(spec, dict) or set(spec) - {'only', 'rules'} or not isinstance(spec.get('only', False), bool):
+        if not isinstance(spec, dict) or set(spec) - {'only', 'rules', 'admitted'} or not isinstance(spec.get('only', False), bool):
             raise ValueError('Invalid path matching options')
         rules = spec.get('rules', [])
-        if not isinstance(rules, list):
+        admitted = spec.get('admitted', [])
+        if not isinstance(rules, list) or not isinstance(admitted, list):
             raise ValueError('Path matches must be a list')
         seen = set()
-        for rule in rules:
+        for rule in rules + admitted:
             if not isinstance(rule, dict) or set(rule) != {'from', 'to'}:
                 raise ValueError('Each match needs a recorded and a shared path')
-            for path in rule.values():
+            for path in ([rule['from']] if rule['to'] is None else rule.values()):
                 if not isinstance(path, list) or len(path) < 2 or not all(isinstance(s, str) and s.strip() for s in path) or path[0] != unit:
                     raise ValueError('Each path must start at the report unit and end at a span')
             source = tuple(rule['from'])

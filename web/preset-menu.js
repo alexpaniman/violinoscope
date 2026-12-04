@@ -24,7 +24,7 @@
         ${iconButton('rename','pencil','Rename '+item.name,i,!!item.locked)}${iconButton('delete','trash-2','Remove '+item.name,i,!!item.locked)}</div>`).join('');
       const commands=actions();
       const footer=commands.filter(command=>command[4]).map(([name,icon,label])=>
-        `<button type="button" class="text-btn preset-action" ${attr(name)}>${X.icon(icon,14)}${X.esc(label)}</button>`).join('');
+        `<button type="button" class="text-btn preset-action" ${attr(name)}><span class="preset-action-icon">${X.icon(icon,14)}</span><span>${X.esc(label)}</span></button>`).join('');
       const next=`<div class="layout-head"><b>${title}</b>${commands.filter(command=>!command[4]).map(([name,icon,label])=>iconButton(name,icon,label)).join('')}${library===menu ? iconButton('close','x','Close '+title.toLowerCase()) : ''}</div>
         <div class="layout-list">${rows}</div>${footer}${message?'<p class="layout-note">'+X.esc(message)+'</p>':''}`;
       if (force || next!==html) {

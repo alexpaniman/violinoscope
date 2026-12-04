@@ -16,7 +16,10 @@ class Reports(unittest.TestCase):
     def test_dataset_path_matches(self):
         rule = {'from': ['R', 'wrapper', 'step'], 'to': ['R', 'step']}
         reports.validate_matching({'main': {'only': True, 'rules': [rule]}}, {'main'}, 'R')
+        skip = {'from': ['R', 'wrapper'], 'to': None}
+        reports.validate_matching({'main': {'only': True, 'rules': [skip], 'admitted': [rule]}}, {'main'}, 'R')
         for config in ({'other': {}}, {'main': {'rules': [rule, rule]}},
+                       {'main': {'rules': [rule], 'admitted': [rule]}},
                        {'main': {'rules': [{'from': ['R'], 'to': ['S', 'step']}]}},
                        {'main': {'only': 1}}):
             with self.assertRaises(ValueError):

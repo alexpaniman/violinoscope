@@ -208,6 +208,7 @@
   const datasetRows = new Map();
   let lastSummary;
   function renderLegend() {
+    X.setup.status();
     const counts = new Map(), range = S.range, active = [];
     for (const u of data.units) if (!range || (u.ms >= range[0] && u.ms <= range[1]))
       counts.set(u.g, (counts.get(u.g) || 0) + 1);

@@ -143,12 +143,21 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 ## Match span paths
 
-Open **Setup** beside the dataset selector. Select a recorded path. Choose its destination
-in **Shared paths**, or enter the path. The selector in that tree can show paths from
-another dataset. Use **Set match** to preview the result. Use **Apply** to update the report.
+Open **Setup** before the dataset selector. The number on the button counts distinct paths
+that occur on only one of the selected fills. Setup turns orange when both fills have paths
+and all of them match. Within each fill, the viewer uses the union of its selected datasets.
 
-Each match belongs to one dataset and uses the full recorded path. Descendants follow
-their matched parent. **Keep only matched paths** retains the unit and the explicit matches.
+Identical full paths match automatically. **Unmatched** filters the recorded tree to paths
+that need review and shows their ancestors for context. Select a path, choose its destination
+in the other dataset, and use **Set match**. Use **Skip path** to remove a wrapper and promote
+its children. The preview checks the resulting paths again. **Translation table** lists
+your translations and skips. Use **Apply** to update the report.
+
+**Keep only matched paths** keeps the unit, explicit translations, and the paths shared by
+the selected fills when you make the edit. The report saves this set per dataset. A preset
+switch preserves the saved selection. Before this option included automatic matches, it kept
+only explicit translations. Existing saved selections retain their meaning.
+
 A missing shared parent covers the union of its children's intervals. Hover a tree row to
 see its total time and recorded call count. Timeline retains the original recording.
 

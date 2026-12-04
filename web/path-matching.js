@@ -6,17 +6,20 @@
     if (!spec || (!spec.only && !spec.rules?.length)) return null;
     const root=trie();
     let changesPaths=false;
-    for (const {from,to} of spec.rules || []) {
-      if (![from,to].every(p=>Array.isArray(p) && p.length>=2 && p[0]===unit &&
-          p.every(name=>typeof name==='string' && name.trim()))) throw Error('Each path must start at the unit and end at a span.');
+    const rules=[...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])];
+    for (const {from,to} of rules) {
+      const valid=p=>Array.isArray(p) && p.length>=2 && p[0]===unit &&
+        p.every(name=>typeof name==='string' && name.trim());
+      if (!valid(from) || (to!==null && !valid(to))) throw Error('Each path must start at the unit and end at a span.');
       let n=root;
       for (const name of from) {
         if (!n.children.has(name)) n.children.set(name,trie());
         n=n.children.get(name);
       }
-      if (n.target) throw Error('A recorded path has two destinations.');
+      if (n.target || n.skip) throw Error('A recorded path has two destinations.');
       n.target=to;
-      changesPaths ||= from.length!==to.length || from.some((s,i)=>s!==to[i]);
+      n.skip=to===null;
+      changesPaths ||= to===null || from.length!==to.length || from.some((s,i)=>s!==to[i]);
     }
     return changesPaths || spec.only ? {root,only:!!spec.only} : null;
   }
@@ -28,7 +31,7 @@
     for (let r=0;r<n;r++) {
       const p=f[5*r+1];
       matches[r]=(p<0 ? plan.root : matches[p])?.children.get(names[f[5*r]]);
-      if (matches[r]?.target) matched=true;
+      if (matches[r]?.target || matches[r]?.skip) matched=true;
     }
     if (!matched && !plan.only) return tree;
     const retained=new Array(n), flows=new Int32Array(n);
@@ -44,7 +47,7 @@
       const p=f[5*r+1], flow=flows[r]=f[5*r+4]&1 ? r : flows[p];
       let parent=retained[p], name=names[f[5*r]];
       const target=matches[r]?.target;
-      if (!target && plan.only) {retained[r]=parent;changed=true;continue;}
+      if (matches[r]?.skip || (!target && plan.only)) {retained[r]=parent;changed=true;continue;}
       if (target) {
         // Find the deepest common ancestor *occurrence*. Identical names from
         // another call must never capture this span.
