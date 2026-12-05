@@ -147,11 +147,14 @@ Open **Setup** before the dataset selector. The number on the button counts dist
 that occur on only one of the selected fills. Setup turns orange when both fills have paths
 and all of them match. Within each fill, the viewer uses the union of its selected datasets.
 
-Identical full paths match automatically. **Unmatched** filters the recorded tree to paths
-that need review and shows their ancestors for context. Select a path, choose its destination
-in the other dataset, and use **Set match**. Use **Skip path** to remove a wrapper and promote
-its children. The preview checks the resulting paths again. **Translation table** lists
-your translations and skips. Use **Apply** to update the report.
+Identical full paths match automatically. Select a recorded path and then a destination
+to stage a match. Each tree has its own search. **Same name** shows destination paths with
+the selected span name. The ancestor rows distinguish calls with the same name. To create
+a destination, enter its full path in **Destination** and press Enter.
+
+**Skip path** promotes its children. **Undo** reverses the last staged edit, including an
+edit made in another dataset. Open the **Translation table** to inspect, edit, or remove
+a rule. **Apply changes** updates the report. **Cancel** discards the draft.
 
 **Keep only matched paths** keeps the unit, explicit translations, and the paths shared by
 the selected fills when you make the edit. The report saves this set per dataset. A preset

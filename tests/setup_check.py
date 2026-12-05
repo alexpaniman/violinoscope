@@ -12,6 +12,60 @@ from picker_check import comparison
 from flame_check import ROOT, Trace
 
 
+async def modal_input(page):
+    # The recording stage delegates pointer events by coordinates. A modal
+    # inside it used to send the same click and wheel to the violin or flame.
+    await page.evaluate("""()=>{
+      window.chartEvents=[];
+      for (const api of [TX.violins,TX.flame]) for (const name of ['move','down','up','click','dbl','wheel']) {
+        const original=api[name];
+        if (original) api[name]=(...args)=>{
+          if (document.querySelector('#path-setup').open) chartEvents.push(name);
+          return original(...args);
+        };
+      }
+    }""")
+    for view in ('violins','profile'):
+        await page.evaluate("v=>TX.go(v,v==='profile'?'flame':'violins')",view)
+        await page.click('#open-setup')
+        dialog=page.locator('#path-setup')
+        before=await dialog.bounding_box()
+        row=page.locator('#setup-source [aria-level="2"]').first
+        await row.click()
+        assert await dialog.bounding_box()==before
+        assert await page.evaluate("document.activeElement?.matches('#setup-source [aria-selected=true]')")
+        await page.keyboard.press('ArrowDown')
+        assert await page.evaluate("document.activeElement?.closest('#setup-source')!==null")
+        await page.keyboard.press('Enter')
+        await page.locator('#setup-search').dblclick()
+        await page.mouse.wheel(0,120)
+        await page.wait_for_timeout(40)
+        await page.keyboard.press('Escape')
+        assert not await dialog.is_visible()
+        assert await page.evaluate("document.activeElement.id")== 'open-setup'
+    await page.evaluate("TX.go('violins')")
+    await page.click('#open-setup')
+    viewport=page.viewport_size
+    await page.set_viewport_size({'width':320,'height':568})
+    touch=await page.context.new_cdp_session(page)
+    await touch.send('Emulation.setTouchEmulationEnabled',{'enabled':True})
+    bounds=await page.locator('#setup-source [aria-level="2"]').first.bounding_box()
+    point={'x':bounds['x']+bounds['width']/2,'y':bounds['y']+bounds['height']/2}
+    await touch.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+    await touch.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    await page.wait_for_selector('#setup-target',state='visible')
+    assert not await page.locator('#setup-source').is_visible()
+    await page.locator('[data-setup-pane="0"]').click()
+    await page.wait_for_selector('#setup-source [aria-selected=true]')
+    footer=await page.locator('#setup-apply').bounding_box()
+    assert footer['y']+footer['height']<=568
+    await touch.send('Emulation.setTouchEmulationEnabled',{'enabled':False})
+    await touch.detach()
+    await page.get_by_role('button',name='Cancel',exact=True).click()
+    await page.set_viewport_size(viewport)
+    assert await page.evaluate('chartEvents')==[]
+
+
 async def review_paths(browser, folder, errors):
     for dataset in ('A','B'):
         trace=Trace(random.Random(0),0)
@@ -30,6 +84,7 @@ async def review_paths(browser, folder, errors):
                    '--group-by','dataset','--unit','Request','--left','A','--right','B','-o',str(target)],
                    check=True,capture_output=True)
     page=await opened(browser,target.as_uri(),errors)
+    await modal_input(page)
     badge=page.locator('#setup-badge')
     assert await badge.text_content()=='7'
     assert await page.locator('#open-setup').get_attribute('data-accent') is None
@@ -40,11 +95,22 @@ async def review_paths(browser, folder, errors):
     assert not await row('Same').count()
     await row('Wrapper').click()
     await page.click('#setup-skip')
+    assert await page.locator('#setup-undo').is_enabled()
+    await page.click('#setup-undo')
+    assert await page.locator('#setup-apply').is_disabled()
+    assert await page.locator('#setup-from').text_content()=='Request / Wrapper'
+    await page.click('#setup-skip')
     assert not await row('Parse').count()
     assert await page.locator('#setup-filter').inner_text()=='Unmatched (1)'
     await row('Old extra').click()
-    await page.fill('#setup-path','Request / Own only')
-    await page.click('#setup-match')
+    await page.fill('#setup-search','Old extra')
+    await page.fill('#setup-target-search','Own only')
+    await page.locator('#setup-target button[data-path]').filter(has_text='Own only').click()
+    assert await page.locator('#setup-search').input_value()=='Old extra'
+    assert await row('Old extra').is_visible()
+    assert await row('Old extra').get_attribute('aria-selected')=='true'
+    assert await page.locator('#setup-reference').input_value()=='B'
+    assert await page.locator('#setup-path').input_value()=='Request / Own only'
     assert await page.locator('#setup-filter').inner_text()=='Unmatched (0)'
     await page.check('#setup-only')
     await page.click('#setup-apply')
@@ -82,10 +148,29 @@ async def run():
                 await page.click('#setup-filter')
             await page.fill('#setup-search', 'Alpha')
             await page.locator('#setup-source button[data-path]').filter(has_text='Alpha').first.click()
+            await page.click('#setup-same')
+            choices=page.locator('#setup-target [data-path]').filter(has=page.get_by_text('Alpha',exact=True))
+            assert await choices.count()==2
+            old=await page.locator('#setup-path').input_value()
+            choice=choices.last if ' / '.join(json.loads(await choices.first.get_attribute('data-path')))==old else choices.first
+            chosen=json.loads(await choice.get_attribute('data-path'))
+            await choice.click()
+            assert await page.locator('#setup-path').input_value()==' / '.join(chosen)
+            assert await page.locator('#setup-reference').input_value()=='B'
+            await page.keyboard.press('Control+z')
+            assert await page.locator('#setup-apply').is_disabled()
+            await page.fill('#setup-path','Missing the unit')
+            await page.press('#setup-path','Enter')
+            assert await page.locator('#setup-path').get_attribute('aria-invalid')=='true'
+            assert await page.evaluate("document.activeElement.id")=='setup-path'
+            await page.fill('#setup-path',old)
             await page.select_option('#setup-reference', 'B')
+            await page.fill('#setup-target-search','Alpha')
             await page.locator('#setup-target button[data-path]').filter(has_text='Alpha').first.click()
             await page.fill('#setup-path', 'Request / Planning / Alpha')
             await page.click('#setup-match')
+            assert await page.locator('#setup-reference').input_value()=='B'
+            await page.select_option('#setup-reference','')
             assert await page.locator('#setup-target').get_by_text('Planning',exact=True).is_visible()
             await page.check('#setup-only')
             await page.click('#setup-apply')

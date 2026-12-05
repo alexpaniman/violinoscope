@@ -103,25 +103,6 @@
     </div>
 
     <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><svg class="ov-overlay" aria-hidden="true" focusable="false"><rect id="ov-selection" width="1.5" height="100%"/><g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g><rect id="ov-window" y=".75"/></svg><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
-    <dialog id="path-setup" aria-labelledby="setup-title">
-      <header class="setup-head"><div><h2 id="setup-title">Match span paths</h2><p>Identical paths match automatically. Translate or skip the remaining paths. Timeline shows the recording.</p></div>
-        <button type="button" class="quiet-btn" data-setup-close aria-label="Close setup"><i data-icon="x"></i></button></header>
-      <div class="setup-tools"><label>Dataset <select id="setup-dataset"></select></label>
-        <label><input id="setup-only" type="checkbox" title="Keep paths shared by the current fills and explicit translations. Save that set with this dataset."> Keep only matched paths</label></div>
-      <input id="setup-search" type="search" aria-label="Find a span path" placeholder="Find a span…">
-      <div class="setup-panes">
-        <section><h3>Recorded paths <button type="button" id="setup-filter" aria-pressed="false" hidden>Unmatched</button></h3><div id="setup-source" class="setup-tree"></div></section>
-        <section><h3>Shared paths <select id="setup-reference" aria-label="Browse shared paths from dataset"></select></h3><div id="setup-target" class="setup-tree"></div></section>
-      </div>
-      <div class="setup-editor" hidden>
-        <label for="setup-path">Shared path</label><input id="setup-path" spellcheck="false" aria-describedby="setup-hint">
-        <button type="button" class="text-btn small" id="setup-skip" title="Remove this span from the shared tree and promote its children">Skip path</button>
-        <button type="button" class="text-btn small" id="setup-match">Set match</button>
-      </div>
-      <div id="setup-hint" class="setup-note" role="status"></div>
-      <details id="setup-rules"><summary>Matches</summary><div></div></details>
-      <footer><button type="button" class="text-btn" data-setup-close>Cancel</button><button type="button" class="text-btn primary" id="setup-apply">Apply</button></footer>
-    </dialog>
     <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
@@ -158,6 +139,38 @@
     <div class="tip" id="tip" hidden><div class="t1"></div><div class="k"></div><div></div><div class="k"></div><div class="k"></div></div>
   </main>
 
+  <dialog id="path-setup" aria-labelledby="setup-title">
+    <header class="setup-head"><div><h2 id="setup-title">Match span paths</h2>
+      <p>Select a recorded path, then select its destination to match it.</p></div>
+      <button type="button" class="quiet-btn" data-setup-close aria-label="Close setup"><i data-icon="x"></i></button></header>
+    <div id="setup-step" class="seg" role="group" aria-label="Path browser">
+      <button type="button" data-setup-pane="0" aria-controls="setup-source" aria-pressed="true">Recorded paths</button>
+      <button type="button" data-setup-pane="1" aria-controls="setup-target" aria-pressed="false">Destination paths</button>
+    </div>
+    <div class="setup-panes">
+      <section aria-labelledby="setup-source-title">
+        <div class="setup-pane-heading"><label id="setup-source-title" for="setup-dataset">Recorded paths</label><select id="setup-dataset"></select></div>
+        <div class="setup-search-row"><input id="setup-search" type="search" aria-label="Find a recorded path" placeholder="Find a recorded path">
+          <button type="button" id="setup-filter" class="setup-search-filter" aria-pressed="false" hidden>Unmatched</button></div>
+        <div id="setup-source" class="setup-tree" role="tree" aria-labelledby="setup-source-title"></div>
+      </section>
+      <section aria-labelledby="setup-target-title">
+        <div class="setup-pane-heading"><label id="setup-target-title" for="setup-reference">Destination paths</label><select id="setup-reference"></select></div>
+        <div class="setup-search-row"><input id="setup-target-search" type="search" aria-label="Find a destination path" placeholder="Find a destination path"><button type="button" class="setup-search-filter" id="setup-same" aria-pressed="false" hidden>Same name</button></div>
+        <div id="setup-target" class="setup-tree" role="tree" aria-labelledby="setup-target-title"></div>
+      </section>
+    </div>
+    <section class="setup-editor" aria-label="Selected match">
+      <span id="setup-from-label" class="setup-field-label">Recorded path</span><strong id="setup-from">Select a path above</strong>
+      <button type="button" class="text-btn small" id="setup-skip" title="Skip this path and move its children up one level" disabled>Skip path</button>
+      <label class="setup-field-label" for="setup-path">Destination</label><input id="setup-path" spellcheck="false" autocomplete="off" aria-describedby="setup-hint" placeholder="Choose above or enter a path" disabled>
+      <button type="button" class="text-btn small" id="setup-match" disabled>Set path</button>
+    </section>
+    <div class="setup-feedback"><span id="setup-hint" role="status"></span><button type="button" class="text-btn small" id="setup-undo" disabled>Undo</button></div>
+    <details id="setup-rules"><summary>Translation table</summary><div></div></details>
+    <footer><label title="Keep paths shared by the current fills and explicit translations in this dataset."><input id="setup-only" type="checkbox"> <span id="setup-only-label">Keep only matched paths</span></label>
+      <button type="button" class="text-btn" data-setup-close>Cancel</button><button type="button" class="text-btn primary" id="setup-apply">Apply changes</button></footer>
+  </dialog>
   <section class="about" id="keys" aria-label="Keyboard" hidden></section>
 </div>
 <script src="render.js"></script>

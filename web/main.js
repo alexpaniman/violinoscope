@@ -786,6 +786,7 @@
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {
+      if (document.querySelector('dialog:modal')) return;
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
