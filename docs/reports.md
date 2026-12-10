@@ -143,26 +143,27 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 ## Match span paths
 
-Open **Setup** before the dataset selector. The number on the button counts distinct paths
-that occur on only one of the selected fills. Setup turns orange when both fills have paths
-and all of them match. Within each fill, the viewer uses the union of its selected datasets.
+Open the **Setup** tab to see the union of paths in the left and right fills. Blue means
+left, orange means right, and gray means both. A match requires the same full path.
+Setup uses all queries in each selected dataset. Rules use the dataset ID and the exact
+recorded path. The original recording is retained in the report.
 
-Identical full paths match automatically. Select a recorded path and then a destination
-to stage a match. Each tree has its own search. **Same name** shows destination paths with
-the selected span name. The ancestor rows distinguish calls with the same name. To create
-a destination, enter its full path in **Destination** and press Enter.
+Drag a slab onto a sibling of another color to match their paths. To move a leaf across
+a wrapper, select the wrapper, then Shift-click the leaf. You can also use **Select chain**
+and tap the leaf. Drop the selection on a sibling of the wrapper, or choose **Merge into**.
+Only the leaf and its descendants move. Other children of the wrapper keep their paths.
 
-**Skip path** promotes its children. **Undo** reverses the last staged edit, including an
-edit made in another dataset. Open the **Translation table** to inspect, edit, or remove
-a rule. **Apply changes** updates the report. **Cancel** discards the draft.
+Select a slab to rename it. Use **Merge into → Enter full path** to add a missing parent.
+Press Backspace or choose **Skip** to remove the slab and
+promote its children. The unit root is fixed. Each edit updates the Setup graph.
+**Apply rules** updates all views. **Undo** restores the previous edit.
+The list below the graph shows each rule and its dataset. Remove a rule there to restore
+the recorded path. Double-click a frame to zoom, drag in the overview to select a range,
+or use **Find a path** to locate a narrow frame. **Fit** restores the whole graph.
 
-**Keep only matched paths** keeps the unit, explicit translations, and the paths shared by
-the selected fills when you make the edit. The report saves this set per dataset. A preset
-switch preserves the saved selection. Before this option included automatic matches, it kept
-only explicit translations. Existing saved selections retain their meaning.
-
-A missing shared parent covers the union of its children's intervals. Hover a tree row to
-see its total time and recorded call count. Timeline retains the original recording.
+**Keep only matched paths** retains the unit, explicit translations, and paths shared by
+the selected fills when you enable it for a dataset. The report saves this set per dataset.
+A missing shared parent covers the union of its children's intervals.
 
 A report manifest can supply the same rules in a top-level field. For example:
 

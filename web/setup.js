@@ -1,410 +1,312 @@
-// Browse the recording and preview the shared paths for one dataset at a time.
+// Edit the shared path tree. A draft can contain several gestures before the report is reindexed.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc}=X;
-  const key=JSON.stringify, same=(a,b)=>key(a)===key(b);
-  const bySource=(a,b)=>key(a.from)<key(b.from) ? -1 : key(a.from)>key(b.from) ? 1 : 0;
-  const encode=path=>path.map(s=>s.replaceAll('\\','\\\\').replaceAll('/','\\/')).join(' / ');
-  function decode(text) {
-    const path=[];let name='',escaped=false;
-    for (const c of text) {
-      if (escaped) {name+=c;escaped=false;}
-      else if (c==='\\') escaped=true;
-      else if (c==='/') {path.push(name.trim());name='';}
-      else name+=c;
-    }
-    if (escaped) throw Error('Finish the escaped character in the path.');
-    return [...path,name.trim()];
-  }
-  let dialog,draft,id,source,target,from=null,busy=false;
-  const openSets=[new Set(),new Set()], closedSets=[new Set(),new Set()], previews=new Map();
-  const spec=()=>Object.hasOwn(draft,id) ? {rules:[],...draft[id]} : {rules:[],only:false};
-  const history=[], cursor=[null,null];
-  const note=text=>{$('setup-hint').textContent=text;};
-  let active=null,roleKey='',activeSpec=null,review,onlyUnmatched=false;
+  const X=window.TX, {$,esc,clamp}=X, M=X.setupModel;
+  const key=JSON.stringify, presence=['','Left','Right','Both'];
+  const display=path=>path.map(s=>s.replaceAll('\\','\\\\').replaceAll('/','\\/')).join(' / ');
+  let saved=null,draft=null,roles='',review,graph,selection=[],win=[0,1];
+  let dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null;
+  let drawn=null,drawWindow='',listed=null;
+  const searches=new Map();
+  const history=[];
   function status() {
     if (!X.layout.ready) return;
-    const roles=key(X.S.side), config=X.alignment.spec;
-    if (active && roles===roleKey && config===activeSpec) return;
-    roleKey=roles;activeSpec=config;active=X.alignment.review(config,X.S.side);
-    const trigger=$('open-setup'), badge=$('setup-badge');
-    trigger.disabled=false;
-    trigger.toggleAttribute('data-accent',active.paired && active.shared>0 && active.unmatched===0);
-    badge.hidden=!active.unmatched;badge.textContent=String(active.unmatched);
-    trigger.title=!active.paired ? 'Set up span paths' : active.unmatched ?
-      active.unmatched+' unmatched paths in the selected fills' : active.shared ? 'All paths in the selected fills match' : 'No child paths in the selected fills';
-    trigger.setAttribute('aria-label','Setup · '+trigger.title);
-  }
-  const info=path=>review.paths.get(id)?.get(key(path));
-  const pendingCount=()=>[...review.paths.get(id).values()].filter(row=>row.unmatched).length;
-  const boxOf=side=>$(side?'setup-target':'setup-source');
-  const searchOf=side=>$(side?'setup-target-search':'setup-search');
-  const dirty=()=>!same(draft,X.alignment.spec);
-  let savedText='',sameName=false;
-  const typing=()=>from && $('setup-path').value!==savedText;
-
-  function datasetOptions(groups) {
-    const labels=['Other datasets','Left fill','Right fill','Both fills'];
-    return [1,2,3,0].map(side=>{
-      const ids=groups.filter(g=>Number(review.members[0].has(g))+2*Number(review.members[1].has(g))===side);
-      return ids.length ? '<optgroup label="'+labels[side]+'">'+ids.map(g=>
-        '<option value="'+esc(g)+'">'+esc(X.groupName(g))+'</option>').join('')+'</optgroup>' : '';
-    }).join('');
-  }
-  function controls() {
-    $('setup-apply').disabled=!dirty() && !typing();
-    $('setup-match').disabled=!typing();
-    $('setup-undo').disabled=!history.length;
-    $('setup-undo').title=history.length?'Undo '+history.at(-1).label:'No edits to undo';
-    $('setup-only').checked=!!spec().only;
-  }
-  function showSelection() {
-    const focused=document.activeElement;
-    const row=from && info(from);
-    const explicit=from && spec().rules.find(r=>same(r.from,from));
-    const label=from ? encode(from) : 'Select a recorded path';
-    const display=$('setup-from');
-    display.replaceChildren();
-    if (from) {
-      const parent=document.createElement('span'),leaf=document.createElement('span');
-      parent.className='setup-ancestors';parent.textContent=encode(from.slice(0,-1))+' / ';
-      leaf.className='setup-leaf';leaf.textContent=from.at(-1);
-      display.append(parent,leaf);
-    } else display.textContent=label;
-    $('setup-from').title=from ? label : '';
-    const input=$('setup-path');
-    savedText=row?.to && (explicit || row.shared || !row.unmatched) ? encode(row.to) : '';
-    input.value=savedText;
-    input.disabled=!from;
-    input.removeAttribute('aria-invalid');
-    input.placeholder=row && !row.to ? 'Skipped' : from ? X.UNIT+' / …' : 'Select a recorded path first';
-    $('setup-skip').disabled=!row?.to;
-    const count=from ? previews.get($('setup-reference').value || id)?.byName.get(from.at(-1)) || 0 : 0;
-    const sameButton=$('setup-same');
-    sameButton.hidden=!count;
-    if (!count) sameName=false;
-    sameButton.setAttribute('aria-pressed',String(sameName));
-    sameButton.textContent='Same name ('+count+')';
-    if (from) sameButton.title='Find destination paths named '+from.at(-1);
-    controls();
-    if (focused?.disabled && dialog.open) (from && focusRow(0,key(from))) || $('setup-search').focus();
-  }
-  function focusRow(side,path) {
-    const tree=boxOf(side), prev=tree.querySelector('[tabindex="0"]');
-    const next=[...tree.querySelectorAll('[data-path]')].find(el=>el.dataset.path===path);
-    if (!next) return false;
-    if (prev) prev.tabIndex=-1;
-    cursor[side]=path;next.tabIndex=0;next.focus({preventScroll:true});
-    const bounds=tree.getBoundingClientRect(), row=next.getBoundingClientRect();
-    if (row.top<bounds.top) tree.scrollTop+=row.top-bounds.top;
-    else if (row.bottom>bounds.bottom) tree.scrollTop+=row.bottom-bounds.bottom;
-    return true;
-  }
-  function pane(side,focus=false) {
-    dialog.dataset.pane=String(side);
-    const step=$('setup-step'),button=step.children[side];
-    for (const b of step.children) b.setAttribute('aria-pressed',String(b===button));
-    if (focus && dialog.open && step.offsetWidth) {
-      if (!focusRow(side,cursor[side])) button.focus({preventScroll:true});
+    const active=X.alignment.spec, fills=key(X.S.side);
+    if (!busy && active!==saved) {saved=draft=active;history.length=0;dirty=false;invalidate();}
+    if (fills!==roles) {
+      roles=fills;win=[0,1];selection=[];drag=null;extend=false;
+      $('setup-find').value='';$('setup-custom').hidden=true;invalidate();
     }
+    if (!review) review=X.alignment.review(draft||{},X.S.side);
+    const tab=$('open-setup'), badge=$('setup-badge');
+    tab.disabled=false;badge.hidden=!dirty && !review.unmatched;
+    badge.textContent=dirty?'•':String(review.unmatched);
+    tab.setAttribute('aria-label','Setup');
+    tab.title=dirty?'Setup has unapplied rules':review.unmatched+' unmatched paths in the selected fills';
   }
-  function renderTree(side) {
-    const box=boxOf(side), root=side?target:source, needle=searchOf(side).value.trim().toLowerCase();
-    const filter=!side && onlyUnmatched && !$('setup-filter').hidden;
-    const visible=new Set(), selected=from && key(from);
-    // Keep the selected source available after a match removes it from the review queue.
-    function find(n) {
-      const matches=side && sameName ? n.name===from?.at(-1) : n.name.toLowerCase().includes(needle);
-      let show=matches && (!filter || n.key===selected || info(n.path)?.unmatched);
-      for (const child of n.children.values()) if (find(child)) show=true;
-      if (show) visible.add(n);
-      return show;
-    }
-    const limited=needle || filter || (side && sameName);
-    if (limited) for (const n of root.children.values()) find(n);
-    const buttons=[];
-    const selectedTo=from && info(from)?.to;
-    function branch(parent) {
-      const kids=[...parent.children.values()].filter(n=>!limited || visible.has(n))
-        .sort((a,b)=>b.us-a.us || (a.name<b.name?-1:a.name>b.name?1:0));
-      kids.forEach((n,index)=>{
-        const row=!side && info(n.path), depth=n.path.length-1, path=n.key;
-        const chosen=side ? same(n.path,selectedTo) : path===selected;
-        const hasKids=[...n.children.values()].some(child=>!limited || visible.has(child));
-        const expanded=!closedSets[side].has(path) && (needle || (side && sameName) || openSets[side].has(path) || (filter && !row?.unmatched));
-        const state=!depth ? '' : row ? (!row.to?'Skipped':row.unmatched?(filter?'':'Unmatched'):filter?'Shared':'') :
-          !n.calls && n.derived?'Derived':'';
-        const title=encode(n.path)+' · '+X.fmtInt(n.calls)+' recorded calls · '+X.fmtTotal(n.us/1000);
-        const fold=hasKids ? X.icon(expanded?'chevron-down':'chevron-right',13) : '';
-        buttons.push('<button type="button" class="match-row" role="treeitem" tabindex="-1" aria-level="'+(depth+1)+
-          '" aria-posinset="'+(index+1)+'" aria-setsize="'+kids.length+'" aria-selected="'+!!chosen+'"'+
-          (hasKids?' aria-expanded="'+!!expanded+'"':'')+' data-path="'+esc(path)+'" title="'+esc(title)+'" style="--level:'+depth+'">'+
-          '<span class="match-fold"'+(hasKids?' data-fold':'')+'>'+fold+'</span><span class="match-name">'+X.highlightMatch(n.name,needle)+'</span>'+
-          (state?'<small>'+esc(state)+'</small>':'')+'<small class="match-time">'+esc(X.fmtTotal(n.us/1000))+'</small></button>');
-        if (hasKids && expanded) branch(n);
-      });
-    }
-    branch(root);
-    const focused=box.contains(document.activeElement), scroll=box.scrollTop;
-    box.innerHTML=buttons.join('') || '<p class="setup-empty">'+(needle?'No paths match this search.':filter?'All paths in this dataset have been reviewed.':'No recorded paths.')+'</p>';
-    const rows=[...box.querySelectorAll('[data-path]')];
-    const tab=rows.find(el=>el.dataset.path===cursor[side]) || rows.find(el=>el.getAttribute('aria-selected')==='true') || rows[0];
-    if (tab) {cursor[side]=tab.dataset.path;tab.tabIndex=0;}
-    box.scrollTop=scroll;
-    if (focused && !(tab && focusRow(side,tab.dataset.path))) searchOf(side).focus({preventScroll:true});
+  function invalidate() {review=graph=listed=null;}
+  function model() {
+    status();
+    if (!graph && review) graph=M.graph(review);
+    return graph;
   }
-  function reveal(path,side) {
-    for (let j=1;j<path.length;j++) {
-      const parent=key(path.slice(0,j));openSets[side].add(parent);closedSets[side].delete(parent);
-    }
+  const note=message=>{$('setup-hint').textContent=message;};
+  const leaf=()=>selection.at(-1);
+  function stage(next,path,message) {
+    if (busy || key(next)===key(draft)) return;
+    history.push({config:draft,path:leaf()?.path});
+    restore(next,path);note(message);
   }
-  function select(path) {
-    sameName=false;from=path;
-    reveal(path,0);
-    const dest=info(path)?.to;
-    if (dest) reveal(dest,1);
-    cursor[0]=key(path);
-    showSelection();renderTree(0);renderTree(1);
-    const row=info(path), explicit=spec().rules.some(rule=>same(rule.from,path));
-    note(!row?.to ? 'Skipped. Choose a destination to restore this path.' :
-      row.shared ? (explicit?'This translation matches on both sides.':'This path already matches on both sides.') :
-      row.unmatched ? 'No matching path on the other side.' : 'Recorded in '+X.groupName(id)+'.');
-  }
-  function renderRules() {
-    const rules=spec().rules, box=$('setup-rules');
-    box.querySelector('summary').textContent='Translation table ('+rules.length+')';
-    box.querySelector('div').innerHTML=rules.map((r,i)=>{
-      const action=r.to?encode(r.to):'Skipped', src=encode(r.from);
-      return '<div class="match-rule"><button type="button" data-edit="'+i+'" title="'+esc('Edit '+src)+'"><span>'+esc(src)+'</span>'+
-        '<span class="match-rule-dest">'+X.icon('chevron-right',12)+esc(action)+'</span></button>'+
-        '<button type="button" class="quiet-btn" data-remove="'+i+'" aria-label="'+esc('Remove rule for '+src)+'">'+X.icon('trash-2',14)+'</button></div>';
-    }).join('') || '<p class="setup-empty">No translations or skips for this dataset.</p>';
-  }
-  function update() {
-    source=X.alignment.catalog(id);
-    const ref=$('setup-reference').value || id, refSpec=Object.hasOwn(draft,ref)?draft[ref]:{};
-    const signature=key(refSpec);
-    if (previews.get(ref)?.signature!==signature) {
-      const tree=X.alignment.catalog(ref,refSpec), byName=new Map();
-      function count(n) {
-        if (n.path.length>1) byName.set(n.name,(byName.get(n.name)||0)+1);
-        for (const child of n.children.values()) count(child);
-      }
-      for (const n of tree.children.values()) count(n);
-      previews.set(ref,{signature,tree,byName});
-    }
-    target=previews.get(ref).tree;
-    const filter=$('setup-filter');
-    filter.hidden=!review.paired || !review.members.some(side=>side.has(id));
-    filter.setAttribute('aria-pressed',String(onlyUnmatched));
-    filter.textContent='Unmatched ('+pendingCount()+')';
-    $('setup-only-label').textContent='Keep only matched paths in '+X.groupName(id);
-    filter.title=onlyUnmatched?'Show all recorded paths':'Show only paths that need review';
-    renderRules();showSelection();renderTree(0);renderTree(1);
-  }
-  function replace(config,label) {
-    if (config.only) {
-      const free={...config,only:false};delete free.admitted;
-      const admitted=X.alignment.review({...draft,[id]:free},X.S.side);
-      if (admitted.paired && admitted.members.some(side=>side.has(id))) {
-        const manual=new Set(free.rules.map(r=>key(r.from)));
-        config.admitted=[...admitted.paths.get(id).values()].filter(r=>r.sides && r.shared && !manual.has(key(r.from)))
-          .map(({from,to})=>({from,to})).sort(bySource);
-      }
-    } else delete config.admitted;
-    const next={...draft,[id]:config};
-    if (!config.rules.length && !config.only) delete next[id];
-    if (!same(next,draft)) {
-      history.push({before:draft,id,from,ref:$('setup-reference').value,label,onlyUnmatched,sameName,
-        searches:[searchOf(0).value,searchOf(1).value]});
-      draft=next;review=X.alignment.review(draft,X.S.side);
-    }
-    update();
-  }
-  function dataset() {
-    id=$('setup-dataset').value;
-    $('setup-reference').innerHTML='<option value="">This dataset · preview</option>'+datasetOptions(X.alignment.datasets.filter(g=>g!==id));
-    const opposite=review.members[review.members[0].has(id)?1:0];
-    $('setup-reference').value=X.alignment.datasets.find(g=>g!==id && opposite.has(g)) || '';
-    onlyUnmatched=!!pendingCount();from=null;sameName=false;pane(0);
-    for (const side of [0,1]) {
-      closedSets[side].clear();openSets[side].clear();openSets[side].add(key([X.UNIT]));
-      cursor[side]=null;searchOf(side).value='';boxOf(side).scrollTop=0;
-    }
-    update();
-    note(review.paired ? review.shared+' shared paths · '+review.unmatched+' unmatched across both sides' : 'Select a recorded path to match.');
-  }
-  function stage(to) {
-    if (!from) return false;
-    try {
-      if (to && info(from)?.shared && same(info(from).to,to) && !spec().only) {
-        showSelection();pane(0,true);note('This path already matches.');return true;
-      }
-      const rules=spec().rules.filter(r=>!same(r.from,from)).concat([{from,to}]).sort(bySource);
-      const value={...spec(),rules};
-      if (value.admitted) value.admitted=value.admitted.filter(r=>!same(r.from,from));
-      window.ViolinMatching.compile(value,X.UNIT);
-      if (to) reveal(to,1);
-      replace(value,to?'match':'skip');
-      pane(0,true);
-      note(to?'Match staged. Apply changes to update the report.':'Skip staged. The children move up one level.');
-      return true;
-    } catch (e) {return invalid(e.message);}
-  }
-  function invalid(message) {
-    $('setup-path').setAttribute('aria-invalid','true');note(message);$('setup-path').focus();return false;
-  }
-  function submitText() {
-    if (!typing()) return true;
-    try {
-      const path=decode($('setup-path').value);
-      if (path[0]!==X.UNIT || path.length<2 || path.some(s=>!s))
-        return invalid('Start with '+X.UNIT+' / and enter a span name after each slash.');
-      return stage(path);
-    } catch (e) {return invalid(e.message);}
+  function restore(next,path) {
+    draft=next;dirty=key(next)!==key(saved);invalidate();model();
+    const n=path && graph.byPath.get(key(path));
+    $('setup-custom').hidden=true;selection=n && n.depth>0 ? [n] : [];extend=false;
+    render();X.nav.draw();
   }
   function undo() {
-    const entry=history.pop();
-    if (!entry) return;
-    draft=entry.before;review=X.alignment.review(draft,X.S.side);
-    if (id!==entry.id) {$('setup-dataset').value=entry.id;dataset();}
-    $('setup-reference').value=entry.ref;from=entry.from;
-    onlyUnmatched=entry.onlyUnmatched;sameName=entry.sameName;
-    for (const side of [0,1]) searchOf(side).value=entry.searches[side];
-    if (from) reveal(from,0);
-    update();pane(0);note('Undid '+entry.label+'.');
-    if (from) focusRow(0,key(from));
-    if (history.length) $('setup-undo').focus({preventScroll:true});
-    else if (!from) $('setup-search').focus({preventScroll:true});
+    if (busy || !history.length) return;
+    const edit=history.pop();restore(edit.config,edit.path);
+    note(dirty?'Edit undone. Apply rules to update all views.':'Edit undone.');
   }
-  function toggle(side,el) {
-    const path=el.dataset.path;
-    if (!el.hasAttribute('aria-expanded')) return;
-    if (el.getAttribute('aria-expanded')==='true') {openSets[side].delete(path);closedSets[side].add(path);}
-    else {openSets[side].add(path);closedSets[side].delete(path);}
-    cursor[side]=path;renderTree(side);focusRow(side,path);
+  async function apply() {
+    if (busy || !dirty) return;
+    busy=true;controls();note('Updating all report views…');
+    try {
+      await X.alignment.apply(draft);
+      saved=draft;dirty=false;note('Rules applied to all report views.');
+    } catch (e) {note(e.message);}
+    finally {busy=false;render();}
   }
-  function treeKeys(e,side) {
-    const el=e.target.closest('[data-path]');
-    if (!el) return;
-    const list=[...boxOf(side).querySelectorAll('[data-path]')], i=list.indexOf(el), path=JSON.parse(el.dataset.path);
-    let next;
-    switch(e.key) {
-      case 'ArrowDown': next=list[i+1];break;
-      case 'ArrowUp': next=list[i-1];break;
-      case 'Home': next=list[0];break;
-      case 'End': next=list.at(-1);break;
-      case 'ArrowRight':
-        if (el.getAttribute('aria-expanded')==='false') toggle(side,el);
-        else if (el.getAttribute('aria-expanded')==='true') next=list[i+1];
-        break;
-      case 'ArrowLeft':
-        if (el.getAttribute('aria-expanded')==='true') toggle(side,el);
-        else next=list.find(b=>b.dataset.path===key(path.slice(0,-1)));
-        break;
-      default:return;
+  function setWindow(a,b) {
+    const span=clamp(b-a,1e-12,1), left=clamp(a,0,1-span);
+    win=[left,left+span];frames();X.nav.draw();
+  }
+  function zoom(n) {
+    const bar=graph?.bars.get(n?.id);
+    if (bar) setWindow(bar.x0,bar.x1);
+  }
+  function drawMini(ctx,w,h,T) {
+    if (!model()) return;
+    const step=(h-4)/Math.max(1,graph.chart.levels.length);
+    for (const {x0,x1,depth,node} of graph.chart.rects) {
+      ctx.fillStyle=[null,T.left,T.right,T.muted][node.mask];
+      ctx.fillRect(x0*w,2+depth*step,(x1-x0)*w,Math.max(1,step-.5));
     }
-    e.preventDefault();if (next) focusRow(side,next.dataset.path);
+  }
+  function frames() {
+    const box=$('setup-frames'), width=box.clientWidth;
+    if (!graph || !width) return;
+    const stamp=[...win,width].join('|');
+    if (drawn===graph && drawWindow===stamp) return;
+    drawn=graph;drawWindow=stamp;
+    const focused=box.contains(document.activeElement);
+    const [a,b]=win, html=[];
+    for (const {x0,x1,depth,node:n} of graph.chart.rects) {
+      const start=Math.max(x0,a),end=Math.min(x1,b),size=(end-start)/(b-a);
+      if (size*width<.6) continue;
+      const title=display(n.path)+' · '+presence[n.mask]+' · '+[...n.datasets].map(X.groupName).join(', ');
+      html.push('<button type="button" class="setup-frame" data-node="'+n.index+'" data-fill="'+n.mask+
+        '" aria-label="'+esc(title)+'" title="'+esc(title)+'" style="left:'+100*(start-a)/(b-a)+'%;width:'+100*size+
+        '%;top:calc('+depth+' * var(--frame-h))">'+(size*width>=18 ? '<span>'+esc(n.name)+'</span>' : '')+'</button>');
+    }
+    box.style.setProperty('--levels',Math.max(1,graph.chart.levels.length));
+    box.innerHTML=html.join('') || '<p>Select a left or right fill in Datasets to see its paths.</p>';
+    mark();
+    if (focused) box.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+  }
+  function mark() {
+    const buttons=$('setup-frames').querySelectorAll('[data-node]');
+    let tab=null;
+    for (const el of buttons) {
+      const n=graph.nodes[Number(el.dataset.node)];
+      el.tabIndex=-1;if (n.id===focusPath) tab=el;
+      el.setAttribute('aria-pressed',String(selection.includes(n)));
+      el.toggleAttribute('data-target',!!drag?.moving && M.canMerge(selection,n));
+    }
+    if (!tab) tab=buttons[0];
+    if (tab) tab.tabIndex=0;
+  }
+  function pick(n,add=false) {
+    if (!n || busy) return;
+    $('setup-custom').hidden=true;
+    if (n.depth===0) {if (add) return;selection=[];}
+    else if ((add || extend) && selection.length) {
+      const chain=M.chain(selection[0],n);
+      if (!chain.length) {note('Choose an ancestor or descendant of the selected slab.');return;}
+      selection=chain;
+    } else selection=[n];
+    focusPath=n.id;extend=false;mark();controls();note('');
+  }
+  function translate(to) {
+    const n=leaf();if (!n || busy) return;
+    stage(M.move(draft,review,n,to),to,to?'Translation ready. Apply rules to update all views.':'Path skipped. Its children move up one level.');
+  }
+  function merge(n) {
+    if (M.canMerge(selection,n)) translate(n.path);
+    else note('Choose a sibling of the top selected slab with a different color.');
+  }
+  function rename() {
+    const input=$('setup-name'),name=input.value.trim();
+    if (!name || !leaf()) {input.focus();return;}
+    translate([...leaf().path.slice(0,-1),name]);
+  }
+  function controls() {
+    const n=leaf(),readonly=busy || !n;
+    $('setup-selected').textContent=n ? display(n.path)+' · '+[...n.datasets].map(X.groupName).join(', '):
+      'Drag a slab onto a sibling of another color. Shift-click to select a chain.';
+    $('setup-actions').hidden=!n;
+    const name=$('setup-name');
+    if (name.dataset.path!==n?.id) {name.value=n?.name||'';name.dataset.path=n?.id || '';}
+    $('setup-extend').setAttribute('aria-pressed',String(extend));
+    const dest=$('setup-destination');
+    const choices=n?[...selection[0].parent.kids.values()].map(i=>graph.nodes[i]).filter(c=>M.canMerge(selection,c)):[];
+    dest.innerHTML='<option value="">Merge into…</option>'+choices.map(c=>
+      '<option value="'+c.index+'">'+esc(c.name)+' · '+presence[c.mask]+'</option>').join('')+'<option value="path">Enter full path…</option>';
+    for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
+    dest.disabled=readonly;
+    $('setup-undo').disabled=busy || !history.length;
+    $('setup-apply').disabled=busy || !dirty;
+  }
+  function lists() {
+    if (listed===graph) return;
+    listed=graph;
+    searches.clear();
+    for (const n of graph.nodes) if (n.depth>0) searches.set(display(n.path),n);
+    // An imported rule can already have moved the span the user is looking for.
+    for (const entries of review.paths.values()) for (const r of entries.values()) {
+      if (!r.sides || !r.to || r.from.length<2) continue;
+      const label=display(r.from);
+      if (!searches.has(label)) searches.set(label,graph.byPath.get(r.dest));
+    }
+    $('setup-paths').innerHTML=[...searches.keys()].sort().map(s=>'<option value="'+esc(s)+'"></option>').join('');
+    const rows=[], other=[];
+    const members=new Set(review.members.flatMap(side=>[...side]));
+    for (const [id,s] of Object.entries(draft)) for (const [i,r] of (s.rules||[]).entries()) {
+      (members.has(id)?rows:other).push('<div class="setup-rule"><span>'+esc(X.groupName(id))+'</span><span>'+esc(display(r.from))+
+        '</span><span class="rule-to">'+X.icon('chevron-right',13)+esc(r.to?display(r.to):'Skip and promote children')+
+        '</span><button class="quiet-btn" data-id="'+esc(id)+'" data-rule="'+i+'" aria-label="'+
+        esc('Remove rule for '+display(r.from)+' in '+X.groupName(id))+'">'+X.icon('trash-2',14)+'</button></div>');
+    }
+    $('setup-rules').innerHTML=(rows.join('') || '<p>No rules for these fills.</p>')+
+      (other.length?'<details><summary>Other datasets ('+other.length+')</summary>'+other.join('')+'</details>':'');
+    $('setup-limits').querySelector('div').innerHTML=X.alignment.datasets.map(id=>'<label><input type="checkbox" data-id="'+
+      esc(id)+'"'+(M.configFor(draft,id).only?' checked':'')+'>'+esc(X.groupName(id))+'</label>').join('');
+  }
+  function render() {
+    const box=$('setup');box.style.top=X.contentTop()+'px';
+    if (!model()) return;
+    frames();lists();controls();mark();
+    $('setup-rules').inert=$('setup-limits').inert=busy;
+  }
+  function find(exact) {
+    const value=$('setup-find').value.trim(), q=value.toLowerCase();
+    if (!q || !graph) return;
+    const n=searches.get(value) || (!exact && [...searches].find(([name])=>name.toLowerCase().includes(q))?.[1]);
+    if (n) {pick(n);zoom(n);}
+    else if (!exact) note('No matching path.');
+  }
+  const hit=el=>el?.closest?.('#setup-frames [data-node]');
+  const frame=el=>el && graph?.nodes[Number(el.dataset.node)];
+  function keydown(e) {
+    if (e.target.closest('input,select,textarea')) return false;
+    const k=e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k==='z' && !e.shiftKey) {e.preventDefault();undo();return true;}
+    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup')) return false;
+    if (k==='backspace' || k==='delete') {
+      if (!e.target.closest('#setup-frames,#setup-actions')) return false;
+      if (!e.repeat) translate(null);
+    } else if (k==='f') setWindow(0,1);
+    else if (k==='f2' && leaf()) {$('setup-name').focus();$('setup-name').select();}
+    else if (k==='escape') {drag=null;extend=false;selection=[];controls();mark();}
+    else return false;
+    e.preventDefault();return true;
   }
   function init() {
-    dialog=$('path-setup');
-    const trigger=$('open-setup');
-    X.on('layout',status);
-    trigger.onclick=()=>{
-      status();review=active;draft=X.alignment.spec;history.length=0;
-      const groups=X.alignment.datasets;
-      $('setup-dataset').innerHTML=datasetOptions(groups);
-      const candidates=active.members.flatMap(side=>groups.filter(g=>side.has(g)));
-      $('setup-dataset').value=candidates.find(g=>[...active.paths.get(g).values()].some(r=>r.unmatched)) ??
-        candidates[0] ?? groups[0];
-      $('setup-rules').open=false;
-      dataset();dialog.showModal();$('setup-search').focus({preventScroll:true});
+    const box=$('setup-frames');
+    box.onfocusin=e=>{
+      const n=frame(hit(e.target));if (n) {focusPath=n.id;mark();}
     };
-    $('setup-dataset').onchange=()=>{
-      if (!submitText()) {$('setup-dataset').value=id;return;}
-      dataset();
+    box.onkeydown=e=>{
+      const n=frame(hit(e.target));if (!n) return;
+      const siblings=graph.chart.levels[n.depth].filter(b=>b.node.parent===n.parent).map(b=>b.k), i=siblings.indexOf(n.index);
+      let next;
+      switch (e.key) {
+        case 'ArrowUp': next=n.parent.depth>=0?n.parent.index:undefined;break;
+        case 'ArrowDown': next=graph.chart.levels[n.depth+1]?.find(b=>b.node.parent===n)?.k;break;
+        case 'ArrowLeft': next=siblings[i-1];break;
+        case 'ArrowRight': next=siblings[i+1];break;
+        case 'Home': next=siblings[0];break;
+        case 'End': next=siblings.at(-1);break;
+        default:return;
+      }
+      e.preventDefault();
+      if (next===undefined) return;
+      const selector='[data-node="'+next+'"]';
+      if (!box.querySelector(selector)) zoom(graph.nodes[next]);
+      box.querySelector(selector)?.focus();
     };
-    $('setup-reference').onchange=()=>{
-      sameName=false;
-      if (typing()) {const text=$('setup-path').value;update();$('setup-path').value=text;controls();}
-      else update();
+    box.onclick=e=>{
+      if (suppressClick && e.detail) {suppressClick=false;return;}
+      pick(frame(hit(e.target)),e.shiftKey);
     };
-    for (const side of [0,1]) {
-      searchOf(side).oninput=()=>{
-        if (side) {sameName=false;$('setup-same').setAttribute('aria-pressed','false');}
-        closedSets[side].clear();renderTree(side);
-      };
-      searchOf(side).onkeydown=e=>{
-        if (e.key==='ArrowDown' && cursor[side]) {e.preventDefault();focusRow(side,cursor[side]);}
-      };
-      boxOf(side).onkeydown=e=>treeKeys(e,side);
-      boxOf(side).onclick=e=>{
-        const el=e.target.closest('[data-path]');
-        if (!el || busy) return;
-        const path=JSON.parse(el.dataset.path);
-        cursor[side]=el.dataset.path;
-        if (e.target.closest('[data-fold]') || path.length===1) {toggle(side,el);return;}
-        if (!side) {if (submitText()) {select(path);pane(1,true);}}
-        else if (from) stage(path);
-        else note('Select a recorded path first.');
-      };
+    box.ondblclick=e=>zoom(frame(hit(e.target)));
+    box.onpointerdown=e=>{
+      suppressClick=false;
+      const n=frame(hit(e.target));
+      if (!busy && e.button===0 && n?.depth>0) drag={n,x:e.clientX,y:e.clientY,id:e.pointerId};
+    };
+    box.onpointermove=e=>{
+      if (!drag || drag.id!==e.pointerId) return;
+      if (!drag.moving) {
+        if (Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5) return;
+        if (!selection.includes(drag.n)) pick(drag.n);
+        drag.moving=true;box.setPointerCapture(e.pointerId);mark();
+      }
+      const el=hit(document.elementFromPoint(e.clientX,e.clientY));
+      if (drag.over!==el) {
+        drag.over?.removeAttribute('data-over');drag.over=el;
+        if (el && M.canMerge(selection,frame(el))) el.setAttribute('data-over','');
+      }
+    };
+    function end(e,drop) {
+      if (!drag || drag.id!==e.pointerId) return;
+      const moving=drag.moving;drag.over?.removeAttribute('data-over');drag=null;
+      if (moving) {
+        suppressClick=true;
+        const n=frame(hit(document.elementFromPoint(e.clientX,e.clientY)));
+        if (drop && n) merge(n);
+        mark();
+      }
     }
-    $('setup-step').onclick=e=>{const b=e.target.closest('[data-setup-pane]');if (b) pane(Number(b.dataset.setupPane),true);};
-    $('setup-only').onchange=e=>{const only=e.target.checked;if (submitText()) replace({...spec(),only},'filter change');else controls();};
-    $('setup-filter').onclick=()=>{
-      onlyUnmatched=!onlyUnmatched;$('setup-filter').setAttribute('aria-pressed',String(onlyUnmatched));
-      $('setup-filter').title=onlyUnmatched?'Show all recorded paths':'Show only paths that need review';renderTree(0);
+    box.onpointerup=e=>end(e,true);box.onpointercancel=box.onlostpointercapture=e=>end(e,false);
+    box.onpointerleave=()=>{if (!drag?.moving) drag=null;};
+    box.addEventListener('wheel',e=>{
+      const r=box.getBoundingClientRect();
+      const dx=e.deltaX || (e.shiftKey?e.deltaY:0), [a,b]=win;
+      if (dx) setWindow(...X.flameWindow.pan(a,b,dx/r.width));
+      else setWindow(...X.flameWindow.zoom(a,b,clamp((e.clientX-r.left)/r.width,0,1),Math.exp(clamp(e.deltaY,-150,150)*.006),1));
+      e.preventDefault();
+    },{passive:false});
+    $('setup-find').oninput=()=>find(true);
+    $('setup-find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find(false);}};
+    $('setup-fit').onclick=()=>setWindow(0,1);
+    $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
+    $('setup-rename').onclick=rename;
+    $('setup-extend').onclick=()=>{extend=!extend;controls();};
+    $('setup-destination').onchange=e=>{
+      if (e.target.value==='path' && leaf()) {
+        $('setup-custom').hidden=false;$('setup-path').value=display(leaf().path);$('setup-path').focus();
+        e.target.value='';return;
+      }
+      if(e.target.value) merge(graph.nodes[Number(e.target.value)]);
     };
-    $('setup-same').onclick=()=>{
-      sameName=!sameName;
-      if (sameName) {searchOf(1).value='';closedSets[1].clear();}
-      $('setup-same').setAttribute('aria-pressed',String(sameName));renderTree(1);boxOf(1).scrollTop=0;
+    $('setup-custom').onsubmit=e=>{
+      e.preventDefault();
+      const names=[],input=$('setup-path');let name='',escaped=false;
+      for (const ch of input.value) {
+        if (escaped) {name+=ch;escaped=false;}
+        else if (ch==='\\') escaped=true;
+        else if (ch==='/') {names.push(name.trim());name='';}
+        else name+=ch;
+      }
+      names.push(name.trim());
+      if (escaped || names.length<2 || names[0]!==X.UNIT || names.some(n=>!n)) {
+        note('Start with '+X.UNIT+' / and enter a name after each slash.');input.focus();return;
+      }
+      translate(names);$('setup-custom').hidden=true;
     };
-    $('setup-skip').onclick=()=>stage(null);
-    $('setup-match').onclick=submitText;
-    $('setup-undo').onclick=undo;
-    $('setup-path').title='Separate names with /. Use a backslash before a slash in a name.';
-    $('setup-path').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submitText();}};
-    $('setup-path').oninput=()=>{$('setup-path').removeAttribute('aria-invalid');controls();};
+    $('setup-cancel-path').onclick=()=>{$('setup-custom').hidden=true;$('setup-destination').focus();};
+    $('setup-skip').onclick=()=>translate(null);
+    $('setup-undo').onclick=undo;$('setup-apply').onclick=apply;
     $('setup-rules').onclick=e=>{
-      const btn=e.target.closest('button');
-      if (!btn) return;
-      const rule=spec().rules[Number(btn.dataset.edit ?? btn.dataset.remove)];
-      if (!rule || !submitText()) return;
-      if (btn.hasAttribute('data-edit')) {
-        searchOf(0).value='';select(rule.from);$('setup-rules').open=false;pane(0);focusRow(0,key(rule.from));
-      } else {
-        const rules=spec().rules.filter(r=>!same(r.from,rule.from));
-        replace({...spec(),rules},'rule removal');note('Rule removed from this draft.');
-        $('setup-rules').querySelector('summary').focus();
-      }
+      const el=e.target.closest('[data-rule]');if(!el || busy)return;
+      const id=el.dataset.id,s=M.configFor(draft,id),i=Number(el.dataset.rule);
+      stage(M.put(draft,id,{...s,rules:s.rules.filter((_,j)=>j!==i)}),s.rules[i].from,'Rule removed. Apply rules to update all views.');
     };
-    // Report-wide shortcuts, pasted layouts and outside-click handlers belong to the background.
-    dialog.addEventListener('keydown',e=>{
-      if (!busy && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase()==='z' &&
-          !e.target.closest('input[type=search],#setup-path') && history.length) {
-        e.preventDefault();undo();
-      }
-      e.stopPropagation();
-    });
-    for (const event of ['pointerdown','paste'])
-      dialog.addEventListener(event,e=>e.stopPropagation());
-    for (const event of ['dragover','drop']) dialog.addEventListener(event,e=>{
-      e.stopPropagation();
-      if ([...e.dataTransfer.types].includes('Files')) e.preventDefault();
-    });
-    dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-    dialog.addEventListener('close',()=>{previews.clear();history.length=0;source=target=draft=from=null;trigger.focus({preventScroll:true});});
-    for (const button of dialog.querySelectorAll('[data-setup-close]')) button.onclick=()=>{if (!busy) dialog.close();};
-    $('setup-apply').onclick=async()=>{
-      if (busy || !submitText()) return;
-      busy=true;dialog.setAttribute('aria-busy','true');
-      for (const el of dialog.children) if (!el.classList.contains('setup-feedback')) el.inert=true;
-      $('setup-undo').disabled=true;note('Updating span paths…');
-      try {await X.alignment.apply(draft);dialog.close();}
-      catch(e) {note(e.message);}
-      finally {busy=false;dialog.removeAttribute('aria-busy');for(const el of dialog.children)el.inert=false;controls();}
+    $('setup-limits').onchange=e=>{
+      const el=e.target;if (!el.matches('input') || busy) return;
+      stage(M.strict(draft,el.dataset.id,el.checked,X.S.side),null,'Path filter changed. Apply rules to update all views.');
     };
   }
-  X.setup={init,status};
+  X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown};
 })();

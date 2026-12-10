@@ -21,12 +21,12 @@
     orderView=key;
     S.timeline=X.M.initialTimeline(X.meta,X.allInView().map(i=>data.units[i]));
   };
-  const shown = X.nav.shown = () => S.view === 'timeline' || S.view === 'flame';
+  const shown = X.nav.shown = () => S.view === 'timeline' || S.view === 'flame' || S.view === 'setup';
   const heavy = () => S.view === 'flame' && S.flame === 'heavy';
   // What the strip spans and shows, and moving it: time, or the merged chart in left heavy.
-  const range = () => (heavy() ? [0, X.flame.heavyExtent()] : all());
-  const current = () => (heavy() ? X.flame.heavyWindow() : X.nav.win());
-  const move = (a, b, opts) => (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
+  const range = () => S.view === 'setup' ? [0,1] : (heavy() ? [0, X.flame.heavyExtent()] : all());
+  const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
+  const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
   X.nav.height = () => (shown() ? STRIP + 12 : 0);
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
@@ -170,7 +170,7 @@
     if (!w) return;
     const scale=(window.devicePixelRatio || 1)*(vv ? clamp(vv.scale,1,4) : 1);
     const [a0,b0]=range(), xOf=d=>(d-a0)/(b0-a0)*w;
-    const isHeavy=heavy(), m=isHeavy ? X.flame.profileModel() : model();
+    const setup=S.view==='setup', isHeavy=heavy(), m=setup ? X.setup.model() : isHeavy ? X.flame.profileModel() : model();
     // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
     if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.scale!==scale ||
         strip.start!==a0 || strip.end!==b0 || (isHeavy && strip.colors!==S.slabColors.profile)) {
@@ -179,7 +179,8 @@
       g.clearRect(0,0,w,h);
       g.fillStyle=T.raised;
       g.beginPath();g.roundRect(0,0,w,h,6);g.fill();
-      if (isHeavy) X.flame.drawMini(g,w,h,T);
+      if (setup) X.setup.drawMini(g,w,h,T);
+      else if (isHeavy) X.flame.drawMini(g,w,h,T);
       else {
         const n=m.units.length;
         g.fillStyle=T.line;
@@ -192,7 +193,7 @@
       }
       strip={model:m,theme:T,width:w,scale,start:a0,end:b0,colors:S.slabColors.profile};
     }
-    const selected=!isHeavy && S.sel!==null && m.pos.has(S.sel);
+    const selected=!setup && !isHeavy && S.sel!==null && m.pos.has(S.sel);
     marker.style.display=selected ? '' : 'none';
     if (selected) marker.setAttribute('x',Math.round(xOf(m.start[S.sel])));
     const [d0, d1] = current(), a = xOf(d0), b = xOf(d1);
@@ -235,8 +236,8 @@
       else if (Math.abs(dd) > 2 * p.px) move(Math.min(drag.d, p.d), Math.max(drag.d, p.d));
     });
     canvas.addEventListener('pointerup', () => { drag = null; });
-    canvas.addEventListener('dblclick', () => { if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
-    $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) X.nav.fitAll(); });
+    canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
+    $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
     X.on('chunk', () => { if (shown()) { model(); changed(); } });
   };
 })();

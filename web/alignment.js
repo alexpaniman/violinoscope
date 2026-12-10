@@ -51,13 +51,11 @@
       let row=parent.children.get(name);
       if (!row) {
         const path=[...(parent.path || []),name];
-        row={name,path,key:JSON.stringify(path),calls:0,us:0,derived:0,groups:new Set(),children:new Map()};
+        row={name,path,key:JSON.stringify(path),groups:new Map(),children:new Map()};
         parent.children.set(name,row);
       }
       stack[r]=row;
-      row.groups.add(group);
-      if (t.derived?.[r]) row.derived++; else row.calls++;
-      row.us+=f[5*r+3];
+      row.groups.set(group,(row.groups.get(group) || 0)+f[5*r+3]);
     }
   }
   function review(config,roles) {
@@ -73,13 +71,21 @@
         const explicit=rules.has(n.key), to=explicit ? rules.get(n.key) :
           spec.only && parent.length ? null : [...parent,n.name];
         let sides=0;
-        for (const group of n.groups) {
-          if (roles[group]==='left') {sides|=1;members[0].add(id);}
-          if (roles[group]==='right') {sides|=2;members[1].add(id);}
+        const weights=[0,0];
+        for (const [group,us] of n.groups) {
+          if (roles[group]==='left') {sides|=1;weights[0]+=us;members[0].add(id);}
+          if (roles[group]==='right') {sides|=2;weights[1]+=us;members[1].add(id);}
         }
         const dest=to && JSON.stringify(to);
-        if (to && n.path.length>1 && sides) presence.set(dest,(presence.get(dest)||0)|sides);
-        entries.set(n.key,{from:n.path,to,dest,sides});
+        // A translation can introduce parents that never had a recorded row.
+        // They are present on that side in the projected graph and its counts.
+        if (to && sides) for (let depth=to.length;depth>1;depth--) {
+          const prefix=depth===to.length ? dest : JSON.stringify(to.slice(0,depth));
+          const previous=presence.get(prefix)||0;
+          if ((previous & sides)===sides) break;
+          presence.set(prefix,previous|sides);
+        }
+        entries.set(n.key,{from:n.path,to,dest,sides,weights});
         for (const child of n.children.values()) visit(child,to || parent);
       }
       for (const n of root.children.values()) visit(n,[]);
@@ -91,21 +97,6 @@
       row.unmatched=paired && row.sides!==0 && !!row.to && row.from.length>1 && !row.shared;
     }
     return {paths,members,paired,shared:counts[3],unmatched:paired ? counts[1]+counts[2] : 0};
-  }
-  function catalog(id,config=null) {
-    const plan=compile(config,X.UNIT);
-    const root={children:new Map()};
-    if (!plan) return recordings.get(id) || root;
-    for (let k=0;k<X.chunkCount;k++) {
-      const c=X.recordedChunk(k);
-      if (!c) continue;
-      const dict=projector(c.names);
-      c.trees.forEach((source,j)=>{
-        if (dataset(X.data.units[k*X.meta.chunk+j])!==id) return;
-        addTree(root,dict.tree(source,plan),dict.names,X.data.units[k*X.meta.chunk+j].g);
-      });
-    }
-    return root;
   }
   async function apply(config) {
     const fresh=prepare(config), oldLayout=X.layout, saved={plans,spec,cache};
@@ -127,5 +118,5 @@
     }
     try {localStorage.setItem(key,JSON.stringify(config));} catch (_) {X.toast('Download the report to keep these matches.');}
   }
-  X.alignment={chunk,catalog,review,apply,datasets,get spec(){return spec;}};
+  X.alignment={chunk,review,apply,datasets,get spec(){return spec;}};
 })();

@@ -65,6 +65,7 @@
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);
+    else if (S.view === 'setup') X.setup.render();
     else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
@@ -92,8 +93,9 @@
     else if (tab === 'timeline' && S.tl === 'waterfall') S.view = 'timeline';
     else if (tab === 'timeline') { S.view = 'flame'; S.flame = 'time'; }
     else if (tab === 'profile') { S.view = 'flame'; S.flame = 'heavy'; }
+    else if (tab === 'setup') S.view = 'setup';
     else S.view = 'spans';
-    for (const id of ['violins', 'timeline', 'flame', 'spans','phase-overview']) $(id).hidden = id !== S.view;
+    for (const id of ['violins', 'timeline', 'flame', 'spans','phase-overview','setup']) $(id).hidden = id !== S.view;
     if (S.view !== 'violins') X.violins.closeMenu();
     if (S.flame !== flame) X.flame.modeChanged();
     X.hideTip();
@@ -725,7 +727,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.plot-select, #v-scroll, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #v-scroll, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #setup, #keys, #toast, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
@@ -786,7 +788,7 @@
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog:modal')) return;
+      if (document.querySelector('dialog:modal') || (S.view === 'setup' && X.setup.key(e))) return;
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
