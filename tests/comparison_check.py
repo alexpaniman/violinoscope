@@ -105,7 +105,7 @@ async def check(browser, path):
     assert len({color for _, color, _ in curves}) == 1
     await page.locator('#whatif-clear').click()
     assert await page.locator('#views button').evaluate_all('(tabs)=>tabs.map(t=>t.firstChild.textContent)') == [
-        'Phases','Timeline','Spans','Flame graph','Setup']
+        'Phases','Flame graph','Timeline','Spans','Setup']
     await page.click('[data-tab=spans]')
     assert await page.locator('#spans').is_visible() and await page.locator('#table-modes').is_visible()
     await page.click('[data-tab=profile]')

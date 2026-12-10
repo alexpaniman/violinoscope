@@ -17,7 +17,8 @@
     },
     pan(d0, d1, fraction) { const d = fraction * (d1 - d0); return [d0 + d, d1 + d]; },
   };
-  const ROWH = 15, AXIS = 26, LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
+  const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade,barText}=P;
+  const LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
 
   let root, canvas, ctx, W = 0, H = 0;
   let M = null;              // the model: the line, time folding, merged trees
@@ -279,47 +280,17 @@
       const intensity=Math.min(1,Math.abs(Math.log2(ratio))/2);
       return X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',intensity);
     }
-    if (node.depth===0 && !node.async) return T.scheme==='dark' ? '#4a505a' : '#a9b0ba';
+    if (node.depth===0 && !node.async) return T.flameRoot;
     return T.cols[node.part] ?? T.unowned;
-  }
-
-  // A label can cross two fills with very different luminance.
-  function barText(text,x,y,base) {
-      ctx.strokeStyle=base;
-    ctx.lineWidth=2;
-    ctx.lineJoin='round';
-    ctx.strokeText(text,x,y);
-    ctx.fillStyle=ink(base);
-    ctx.fillText(text,x,y);
   }
 
   // The overview strip in left heavy: the merged chart in miniature.
   function drawMini(c, w, h, T) {
     model();
     if (!M.heavy || M.heavy.sel !== S.sel) mergeHeavy();
-    const hv = M.heavy, rows = Math.max(1, hv.sync.maxDepth + 1), rh = (h - 6) / rows, ext = hv.extent;
-    const width = Math.max(1, Math.ceil(w)), height = Math.max(1, Math.ceil(h - 6));
+    const hv=M.heavy;
     const strip=!hv.comparison && S.slabColors.profile==='through' ? phaseStrip(hv.sync,hv) : null;
-    const pixels = new Int32Array(width * height).fill(-1), weights = new Float32Array(pixels.length);
-    // Many call paths occupy the same minimap pixel. Paint its widest contributor once.
-    hv.sync.rects.forEach((rc, k) => {
-      const y = Math.min(height - 1, Math.floor(rc.depth * rh)), a = Math.max(0, Math.floor(rc.x0 / ext * width));
-      const b = Math.min(width, Math.max(a + 1, Math.ceil(rc.x1 / ext * width))), weight = rc.x1 - rc.x0;
-      for (let x = a; x < b; x++) { const p = y * width + x; if (weight > weights[p]) { weights[p] = weight; pixels[p] = k; } }
-    });
-    for (let y = 0; y < height; y++) for (let x = 0; x < width;) {
-      const k = pixels[y * width + x];
-      let end = x + 1;
-      while (end < width && pixels[y * width + end] === k) end++;
-      if (k >= 0) {
-        const bar=hv.sync.rects[k], h=Math.max(1,rh-.5);
-        if (strip) visitStrip(strip,x/w*ext,end/w*ext,(a,b,part)=>{
-          c.fillStyle=T.cols[part] ?? T.unowned; c.fillRect(a/ext*w,3+y,(b-a)/ext*w,h);
-        });
-        else { c.fillStyle=heavyColor(bar.node,T); c.fillRect(x,3+y,end-x,h); }
-      }
-      x = end;
-    }
+    P.mini(c,w,h,hv.sync,hv.extent,heavyColor,T,strip);
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -440,7 +411,7 @@
     ctx.clip();
     ctx.font = `500 11px ${X.SANS}`;
     ctx.textBaseline = 'middle';
-    if (S.flame === 'heavy') paintHeavy(top, X_, T);
+    if (S.flame === 'heavy') paintHeavy(top, T);
     else {
       let L = layout(top);
       if (pendingFocus) {
@@ -475,20 +446,11 @@
   }
 
   function paintAxis(top, X_, T) {
-    ctx.fillStyle = T.bg;
-    ctx.fillRect(0, top - AXIS, W, AXIS);
-    ctx.strokeStyle = T.line;
-    ctx.beginPath(); ctx.moveTo(LEFT, top - 0.5); ctx.lineTo(W - RIGHT, top - 0.5); ctx.stroke();
-    ctx.font = `400 11px ${X.SANS}`;
-    ctx.fillStyle = T.muted;
-    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle=T.bg;ctx.fillRect(0,top-AXIS,W,AXIS);
+    P.axisLine(ctx,LEFT,W-RIGHT,top,T);
     if (S.flame === 'heavy') {
-      // Summed time of everything in view.
-      const h = M.heavy;
-      for (const { x, label } of durationTicks(h.total, X_)) {
-        ctx.fillRect(Math.round(x), top - 5, 1, 5);
-        tickLabel(label, x, top - 8);
-      }
+      const h=M.heavy;
+      P.durationTicks(ctx,h.total,win.d0,win.d1,LEFT,W-RIGHT,top,W-4);
       // While spans still come in, over everything in view: said at the right, over the ticks it would cross.
       if (h && h.unit === null && h.units < h.all) {
         const note = `Loading spans: ${X.fmtInt(h.units)} of ${X.fmtInt(h.all)}`, nw = X.textWidth(note, 10.5, 400);
@@ -604,17 +566,6 @@
     ctx.fill();
   }
 
-  let palette, trackFills;
-  const labelInk = new Map();
-  function shade(T,color) {
-    if (palette!==T) { palette=T; trackFills=new Map(); }
-    if (!trackFills.has(color)) trackFills.set(color,X.mix(color,T.bg,0.8));
-    return trackFills.get(color);
-  }
-  function ink(fill) {
-    if (!labelInk.has(fill)) labelInk.set(fill,X.inkOn(fill));
-    return labelInk.get(fill);
-  }
   // One source pixel per physical column and visible stack depth. The ID buffers refer to
   // exactly the samples that were painted, so a tooltip cannot land in a recorded gap.
   function prepareStrip(l,first,last,density,offset) {
@@ -704,7 +655,7 @@
     const [lo, end] = visible(line);
     // Multiple subpixel spans on one row can share a physical pixel.
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
-    const root = T.scheme === 'dark' ? '#4a505a' : '#a9b0ba';
+    const root = T.flameRoot;
     const dim = S.name !== null, through = S.slabColors.timeline === 'through';
     const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
     const transform=ctx.getTransform(), density=transform.a, offset=transform.e;
@@ -822,7 +773,7 @@
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) barText(t,tx,y+h/2,fill);
+            if (t) barText(ctx,t,tx,y+h/2,fill);
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
@@ -863,27 +814,18 @@
     }
   }
 
-  // Ticks of a duration axis over the window, for a chart whose full width is `total` ms.
-  function durationTicks(total, X_) {
-    const span = (win.d1 - win.d0) * total, step = X.niceStep(Math.max(span, 1e-6), Math.max(2, (W - LEFT - RIGHT) / 110)), out = [];
-    for (let t = Math.ceil(win.d0 * total / step) * step; t <= win.d1 * total; t += step) {
-      out.push({ x: X_(t / total), label: t === 0 ? '0' : step >= 1000 ? `${X.round3(t / 1000)} s` : X.fmtSpan(t, step) });
-    }
-    return out;
-  }
-
-  function paintHeavy(top, X_, T) {
+  function paintHeavy(top, T) {
     if (M.heavy.comparison && !M.heavy.units) {
       ctx.fillStyle=T.muted;ctx.fillText('No matching queries in this selection.',LEFT,top+18);return;
     }
-    heavyBlock(M.heavy.sync, M.heavy.tracks, top + 8 - scrollY, X_, T);
+    heavyBlock(M.heavy.sync, M.heavy.tracks, top + 8 - scrollY, T);
   }
 
   // The compiler's chart and, below a rule, each asynchronous track's, in the flame chart's order; returns where
   // they end.
-  function heavyBlock(sync, tracks, y0, X_, T) {
+  function heavyBlock(sync, tracks, y0, T) {
     const rows = Math.max(1, sync.maxDepth + 1);
-    heavyRows(sync, rows, y0, X_, T);
+    heavyRows(sync,y0,T);
     let y = y0 + rows * ROWH;
     const shown = tracks.filter((t) => t.rects.length);
     if (shown.length) {
@@ -892,72 +834,22 @@
       y += 12;
       for (const t of shown) {
         const r = t.maxDepth + 1;
-        heavyRows(t, r, y, X_, T);
+        heavyRows(t,y,T);
         y += r * ROWH + 4;
       }
     }
     return y;
   }
 
-  function heavyRows(chart, rows, y0, X_, T) {
-    const xL = LEFT, xR = W - RIGHT, h = M.heavy, {levels}=chart;
+  function heavyRows(chart, y0, T) {
+    const xL=LEFT, xR=W-RIGHT, h=M.heavy;
     const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
-    ctx.font = `500 11px ${X.SANS}`;
-    const clipTop=X.contentTop()+AXIS, first=Math.max(0,Math.floor((clipTop-y0)/ROWH));
-    for (let depth=first; depth<rows && y0+depth*ROWH<=H; depth++) {
-      const line=levels[depth] || [];
-      let lo=0, hi=line.length, lastPixel=-Infinity;
-      while (lo<hi) {
-        const mid=(lo+hi)>>>1;
-        if (line[mid].x1<win.d0) lo=mid+1; else hi=mid;
-      }
-      for (let k=lo; k<line.length && line[k].x0<=win.d1; k++) {
-        const rc=line[k];
-        const sx = X_(rc.x0), ex = X_(rc.x1);
-        const bw = ex - sx;
-        if (bw < 1) { const px = Math.floor(sx); if (px === lastPixel) continue; lastPixel = px; }
-        const y = y0 + rc.depth * ROWH;
-
-        const node = rc.node, color = heavyColor(node, T);
-        // Asynchronous spans hollow, as in the flame chart.
-        const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color,T.bg,.8) : color;
-        ctx.globalAlpha = h.comparison && S.name !== null && node.name !== S.name ? 0.3 : 1;
-        const width=Math.max(1,bw-(bw>3 ? 1 : 0));
-        if (strip) {
-          const start=Math.max(rc.x0,win.d0), end=Math.min(rc.x1,win.d1);
-          visitStrip(strip,start,end,(a,b,part)=>{
-            const tint=T.cols[part] ?? T.unowned;
-            ctx.fillStyle=hollow ? shade(T,tint) : tint;
-            const left=X_(a), right=Math.min(sx+width,X_(b));
-            if (right>left) ctx.fillRect(left,y,bw<1 ? 1 : right-left,ROWH-1);
-          });
-        } else {
-          ctx.fillStyle = fill;
-          ctx.fillRect(sx,y,width,ROWH-1);
-        }
-        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
-        if (!h.comparison && node.name===S.name && bw>=3) {
-          ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
-          ctx.strokeRect(sx+.75,y+.75,bw-2.5,ROWH-2.5);
-        }
-        // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
-        // for its name has it after the bar.
-        const label = h.comparison ? node.name : node.depth === 0 && !node.async && !h.focus
-          ? (h.unit !== null ? `${data.units[h.unit].l} · ${X.fmtMs(h.total)}` : `${X.nUnits(h.units)} · ${X.fmtMs(h.total)}`)
-          : node.name;
-        const tx = Math.max(sx, xL) + 4, room = Math.min(ex, xR) - tx - 3;
-        if (node.async && node.depth === 0 && X.textWidth(label, 11, 500) > room) {
-          ctx.fillStyle = T.muted;
-          ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
-        } else if (bw > 26) {
-          const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t && strip) barText(t,tx,y+ROWH/2,fill);
-          else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+ROWH/2); }
-        }
-        ctx.globalAlpha = 1;
-        hot.bars.push({ heavy: rc, x0: sx, x1: ex, y0: y, y1: y + ROWH });
-      }
-    }
+    P.rows(ctx,chart,{d0:win.d0,d1:win.d1,xL,xR,y0,top:X.contentTop()+AXIS,bottom:H}, {
+      color:heavyColor,strip,selected:h.comparison ? null : S.name,dim:h.comparison ? S.name : null,
+      label:node=>!h.comparison && node.depth===0 && !node.async && !h.focus
+        ? (h.unit!==null ? data.units[h.unit].l : X.nUnits(h.units))+' · '+X.fmtMs(h.total) : node.name,
+      frame:(rc,sx,ex,y)=>hot.bars.push({heavy:rc,x0:sx,x1:ex,y0:y,y1:y+ROWH}),
+    },T);
   }
 
   // ---------------------------------------------------------------------------------------------------------

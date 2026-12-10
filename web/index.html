@@ -34,12 +34,7 @@
 
     <div class="view list" id="phase-overview" hidden></div>
     <section class="view list" id="setup" aria-label="Set up span paths" hidden>
-      <div class="setup-bar">
-        <div class="setup-key" aria-label="Path presence"><span data-fill="1">Left</span><span data-fill="2">Right</span><span data-fill="3">Both</span></div>
-        <input type="search" id="setup-find" list="setup-paths" aria-label="Find a span path" placeholder="Find a path…" autocomplete="off"><datalist id="setup-paths"></datalist>
-        <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
-      </div>
-      <div id="setup-frames" role="group" aria-label="Span paths by dataset"></div>
+      <div id="setup-frames" role="group" aria-label="Span paths by dataset"><canvas id="setup-canvas" aria-hidden="true"></canvas><div id="setup-hits"></div></div>
       <div class="setup-selection">
         <div id="setup-selected">Select a slab to edit its path.</div>
         <div class="setup-actions" id="setup-actions" hidden>
@@ -61,10 +56,15 @@
       <div class="row">
         <div class="seg" id="views" role="group" aria-label="View">
           <button type="button" data-tab="violins" aria-pressed="true" data-u title="Where the time of a {unit} span goes: which spans under it take it, and how that varies across them and workloads">Phases</button>
+          <button type="button" data-tab="profile" aria-pressed="false" title="Merged call paths and their left-to-right comparison">Flame graph</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
           <button type="button" data-tab="spans" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
-          <button type="button" data-tab="profile" aria-pressed="false" title="Merged call paths and their left-to-right comparison">Flame graph</button>
           <button type="button" id="open-setup" data-tab="setup" aria-pressed="false" title="Match span paths across datasets" disabled>Setup<span id="setup-badge" hidden></span></button>
+        </div>
+        <div class="setup-bar" data-for="setup" hidden>
+          <div class="setup-key" aria-label="Path presence"><span data-fill="1">Left</span><span data-fill="2">Right</span><span data-fill="3">Both</span></div>
+          <input type="search" id="setup-find" list="setup-paths" aria-label="Find a span path" placeholder="Find a path…" autocomplete="off"><datalist id="setup-paths"></datalist>
+          <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
         </div>
         <div class="seg" id="phase-modes" role="group" aria-label="Phases" data-for="violins">
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
@@ -182,6 +182,7 @@
 <script src="gl.js"></script>
 <script src="violins.js"></script>
 <script src="flame-geometry.js"></script>
+<script src="flame-paint.js"></script>
 <script src="picker-flame.js"></script>
 <script src="edit.js"></script>
 <script src="download.js"></script>

@@ -1,12 +1,12 @@
 // Edit the shared path tree. A draft can contain several gestures before the report is reindexed.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc,clamp}=X, M=X.setupModel;
+  const X=window.TX, {$,esc,clamp}=X, M=X.setupModel, P=X.flamePaint;
   const key=JSON.stringify, presence=['','Left','Right','Both'];
   const display=path=>path.map(s=>s.replaceAll('\\','\\\\').replaceAll('/','\\/')).join(' / ');
   let saved=null,draft=null,roles='',review,graph,selection=[],win=[0,1];
   let dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null;
-  let drawn=null,drawWindow='',listed=null;
+  let drawn=null,drawWindow='',drawView='',drawTheme=null,listed=null;
   const searches=new Map();
   const history=[];
   function status() {
@@ -65,34 +65,49 @@
     const bar=graph?.bars.get(n?.id);
     if (bar) setWindow(bar.x0,bar.x1);
   }
+  function color(n,T) {
+    return n.mask===1 ? T.left : n.mask===2 ? T.right : T.flameRoot;
+  }
   function drawMini(ctx,w,h,T) {
-    if (!model()) return;
-    const step=(h-4)/Math.max(1,graph.chart.levels.length);
-    for (const {x0,x1,depth,node} of graph.chart.rects) {
-      ctx.fillStyle=[null,T.left,T.right,T.muted][node.mask];
-      ctx.fillRect(x0*w,2+depth*step,(x1-x0)*w,Math.max(1,step-.5));
-    }
+    if (model()) P.mini(ctx,w,h,graph.chart,1,color,T);
   }
   function frames() {
     const box=$('setup-frames'), width=box.clientWidth;
     if (!graph || !width) return;
-    const stamp=[...win,width].join('|');
-    if (drawn===graph && drawWindow===stamp) return;
-    drawn=graph;drawWindow=stamp;
-    const focused=box.contains(document.activeElement);
-    const [a,b]=win, html=[];
-    for (const {x0,x1,depth,node:n} of graph.chart.rects) {
-      const start=Math.max(x0,a),end=Math.min(x1,b),size=(end-start)/(b-a);
-      if (size*width<.6) continue;
+    const canvas=$('setup-canvas'), panel=$('setup'), hits=$('setup-hits');
+    const y0=P.axisHeight+8, height=y0+Math.max(1,graph.chart.levels.length)*P.rowHeight;
+    box.style.height=height+'px';
+    const stamp=[...win,width].join('|'), rebuild=drawn!==graph || drawWindow!==stamp;
+    // Keep the backing canvas within the visible panel even for very deep recordings.
+    const view=X.layerView(box,width,height);
+    const y=Math.min(height-1,Math.max(0,Math.floor(panel.scrollTop-box.offsetTop)));
+    const bottom=Math.min(height,y+panel.clientHeight+1,view.y+view.h);
+    view.y=Math.max(y,view.y);view.h=Math.max(1,bottom-view.y);
+    const viewport=[view.x,view.y,view.w,view.h,view.s].join('|');
+    if (!rebuild && viewport===drawView && drawTheme===X.T) return;
+    drawn=graph;drawWindow=stamp;drawView=viewport;drawTheme=X.T;
+    const ctx=canvas.getContext('2d'), T=X.T, [d0,d1]=win;
+    ctx.setTransform(...X.toView(X.fitCanvas(canvas,width,height,view)));
+    ctx.clearRect(view.x,view.y,view.w,view.h);
+    P.axisLine(ctx,0,width,P.axisHeight,T);
+    P.durationTicks(ctx,graph.totalMs,d0,d1,0,width,P.axisHeight);
+    const html=[];
+    function hitbox(rc,sx,ex,y) {
+      const n=rc.node,left=Math.max(0,sx),right=Math.min(width,Math.max(sx+1,ex));
+      if (right<=left) return;
       const title=display(n.path)+' · '+presence[n.mask]+' · '+[...n.datasets].map(X.groupName).join(', ');
       html.push('<button type="button" class="setup-frame" data-node="'+n.index+'" data-fill="'+n.mask+
-        '" aria-label="'+esc(title)+'" title="'+esc(title)+'" style="left:'+100*(start-a)/(b-a)+'%;width:'+100*size+
-        '%;top:calc('+depth+' * var(--frame-h))">'+(size*width>=18 ? '<span>'+esc(n.name)+'</span>' : '')+'</button>');
+        '" aria-label="'+esc(title)+'" title="'+esc(title)+'" style="left:'+left+'px;width:'+(right-left)+
+        'px;top:'+y+'px;height:'+P.rowHeight+'px">'+esc(n.name)+'</button>');
     }
-    box.style.setProperty('--levels',Math.max(1,graph.chart.levels.length));
-    box.innerHTML=html.join('') || '<p>Select a left or right fill in Datasets to see its paths.</p>';
+    // The painted rectangles also define the pointer and keyboard hit targets.
+    P.rows(ctx,graph.chart,{d0,d1,xL:0,xR:width,y0,top:rebuild?0:view.y,bottom:rebuild?height:bottom},
+      {color,frame:rebuild?hitbox:null},T);
+    if (!rebuild) return;
+    const focused=hits.contains(document.activeElement);
+    hits.innerHTML=html.join('') || '<p>Select a left or right fill in Datasets to see its paths.</p>';
     mark();
-    if (focused) box.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+    if (focused) hits.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
   }
   function mark() {
     const buttons=$('setup-frames').querySelectorAll('[data-node]');
@@ -123,27 +138,49 @@
   }
   function merge(n) {
     if (M.canMerge(selection,n)) translate(n.path);
-    else note('Choose a sibling of the top selected slab with a different color.');
+    else note('Choose a differently colored path in a sibling branch.');
   }
   function rename() {
     const input=$('setup-name'),name=input.value.trim();
     if (!name || !leaf()) {input.focus();return;}
     translate([...leaf().path.slice(0,-1),name]);
   }
+  let listedTop,listedLeaf;
+  function destinations(n) {
+    const top=selection[0];
+    if (listedTop===top && listedLeaf===n) return;
+    listedTop=top;listedLeaf=n;
+    const dest=$('setup-destination');
+    const options=['<option value="">Merge into…</option>'];
+    if (n) {
+      const parent=top.parent;
+      for (const i of parent.kids.values()) {
+        const branch=graph.nodes[i];
+        if (branch===top) continue;
+        const children=[];
+        function add(c) {
+          if (M.canMerge(selection,c)) {
+            const label=display(c.path.slice(parent.path.length))+' · '+presence[c.mask];
+            (c===branch ? options : children).push('<option value="'+c.index+'">'+esc(label)+'</option>');
+          }
+          for (const j of c.kids.values()) add(graph.nodes[j]);
+        }
+        add(branch);
+        if (children.length) options.push('<optgroup label="'+esc(branch.name)+'">'+children.join('')+'</optgroup>');
+      }
+    }
+    dest.innerHTML=options.join('')+'<option value="path">Enter full path…</option>';
+  }
   function controls() {
     const n=leaf(),readonly=busy || !n;
     $('setup-selected').textContent=n ? display(n.path)+' · '+[...n.datasets].map(X.groupName).join(', '):
-      'Drag a slab onto a sibling of another color. Shift-click to select a chain.';
+      'Drag a slab onto a path of another color in a sibling branch. Shift-click to select a chain.';
     $('setup-actions').hidden=!n;
     const name=$('setup-name');
     if (name.dataset.path!==n?.id) {name.value=n?.name||'';name.dataset.path=n?.id || '';}
     $('setup-extend').setAttribute('aria-pressed',String(extend));
-    const dest=$('setup-destination');
-    const choices=n?[...selection[0].parent.kids.values()].map(i=>graph.nodes[i]).filter(c=>M.canMerge(selection,c)):[];
-    dest.innerHTML='<option value="">Merge into…</option>'+choices.map(c=>
-      '<option value="'+c.index+'">'+esc(c.name)+' · '+presence[c.mask]+'</option>').join('')+'<option value="path">Enter full path…</option>';
+    destinations(n);
     for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
-    dest.disabled=readonly;
     $('setup-undo').disabled=busy || !history.length;
     $('setup-apply').disabled=busy || !dirty;
   }
@@ -203,6 +240,7 @@
   }
   function init() {
     const box=$('setup-frames');
+    $('setup').addEventListener('scroll',()=>X.schedule(frames),{passive:true});
     box.onfocusin=e=>{
       const n=frame(hit(e.target));if (n) {focusPath=n.id;mark();}
     };

@@ -40,7 +40,7 @@
     const root=nodes[0];
     const total=[...root.kids.values()].reduce((v,i)=>v+nodes[i].weight,0);
     const chart=X.flameGeometry.chartTree(nodes,0,i=>nodes[i].weight,1/(total||1));
-    return {nodes,byPath,chart,bars:new Map(chart.rects.map(r=>[r.node.id,r]))};
+    return {nodes,byPath,chart,totalMs:root.weights.reduce((a,b)=>a+b,0)/1000,bars:new Map(chart.rects.map(r=>[r.node.id,r]))};
   }
   function chain(a,b) {
     if (!a || !b || a.depth<1 || b.depth<1) return [];
@@ -53,7 +53,8 @@
   function canMerge(selection,target) {
     if (!selection.length || !target || target.depth<1) return false;
     const top=selection[0], leaf=selection.at(-1);
-    return target.parent===top.parent && target!==top && target.mask!==leaf.mask;
+    return target.depth>=top.depth && inside(target.path,top.parent.path) &&
+      !inside(target.path,top.path) && target.mask!==leaf.mask;
   }
   function configFor(config,id) {
     return Object.hasOwn(config,id) ? config[id] : {};

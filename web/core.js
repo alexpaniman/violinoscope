@@ -391,6 +391,7 @@
       t['dataset:'+id]=color; used.add(color);
     }
     t.phasePalette = phasePalette[t.scheme];
+    t.flameRoot = cs.getPropertyValue('--flame-root').trim();
     t.unowned = t.scheme === 'dark' ? '#3a3f47' : '#d9dde3';
     t.cols = data.columns.map(c => t.phasePalette[c.family] || t.unowned);
     t.parts = data.partition.map(p => t.phasePalette[p.family] || t.unowned);

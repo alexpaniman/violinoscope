@@ -148,9 +148,12 @@ left, orange means right, and gray means both. A match requires the same full pa
 Setup uses all queries in each selected dataset. Rules use the dataset ID and the exact
 recorded path. The original recording is retained in the report.
 
-Drag a slab onto a sibling of another color to match their paths. To move a leaf across
+Drag a slab onto a path of another color in a sibling branch. The target can be several
+levels deeper. The rule maps the source to the target’s full path, and its children follow it.
+For example, dropping `Request / SQL` onto `Request / Wrapper / Middle / SQL` adds both
+parent levels in one translation. To move a leaf across
 a wrapper, select the wrapper, then Shift-click the leaf. You can also use **Select chain**
-and tap the leaf. Drop the selection on a sibling of the wrapper, or choose **Merge into**.
+and tap the leaf. Drop the selection in a sibling branch of the wrapper, or choose **Merge into**.
 Only the leaf and its descendants move. Other children of the wrapper keep their paths.
 
 Select a slab to rename it. Use **Merge into → Enter full path** to add a missing parent.

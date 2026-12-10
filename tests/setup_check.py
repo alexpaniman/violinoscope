@@ -72,6 +72,19 @@ async def run():
             assert await slab('Request / Old').get_attribute('data-fill')=='1'
             assert await slab('Request / New').get_attribute('data-fill')=='2'
             assert await slab('Request / Common').get_attribute('data-fill')=='3'
+            # Sample the drawn frame under its pointer target in both themes.
+            for theme in ('light','dark'):
+                await p.emulate_media(color_scheme=theme)
+                for name,token in [('Old','left'),('New','right'),('Common','flameRoot')]:
+                    await p.wait_for_function("""([name,token,theme])=>{
+                      const b=[...document.querySelectorAll('.setup-frame')].find(el=>el.textContent===name);
+                      const c=document.querySelector('#setup-canvas'), box=c.getBoundingClientRect(), r=b.getBoundingClientRect();
+                      const x=Math.floor((r.right-box.left-4)*c.width/box.width);
+                      const y=Math.floor((r.bottom-box.top-3)*c.height/box.height);
+                      const pixel=c.getContext('2d').getImageData(x,y,1,1).data;
+                      const rgb=Array.from(pixel.slice(0,3),v=>v.toString(16).padStart(2,'0')).join('');
+                      return TX.T.scheme===theme && TX.T[token]==='#'+rgb && pixel[3]===255;
+                    }""",arg=[name,token,theme])
             # Navigate the graph from the keyboard, then merge by touch without a drag.
             await slab('Request / Wrapper').focus()
             await p.keyboard.press('ArrowDown')
@@ -93,7 +106,33 @@ async def run():
             assert await touch_slab(sql).get_attribute('data-fill')=='3'
             await touch.tap('#setup-undo')
             assert await touch.locator('#setup-apply').is_disabled()
+            await touch_slab(sql).tap()
+            await touch.select_option('#setup-destination',label='Wrapper / Middle / SQL · Left')
+            assert await touch_slab(inner).get_attribute('data-fill')=='3'
             await touch.close()
+            # The shallow path in B can move through both wrappers in A in one drop.
+            # The projected child inherits the new full path. C is outside the fills.
+            await drag(sql,inner)
+            assert not await slab(sql).count()
+            assert await slab(inner).get_attribute('data-fill')=='3'
+            assert await slab(inner+' / Parse').get_attribute('data-fill')=='3'
+            assert await slab('Request / Wrapper / Independent').get_attribute('data-fill')=='1'
+            assert await p.locator('#setup-rules [data-rule]').count()==1
+            await drag('Request / Wrapper','Request / Wrapper / Independent')
+            assert await p.locator('#setup-rules [data-rule]').count()==1
+            await apply()
+            assert await p.evaluate("TX.alignment.spec.B.rules")==[{
+                'from':['Request','SQL'],'to':['Request','Wrapper','Middle','SQL']}]
+            assert await p.evaluate("TX.alignment.spec.C===undefined")
+            assert await p.evaluate("""()=>{
+              const i=TX.data.units.findIndex(u=>u.ds==='B'), {flat,names}=TX.rawSpans(i), paths=[];
+              for(let j=0;j<flat.length;j+=5) paths.push([...(paths[flat[j+1]] || []),names[flat[j]]]);
+              return paths.some(p=>p.join('/')==='Request/Wrapper/Middle/SQL/Parse');
+            }""")
+            assert await p.evaluate('JSON.stringify(TX.recordedChunk(0))')==original
+            await p.click('#setup-undo')
+            await apply()
+            assert await slab(sql).get_attribute('data-fill')=='2'
             await drag('Request / Old','Request / New')
             assert await slab('Request / New').get_attribute('data-fill')=='3'
             assert not await slab('Request / Old').count()
