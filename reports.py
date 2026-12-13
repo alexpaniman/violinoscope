@@ -34,10 +34,16 @@ def validate_matching(config, datasets, unit):
             raise ValueError('Path matches must be a list')
         seen = set()
         for rule in rules + admitted:
-            if not isinstance(rule, dict) or set(rule) != {'from', 'to'}:
+            if not isinstance(rule, dict) or set(rule) not in ({'from', 'to'}, {'from', 'to', 'promoteTo'}):
                 raise ValueError('Each match needs a recorded and a shared path')
-            for path in ([rule['from']] if rule['to'] is None else rule.values()):
-                if not isinstance(path, list) or len(path) < 2 or not all(isinstance(s, str) and s.strip() for s in path) or path[0] != unit:
+            if 'promoteTo' in rule and rule['to'] is not None:
+                raise ValueError('Only a skipped span can specify a parent for its children')
+            for field, path in rule.items():
+                if field == 'to' and path is None:
+                    continue
+                minimum = 1 if field == 'promoteTo' else 2
+                if (not isinstance(path, list) or len(path) < minimum or path[0] != unit or
+                        not all(isinstance(s, str) and s.strip() for s in path)):
                     raise ValueError('Each path must start at the report unit and end at a span')
             source = tuple(rule['from'])
             if source in seen:

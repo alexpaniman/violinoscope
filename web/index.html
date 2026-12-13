@@ -35,20 +35,26 @@
     <div class="view list" id="phase-overview" hidden></div>
     <section class="view list" id="setup" aria-label="Set up span paths" hidden>
       <div id="setup-frames" role="group" aria-label="Span paths by dataset"><canvas id="setup-canvas" aria-hidden="true"></canvas><div id="setup-hits"></div></div>
+      <div id="setup-preview" hidden></div>
       <div class="setup-selection">
         <div id="setup-selected">Select a slab to edit its path.</div>
         <div class="setup-actions" id="setup-actions" hidden>
           <input id="setup-name" aria-label="Span name" autocomplete="off" spellcheck="false">
           <button type="button" class="text-btn small" id="setup-rename">Rename</button>
           <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select the other end of a parent–child chain (Shift-click)">Select chain</button>
-          <label><select id="setup-destination" aria-label="Merge selection into another path"></select></label>
+          <button type="button" class="text-btn small" id="setup-destination" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false">Merge into…</button>
+          <div id="setup-choices" popover role="dialog" aria-label="Merge into">
+            <input id="setup-search" role="combobox" aria-controls="setup-options" aria-expanded="true" aria-autocomplete="list" aria-label="Find a destination" placeholder="Find a destination…" autocomplete="off" spellcheck="false">
+            <div id="setup-options" role="listbox" aria-label="Destinations"></div>
+            <button type="button" class="text-btn" id="setup-enter-path">Enter full path…</button>
+          </div>
           <button type="button" class="text-btn small" id="setup-skip" title="Remove this slab and promote its children (Backspace)">Skip</button>
         </div>
         <form id="setup-custom" hidden><label for="setup-path">Full destination path</label>
           <input id="setup-path" autocomplete="off" spellcheck="false"><button class="text-btn small">Set path</button>
           <button type="button" class="text-btn small" id="setup-cancel-path">Cancel</button></form>
       </div>
-      <div class="setup-rules-head"><h2>Path rules</h2><button type="button" class="text-btn small" id="setup-undo" disabled>Undo</button><button type="button" class="text-btn primary" id="setup-apply" disabled>Apply rules</button></div>
+      <div class="setup-rules-head"><h2>Path rules</h2><span id="setup-pending"></span><button type="button" class="text-btn small" id="setup-undo" disabled>Undo</button><button type="button" class="text-btn primary" id="setup-apply" disabled>Apply rules</button></div>
       <p id="setup-hint" role="status"></p><div id="setup-rules"></div>
       <details id="setup-limits"><summary>Keep only matched paths</summary><div></div></details>
     </section>
@@ -201,6 +207,8 @@
 <script src="phase-table.js"></script>
 <script src="report.js"></script>
 <script src="setup-model.js"></script>
+<script src="setup-rules.js"></script>
+<script src="setup-picker.js"></script>
 <script src="setup.js"></script>
 <script src="main.js"></script>
 </body></html>

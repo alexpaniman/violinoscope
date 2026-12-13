@@ -7,10 +7,11 @@
     const root=trie();
     let changesPaths=false;
     const rules=[...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])];
-    for (const {from,to} of rules) {
-      const valid=p=>Array.isArray(p) && p.length>=2 && p[0]===unit &&
+    for (const {from,to,promoteTo} of rules) {
+      const valid=(p,min=2)=>Array.isArray(p) && p.length>=min && p[0]===unit &&
         p.every(name=>typeof name==='string' && name.trim());
       if (!valid(from) || (to!==null && !valid(to))) throw Error('Each path must start at the unit and end at a span.');
+      if (promoteTo!==undefined && (to!==null || !valid(promoteTo,1))) throw Error('Only a skipped span can specify a parent for its children.');
       let n=root;
       for (const name of from) {
         if (!n.children.has(name)) n.children.set(name,trie());
@@ -19,6 +20,7 @@
       if (n.target || n.skip) throw Error('A recorded path has two destinations.');
       n.target=to;
       n.skip=to===null;
+      n.promoteTo=promoteTo;
       changesPaths ||= to===null || from.length!==to.length || from.some((s,i)=>s!==to[i]);
     }
     return changesPaths || spec.only ? {root,only:!!spec.only} : null;
@@ -46,17 +48,17 @@
     for (let r=1;r<n;r++) {
       const p=f[5*r+1], flow=flows[r]=f[5*r+4]&1 ? r : flows[p];
       let parent=retained[p], name=names[f[5*r]];
-      const target=matches[r]?.target;
-      if (matches[r]?.skip || (!target && plan.only)) {retained[r]=parent;changed=true;continue;}
+      const rule=matches[r], target=rule?.target || rule?.promoteTo;
       if (target) {
+        const depth=rule.skip ? target.length : target.length-1;
         // Find the deepest common ancestor *occurrence*. Identical names from
         // another call must never capture this span.
         const ancestry=[];
         for (let at=parent;at;at=at.p) ancestry[at.depth]=at;
         let j=1;
-        while (j<target.length-1 && ancestry[j]?.name===target[j]) j++;
+        while (j<depth && ancestry[j]?.name===target[j]) j++;
         parent=ancestry[j-1];
-        for (;j<target.length-1;j++) {
+        for (;j<depth;j++) {
           const key=JSON.stringify([flow,target[j]]);
           const groups=parent.virtual ||= new Map();
           if (!groups.has(key)) groups.set(key,child(parent,target[j],-1,flow,Infinity,-Infinity));
@@ -64,6 +66,7 @@
         }
         name=target.at(-1);
       }
+      if (rule?.skip || (!target && plan.only)) {retained[r]=parent;changed=true;continue;}
       const start=f[5*r+2];
       retained[r]=child(parent,name,r,flow,start,Math.round((start+f[5*r+3])*1000)/1000);
       changed ||= parent!==retained[p] || name!==names[f[5*r]];

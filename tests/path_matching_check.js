@@ -44,3 +44,11 @@ assert(!promoted.rows.some(r=>r[0]==='R/Old'));
 const accepted=view({only:true,rules:[skip],admitted:[{from:['R','Old','A'],to:['R','A']}]});
 assert.deepEqual(accepted.rows,[['R',0,100],['R/A',1,10],['R/A',30,4]]);
 assert.throws(()=>compile({rules:[skip,skip]},'R'));
+
+const movedSkip={...skip,promoteTo:['R','Moved']};
+const moved=view({rules:[movedSkip]});
+assert.deepEqual(moved.rows.filter(r=>r[0]==='R/Moved/A'),[['R/Moved/A',1,10],['R/Moved/A',30,4]]);
+assert.deepEqual(view({rules:[{...skip,promoteTo:['R']}]}).rows,promoted.rows);
+assert.throws(()=>compile({rules:[{...skip,promoteTo:[]}]},'R'));
+assert.throws(()=>compile({rules:[{...skip,promoteTo:['S']}]},'R'));
+assert.throws(()=>compile({rules:[{...movedSkip,to:['R','X']}]},'R'));

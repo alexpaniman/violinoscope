@@ -216,7 +216,7 @@
       counts.set(u.g, (counts.get(u.g) || 0) + 1);
     for (const {id} of X.report.groups()) {
       const role = S.side[id], name = X.groupName(id), count = X.fmtInt(counts.get(id) || 0);
-      const excluded = S.tab==='profile' && S.prof==='compare' && !['left','right','off'].includes(role);
+      const excluded = (S.tab==='setup' || (S.tab==='profile' && S.prof==='compare')) && !['left','right','off'].includes(role);
       const color = role === 'off' ? X.T.faint : X.T[X.sideKey(id)];
       const symbol = glyph(role,color), title = name+' · '+X.report.roles[role]+'\n'+runsTitle(id);
       let row=datasetRows.get(id);

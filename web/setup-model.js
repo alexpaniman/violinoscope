@@ -70,16 +70,22 @@
       const spec=configFor(config,id), paths=review.paths.get(id);
       const rules=new Map((spec.rules||[]).map(r=>[key(r.from),r]));
       const admitted=new Map((spec.admitted||[]).map(r=>[key(r.from),r]));
+      const parent=leaf.path.slice(0,-1);
+      const rebase=path=>[...(to || parent),...path.slice(leaf.path.length)];
       // Descendants inherit their parent's translation. Rewrite only explicit
       // exceptions, including an entry that creates a virtual ancestor.
       for (const [k,r] of paths) {
+        const rule=rules.get(k);
+        if (rule?.promoteTo && inside(rule.promoteTo,leaf.path))
+          rules.set(k,{...rule,promoteTo:rebase(rule.promoteTo)});
         if (!r.to || !inside(r.to,leaf.path)) continue;
         const isLeaf=r.to.length===leaf.path.length;
         if (!isLeaf && !rules.has(k) && !admitted.has(k)) continue;
-        const dest=to===null && isLeaf ? null :
-          [...(to || leaf.path.slice(0,-1)),...r.to.slice(leaf.path.length)];
+        const dest=to===null && isLeaf ? null : rebase(r.to);
         if (key(dest)===r.dest) continue;
         const record={from:r.from,to:dest};
+        // Skipping a translated node keeps its children under the displayed parent.
+        if (!dest && key(parent)!==key(r.parent)) record.promoteTo=parent;
         if (isLeaf || rules.has(k)) {rules.set(k,record);admitted.delete(k);}
         else admitted.set(k,record);
       }

@@ -36,14 +36,31 @@
   // Index the recording as chunks arrive. Switching fills then visits each
   // distinct path once, regardless of the number of compilations in the report.
   const recordings=new Map();
+  let filtered=null;
+  function index(indexed,c,j,u) {
+    const id=dataset(u);
+    if (!indexed.has(id)) indexed.set(id,{children:new Map()});
+    addTree(indexed.get(id),c.trees[j],c.names,u.g);
+  }
   X.on('chunk',k=>{
+    filtered=null;
     const c=X.recordedChunk(k);
-    c.trees.forEach((source,j)=>{
-      const u=X.data.units[k*X.meta.chunk+j], id=dataset(u);
-      if (!recordings.has(id)) recordings.set(id,{children:new Map()});
-      addTree(recordings.get(id),source,c.names,u.g);
-    });
+    c.trees.forEach((_,j)=>index(recordings,c,j,X.data.units[k*X.meta.chunk+j]));
   });
+  // Reuse the full index for rule edits. Only the preview follows the duration filter.
+  function inRange(range) {
+    if (!range) return recordings;
+    const [lo,hi]=range;
+    if (filtered?.lo===lo && filtered.hi===hi) return filtered.paths;
+    const paths=new Map();
+    X.data.units.forEach((u,i)=>{
+      if (u.ms<lo || u.ms>hi) return;
+      const c=X.recordedChunk(Math.floor(i/X.meta.chunk));
+      if (c) index(paths,c,i%X.meta.chunk,u);
+    });
+    filtered={lo,hi,paths};
+    return paths;
+  }
   function addTree(root,t,names,group) {
     const f=t.rows, stack=[];
     for (let r=0;r<f.length/5;r++) {
@@ -58,17 +75,17 @@
       row.groups.set(group,(row.groups.get(group) || 0)+f[5*r+3]);
     }
   }
-  function review(config,roles) {
+  function review(config,roles,range=null) {
     const paths=new Map(), presence=new Map(), counts=[0,0,0,0], members=[new Set(),new Set()];
     // A recorded path can occur in multiple display groups in the same input.
-    for (const [id,root] of recordings) {
+    for (const [id,root] of inRange(range)) {
       const spec=Object.hasOwn(config,id) ? config[id] : {};
       const rules=new Map([...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])]
-        .map(r=>[JSON.stringify(r.from),r.to]));
+        .map(r=>[JSON.stringify(r.from),r]));
       const entries=new Map();
       paths.set(id,entries);
       function visit(n,parent) {
-        const explicit=rules.has(n.key), to=explicit ? rules.get(n.key) :
+        const rule=rules.get(n.key), to=rule ? rule.to :
           spec.only && parent.length ? null : [...parent,n.name];
         let sides=0;
         const weights=[0,0];
@@ -85,8 +102,8 @@
           if ((previous & sides)===sides) break;
           presence.set(prefix,previous|sides);
         }
-        entries.set(n.key,{from:n.path,to,dest,sides,weights});
-        for (const child of n.children.values()) visit(child,to || parent);
+        entries.set(n.key,{from:n.path,parent,to,dest,sides,weights});
+        for (const child of n.children.values()) visit(child,to || rule?.promoteTo || parent);
       }
       for (const n of root.children.values()) visit(n,[]);
     }

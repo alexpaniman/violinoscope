@@ -145,8 +145,9 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 Open the **Setup** tab to see the union of paths in the left and right fills. Blue means
 left, orange means right, and gray means both. A match requires the same full path.
-Setup uses all queries in each selected dataset. Rules use the dataset ID and the exact
-recorded path. The original recording is retained in the report.
+The graph and unmatched count follow the query time filter. Path rules apply to all queries
+in each affected dataset. Each rule uses a dataset ID and an exact recorded path.
+The report keeps the original recording.
 
 Drag a slab onto a path of another color in a sibling branch. The target can be several
 levels deeper. The rule maps the source to the target’s full path, and its children follow it.
@@ -155,17 +156,21 @@ parent levels in one translation. To move a leaf across
 a wrapper, select the wrapper, then Shift-click the leaf. You can also use **Select chain**
 and tap the leaf. Drop the selection in a sibling branch of the wrapper, or choose **Merge into**.
 Only the leaf and its descendants move. Other children of the wrapper keep their paths.
+The merge menu lists paths with the same leaf name first. Type part of a path to filter
+the list. Use the arrow keys and Enter to select a destination. Press Escape to cancel a drag.
 
 Select a slab to rename it. Use **Merge into → Enter full path** to add a missing parent.
 Press Backspace or choose **Skip** to remove the slab and
-promote its children. The unit root is fixed. Each edit updates the Setup graph.
+move its children to its visible parent. A rule with `"to": null` skips the path.
+If a previous rule moved the path, `promoteTo` can specify the new parent for its children.
+The unit root is fixed. Each edit updates the Setup graph.
 **Apply rules** updates all views. **Undo** restores the previous edit.
 The list below the graph shows each rule and its dataset. Remove a rule there to restore
 the recorded path. Double-click a frame to zoom, drag in the overview to select a range,
 or use **Find a path** to locate a narrow frame. **Fit** restores the whole graph.
 
 **Keep only matched paths** retains the unit, explicit translations, and paths shared by
-the selected fills when you enable it for a dataset. The report saves this set per dataset.
+the selected fills when you enable it for a dataset. Select both fills to enable this option. The report saves this set per dataset.
 A missing shared parent covers the union of its children's intervals.
 
 A report manifest can supply the same rules in a top-level field. For example:

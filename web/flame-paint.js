@@ -66,11 +66,12 @@
     }
   }
   function rows(ctx,chart,{d0,d1,xL,xR,y0,top,bottom},style,T) {
+    const rowHeight=style.rowHeight || ROWH;
     const scale=(xR-xL)/(d1-d0), X_=d=>xL+(d-d0)*scale, strip=style.strip;
     ctx.textBaseline='middle';
     ctx.font = `500 11px ${X.SANS}`;
-    const first=Math.max(0,Math.floor((top-y0)/ROWH));
-    for (let depth=first; depth<chart.levels.length && y0+depth*ROWH<=bottom; depth++) {
+    const first=Math.max(0,Math.floor((top-y0)/rowHeight));
+    for (let depth=first; depth<chart.levels.length && y0+depth*rowHeight<=bottom; depth++) {
       const line=chart.levels[depth] || [];
       let lo=0, hi=line.length, lastPixel=-Infinity;
       while (lo<hi) {
@@ -82,7 +83,7 @@
         const sx = X_(rc.x0), ex = X_(rc.x1);
         const bw = ex - sx;
         if (bw < 1) { const px = Math.floor(sx); if (px === lastPixel) continue; lastPixel = px; }
-        const y = y0 + rc.depth * ROWH;
+        const y = y0 + rc.depth * rowHeight;
 
         const node = rc.node, color = style.color(node,T);
         // Asynchronous spans hollow, as in the flame chart.
@@ -95,16 +96,16 @@
             const tint=T.cols[part] ?? T.unowned;
             ctx.fillStyle=hollow ? shade(T,tint) : tint;
             const left=X_(a), right=Math.min(sx+width,X_(b));
-            if (right>left) ctx.fillRect(left,y,bw<1 ? 1 : right-left,ROWH-1);
+            if (right>left) ctx.fillRect(left,y,bw<1 ? 1 : right-left,rowHeight-1);
           });
         } else {
           ctx.fillStyle = fill;
-          ctx.fillRect(sx,y,width,ROWH-1);
+          ctx.fillRect(sx,y,width,rowHeight-1);
         }
-        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), ROWH - 2.2); }
+        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), rowHeight - 2.2); }
         if (node.name===style.selected && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
-          ctx.strokeRect(sx+.75,y+.75,bw-2.5,ROWH-2.5);
+          ctx.strokeRect(sx+.75,y+.75,bw-2.5,rowHeight-2.5);
         }
         // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
         // for its name has it after the bar.
@@ -112,11 +113,11 @@
         const tx = Math.max(sx, xL) + 4, room = Math.min(ex, xR) - tx - 3;
         if (node.async && node.depth === 0 && X.textWidth(label, 11, 500) > room) {
           ctx.fillStyle = T.muted;
-          ctx.fillText(label, Math.max(ex, xL) + 6, y + ROWH / 2);
+          ctx.fillText(label, Math.max(ex, xL) + 6, y + rowHeight / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t && strip) barText(ctx,t,tx,y+ROWH/2,fill);
-          else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+ROWH/2); }
+          if (t && strip) barText(ctx,t,tx,y+rowHeight/2,fill);
+          else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+rowHeight/2); }
         }
         ctx.globalAlpha = 1;
         style.frame?.(rc,sx,ex,y);
