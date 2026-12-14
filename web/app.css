@@ -720,8 +720,9 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .picker-key::before { content:''; width:10px; height:10px; border-radius:2px; background:var(--picker-covered); }
 .picker-plot { position:relative; margin:3px 0; }
 .picker-slab { position:absolute; box-sizing:border-box; height:22px; min-width:0; padding:0; text-indent:3px; border:0;
-  box-shadow:inset -1px 0 var(--surface); color:var(--ink); font:11px var(--sans); text-align:left;
+  color:var(--ink); font:11px var(--sans); text-align:left;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.picker-join { position:absolute; pointer-events:none; width:1px; height:22px; transform:translateX(-50%); background:var(--surface); }
 .picker-slab.narrow span { visibility:hidden; }
 .picker-slab[aria-disabled=true] { cursor:default; }
 .picker-slab[aria-pressed=true],.picker-slab:focus-visible { outline:2px solid var(--picker-side); outline-offset:-2px; }

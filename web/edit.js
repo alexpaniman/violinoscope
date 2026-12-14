@@ -471,7 +471,7 @@
     }
     const plotWidth=Math.max(1,list.clientWidth-10)*graphZoom;
     let levels=0;
-    const slabs=[];
+    const slabs=[], joins=[], previous=[];
     selectable=[];
     for (const {row,x0,x1,depth,paint,share,detail} of graphBars) {
       const r=byRoute.get(row.route);
@@ -479,6 +479,9 @@
       const left=(x0-lo)/(hi-lo)*plotWidth, w=(x1-x0)/(hi-lo)*plotWidth;
       const start=Math.max(0,left), end=Math.min(plotWidth,left+w);
       if (end-start<1) continue;
+      if (end-start>3 && previous[depth]===x0)
+        joins.push('<i class="picker-join" style="left:'+start+'px;top:'+(depth*23)+'px"></i>');
+      previous[depth]=end-start>3 ? x1 : null;
       if (r.id) selectable.push(r.route);
       levels=Math.max(levels,depth+1);
       const title=r.label+' · '+X.fmtPct(share)+' covered'+(detail?'\n'+detail:'')+(r.conflict?' · '+r.conflict:r.existingId?' · Already added':'');
@@ -487,7 +490,7 @@
         aria-disabled="${!r.id}" aria-pressed="${ticked.has(r.route)}" style="left:${start}px;top:${depth*23}px;width:${end-start}px;background:${paint};background-size:${w}px 100%;background-position:${left-start}px 0"><span>${esc(r.label)}</span></button>`);
     }
     list.querySelector('.add-rows').innerHTML=slabs.length
-      ? '<div class="picker-plot" style="width:'+plotWidth+'px;height:'+levels*23+'px">'+slabs.join('')+'</div>'
+      ? '<div class="picker-plot" style="width:'+plotWidth+'px;height:'+levels*23+'px">'+slabs.join('')+joins.join('')+'</div>'
       : '<p class="add-none">'+(rows.length?'These paths have no visible duration. Use Tree to select them.':query?'No matches':'No further spans in this scope')+'</p>';
   }
   function syncSelection() {

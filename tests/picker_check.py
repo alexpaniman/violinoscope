@@ -94,8 +94,16 @@ async def check_graph(page,menu):
     assert paint[1:] == ['var(--picker-teal)','var(--picker-violet)'],paint
     assert 'var(--picker-teal) 0% 50%' in paint[0] and 'var(--picker-violet) 50% 100%' in paint[0],paint
     assert await slab('Alpha').first.get_attribute('aria-disabled')=='true'
+    async def check_join():
+        a,b=sorted([await left.bounding_box(),await slab('Right').bounding_box()],key=lambda rect:rect['x'])
+        joins=await menu.locator('.picker-join').evaluate_all('els=>els.map(e=>e.getBoundingClientRect().toJSON())')
+        line,=[j for j in joins if abs(j['y']-a['y'])<.1]
+        assert abs(a['x']+a['width']-b['x'])<.1
+        assert abs(line['x']+line['width']/2-b['x'])<.1
+    await check_join()
     width=(await left.bounding_box())['width']
     await menu.get_by_role('button',name='Zoom in',exact=True).click()
+    await check_join()
     assert abs((await left.bounding_box())['width']-2*width)<3
     await menu.get_by_role('button',name='Zoom out',exact=True).click()
     # Pinch/Control+wheel anchors the point under the cursor. A drag pans

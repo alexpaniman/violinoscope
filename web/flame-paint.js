@@ -65,8 +65,38 @@
       x = end;
     }
   }
+  // Color changes and frame boundaries share a device-pixel grid. Only touching
+  // frames on the same row get a separator. Recorded rows can arrive in either order.
+  function frameEdges(ctx) {
+    const {a:density,e:offset}=ctx.getTransform(), width=ctx.canvas.width;
+    const pixel=x=>Math.ceil(x*density+offset-.5);
+    const css=x=>(x-offset)/density;
+    const snap=x=>css(pixel(x));
+    const ends=new Set();
+    let lines;
+    function edge(row,x,side,y,h) {
+      if (x<=0 || x>=width) return;
+      // A start and an end have opposite signs at the same row and column.
+      const key=side*(row*width+x);
+      if (ends.has(-key)) {
+        (lines ||= new Path2D()).rect(css(x)-.5,y,1,h);
+      } else ends.add(key);
+    }
+    function add(row,left,right,y,h) {
+      // Keep short events visible, including isolated single-pixel ticks.
+      if (right-left<=3*density) return;
+      edge(row,left,1,y,h);
+      edge(row,right,-1,y,h);
+    }
+    function draw(background) {
+      if (!lines) return;
+      ctx.fillStyle=background;
+      ctx.fill(lines);
+    }
+    return {density,offset,pixel,css,snap,add,draw};
+  }
   function rows(ctx,chart,{d0,d1,xL,xR,y0,top,bottom},style,T) {
-    const rowHeight=style.rowHeight || ROWH;
+    const rowHeight=style.rowHeight || ROWH, edges=frameEdges(ctx);
     const scale=(xR-xL)/(d1-d0), X_=d=>xL+(d-d0)*scale, strip=style.strip;
     ctx.textBaseline='middle';
     ctx.font = `500 11px ${X.SANS}`;
@@ -82,30 +112,32 @@
         const rc=line[k];
         const sx = X_(rc.x0), ex = X_(rc.x1);
         const bw = ex - sx;
-        if (bw < 1) { const px = Math.floor(sx); if (px === lastPixel) continue; lastPixel = px; }
+        const x0=edges.pixel(sx), x1=edges.pixel(ex);
+        if (x1===x0) { if (x0===lastPixel) continue; lastPixel=x0; }
         const y = y0 + rc.depth * rowHeight;
 
         const node = rc.node, color = style.color(node,T);
         // Asynchronous spans hollow, as in the flame chart.
         const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color,T.bg,.8) : color;
         ctx.globalAlpha = style.dim != null && node.name !== style.dim ? 0.3 : 1;
-        const width=Math.max(1,bw-(bw>3 ? 1 : 0));
+        edges.add(depth,x0,x1,y,rowHeight-1);
         if (strip) {
           const start=Math.max(rc.x0,d0), end=Math.min(rc.x1,d1);
           visitStrip(strip,start,end,(a,b,part)=>{
             const tint=T.cols[part] ?? T.unowned;
             ctx.fillStyle=hollow ? shade(T,tint) : tint;
-            const left=X_(a), right=Math.min(sx+width,X_(b));
-            if (right>left) ctx.fillRect(left,y,bw<1 ? 1 : right-left,rowHeight-1);
+            const left=edges.snap(X_(a)), right=edges.snap(X_(b));
+            if (right>left) ctx.fillRect(left,y,right-left,rowHeight-1);
+            else if (x1===x0) ctx.fillRect(left,y,1/edges.density,rowHeight-1);
           });
         } else {
           ctx.fillStyle = fill;
-          ctx.fillRect(sx,y,width,rowHeight-1);
+          ctx.fillRect(edges.css(x0),y,Math.max(1,x1-x0)/edges.density,rowHeight-1);
         }
-        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), rowHeight - 2.2); }
+        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), rowHeight - 2.2); }
         if (node.name===style.selected && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
-          ctx.strokeRect(sx+.75,y+.75,bw-2.5,rowHeight-2.5);
+          ctx.strokeRect(sx+.75,y+.75,bw-1.5,rowHeight-2.5);
         }
         // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
         // for its name has it after the bar.
@@ -123,7 +155,8 @@
         style.frame?.(rc,sx,ex,y);
       }
     }
+    edges.draw(T.bg);
   }
 
-  X.flamePaint={rows,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
+  X.flamePaint={rows,frameEdges,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
 })();

@@ -605,7 +605,7 @@
     ctx.globalAlpha=1;
     if (strip.outlines) { ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;ctx.stroke(strip.outlines); }
   }
-  function sampleUnit(strip,sp,i,start,stop,a,scale) {
+  function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
     const {width,density,offset,first,last}=strip, {flat,flow}=sp;
     const pxPerUs=scale*density/1000, origin=a*density+offset;
     const through=S.slabColors.timeline === 'through';
@@ -616,8 +616,9 @@
       const d=flow.depth[r];
       if (flow.root[r] || d<first || d>=last) continue;
       const begin=flat[r*5+2], dur=flat[r*5+3], sx=origin+begin*pxPerUs, bw=dur*pxPerUs;
-      let left=Math.max(start,Math.ceil(sx-.5));
-      let right=Math.min(stop,Math.ceil(sx+bw-(bw>3*density ? density : 0)-.5));
+      const x0=Math.ceil(sx-.5), x1=Math.ceil(sx+bw-.5);
+      if (x1-x0>3*density) edges.add(d,x0,x1,strip.y0+(d-first)*ROWH,ROWH-1);
+      let left=Math.max(start,x0), right=Math.min(stop,x1);
       const tick=right<=left;
       if (tick) {
         // Keep isolated subpixel events visible. A real sample takes precedence in a shared pixel.
@@ -658,8 +659,7 @@
     const root = T.flameRoot;
     const dim = S.name !== null, through = S.slabColors.timeline === 'through';
     const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
-    const transform=ctx.getTransform(), density=transform.a, offset=transform.e;
-    const pixel=x=>Math.ceil(x*density+offset-.5);
+    const edges=P.frameEdges(ctx), {density,offset,pixel,css,snap}=edges;
     let strip, asyncTicks;
     function flushTicks() {
       if (!asyncTicks) return;
@@ -694,7 +694,7 @@
             strip=prepareStrip(l,firstDepth,Math.min(l.depth,lastDepth),density,offset);
             hot.strips.push(strip);
           }
-          sampleUnit(strip,sp,i,left,right,a,scale);
+          sampleUnit(strip,sp,i,left,right,a,scale,edges);
         }
         if (!sp.flow.asyncRows.length || !lanes || lanes.head>=H) continue;
       }
@@ -737,7 +737,9 @@
           const color = s.depth === 0 ? root : part >= 0 ? T.cols[part] : async && through ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
           if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
-          const start=Math.max(sx,xL), stop=Math.min(xR,ex-(bw>3 ? 1 : 0));
+          const x0=pixel(sx), x1=pixel(ex);
+          edges.add(row-1,x0,x1,y,h);
+          const start=Math.max(css(x0),xL), stop=Math.min(css(x1),xR);
           if (!through && bw>=1 && stop>start) {
             ctx.fillStyle=fill; ctx.fillRect(start,y,stop-start,h);
           } else if (bw>=1 && stop>start) {
@@ -753,15 +755,15 @@
               until=end;
             };
             X.layout.colors.visit(i,r,(start-a)*1000/scale,(stop-a)*1000/scale,(lo,hi,part)=>{
-              extend(Math.min(stop,a+lo*scale/1000),fill);
-              extend(Math.min(stop,a+hi*scale/1000),hollow ? shade(T,T.cols[part]) : T.cols[part]);
+              extend(Math.min(stop,snap(a+lo*scale/1000)),fill);
+              extend(Math.min(stop,snap(a+hi*scale/1000)),hollow ? shade(T,T.cols[part]) : T.cols[part]);
             },sp);
             extend(stop,fill);
             if (until>from) {ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
           } else if (bw<1) {
             ctx.fillStyle=fill;ctx.fillRect(sx,y,Math.max(1/density,bw),h);
           }
-          if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 2.2), h - 1.2); }
+          if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), h - 1.2); }
           if (Math.min(ex,xR)-Math.max(sx,xL)>26 && h>=11) {
             let tx = Math.max(sx, xL) + 4;
             const label = s.depth === 0 ? `${data.units[i].l} · ${X.fmtMs(s.dur)}` : s.name;
@@ -788,7 +790,8 @@
         const u = data.units[i];
         ctx.globalAlpha = fade;
         ctx.fillStyle = root;
-        ctx.fillRect(a, l.y0, Math.max(1, w - 1), ROWH - 1);
+        edges.add(0,pixel(a),pixel(b),l.y0,ROWH-1);
+        ctx.fillRect(snap(a),l.y0,Math.max(1,snap(b)-snap(a)),ROWH-1);
         for (let k = 0; k < X.NC; k++) {
           const d = X.depthIdx[k] + 1;
           if (d >= ROWS) continue;
@@ -798,7 +801,8 @@
           for (let q = 0; q < f.length; q += 2) {
             const fa = pos + f[q], fb = fa + f[q + 1];
             pos = fb;
-            ctx.fillRect(a + fa / X.GRID * w, l.y0 + d * ROWH, Math.max(1, (fb - fa) / X.GRID * w - 1), ROWH - 1);
+            const left=snap(a+fa/X.GRID*w), right=snap(a+fb/X.GRID*w);
+            ctx.fillRect(left,l.y0+d*ROWH,Math.max(1,right-left),ROWH-1);
           }
         }
         hot.bars.push({ i, x0: a, x1: b, y0: l.y0, y1: l.y0 + ROWS * ROWH, r: -1 });
@@ -812,6 +816,7 @@
       paintStrip(strip,T,root);
       ctx.globalAlpha=1;
     }
+    edges.draw(T.bg);
   }
 
   function paintHeavy(top, T) {

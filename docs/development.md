@@ -25,6 +25,7 @@ python3 tests/flows_check.py
 python3 tests/causal_check.py
 python3 tests/profiler_check.py
 python3 tests/flame_check.py
+python3 tests/separator_check.py
 python3 tests/navigation_check.py
 python3 tests/leaf_check.py
 python3 tests/picker_check.py
