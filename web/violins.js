@@ -1013,6 +1013,6 @@
     // Stop reading strips from the previous layout even without a render.
     if (G && G.layoutVersion!==X.layout.version) pendingDots=null;
   }
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, invalidate, get zoomed() { return Z.z > 1; }, get G() { return G; },
-    closeMenu, get menuOpen() { return menuId !== null; } };
+  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit,
+    nameAt, redrawDots, invalidate, closeMenu, get zoomed() { return Z.z > 1; }, get G() { return G; } };
 })();
