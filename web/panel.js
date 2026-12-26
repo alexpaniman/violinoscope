@@ -72,6 +72,7 @@
       else if (act.dataset.act === 'reset') { closeCard(); X.layout.fresh(); }
       else if (act.dataset.act === 'saved') { closeCard(); X.layout.reset(); }
       else if (act.dataset.act === 'callers') { const name = X.layout.spanNames(id)[0]; closeCard(); X.spans.pick(name); X.go('profile', 'callers'); }
+      else if (act.dataset.act === 'paths') X.setup.findName(X.layout.spanNames(id)[0]);
       else if (act.dataset.act === 'split') { closeCard(); X.layout.ungroup(id); }
       else if (act.dataset.act === 'rename' || act.dataset.rename !== undefined) {
         const h = card.querySelector('h3');
@@ -181,14 +182,15 @@
     const where = (!root && col.second ? ['<span>Projections</span>'] : [])
       .concat(crumbs.flatMap((p) => [...skipped(data.columns[p].id), `<button type="button" data-open-part="${esc(data.columns[p].id)}">${esc(data.columns[p].label)}</button>`]))
       .concat(root ? [] : skipped(col.id));
-    // Its one span name, also when merged from spans of one name: what calls it and what it calls, in Spans.
-    const names = root ? [] : X.layout.spanNames(col.id);
+    // Cross-view links follow the selector, even if the violin has a
+    // custom label. A group or synthetic remainder has no single call.
+    const names = root || X.layout.isRest(col.id) ? [] : X.layout.spanNames(col.id);
+    const name=names.length===1 && names[0]!==window.ViolinTree.GAP ? names[0] : null;
     const tools = root ? [] : [
       !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
       !X.layout.isRest(col.id) ? colorMenu(col.id) : '',
       col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
-      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`,
-      names.length === 1 ? `<button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(names[0])} in the flame graph">View callers</button>` : ''];
+      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`];
     const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
     let html = `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
       + (tools.some(Boolean) ? `<div class="card-tools">${tools.join('')}</div>` : '')
@@ -199,6 +201,10 @@
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
+      if (name && X.layout.hasName(name)) {
+        html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
+          `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} in the path editor">Find in Setup</button></div>`;
+      }
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;

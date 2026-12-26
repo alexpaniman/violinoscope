@@ -29,7 +29,7 @@
         '" aria-label="'+esc(title+' · '+values)+'"><span class="setup-path-label"><span>'+esc(n.name)+'</span><small dir="rtl"><bdi>'+esc(parent)+'</bdi></small></span>'+
         '<span>'+time(n,0)+'</span><span>'+time(n,1)+'</span></button>');
     }
-    body.innerHTML=rows.join('') || '<p>'+(input.value.trim() ? 'No path matches this search.' : 'No unmatched paths in this comparison.')+'</p>';
+    body.innerHTML=rows.join('') || '<p>'+(input.value.trim() ? 'No matching paths in this preview. Check the search, datasets and duration range.' : 'No unmatched paths in this comparison.')+'</p>';
     if (rows.length && !body.querySelector('[tabindex="0"]')) body.firstElementChild.tabIndex=0;
     if (focused && rows.length) body.querySelector('[tabindex="0"]').focus({preventScroll:true});
   }
@@ -79,8 +79,15 @@
     model=rendered=selected=null;
     items=results=[];
   }
-  function bind(graph,review,onChoose) {
-    if (model===graph) return;
+  function bind(graph,review,onChoose,name) {
+    if (name) {
+      input.value='"'+name+'"';
+      searchOnly=false;
+    }
+    if (model===graph) {
+      if (name) filter(false);
+      return;
+    }
     model=graph;choose=onChoose;
     items=graph.items;
     // The groups on the two sides can come from the same input dataset.
@@ -145,11 +152,19 @@
   }
   all.onclick=()=>show(false);
   unmatched.onclick=()=>show(true);
-  $('setup-jump-find').onclick=()=>{
+  function focusSearch() {
     input.focus({preventScroll:true});
     input.select();
     input.closest('.setup-browse').scrollIntoView({block:'start'});
-  };
+  }
+  $('setup-jump-find').onclick=focusSearch;
+  function focusMatch() {
+    if (!items.length) return;
+    // Never guess a caller when a name occurs in multiple branches.
+    if (results.length!==1) return focusSearch();
+    focus(0);
+    choose(results.at(0),false);
+  }
   // Begin a search across all paths. The user can then narrow the results
   // without losing the query, including when searching for a recorded alias.
   input.oninput=()=>filter(true);
@@ -176,5 +191,5 @@
     input.closest('.setup-browse').scrollIntoView({block:'start'});
     if (results.length) focus(cursor);
   }
-  X.setupPaths={bind,highlight,reveal,reset,release,returnToList};
+  X.setupPaths={bind,highlight,reveal,focusMatch,reset,release,returnToList};
 })();

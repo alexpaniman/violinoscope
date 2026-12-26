@@ -16,6 +16,7 @@
     ]],
     ['setup','Setup',[
       ['Click a path','Select it to rename, merge or skip it'],
+      ['Find a path','Use double quotes for an exact span name. A violin’s detail card can open this search.'],
       [key('Shift')+' + click','Extend a selection to an ancestor or descendant'],
       [key('F2'),'Edit the selected path’s name'],
       [key('Enter'),'Preview the new name'],

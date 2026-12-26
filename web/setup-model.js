@@ -68,6 +68,16 @@
   // Renaming a parent can change hundreds of thousands of descendants.
   // Do not materialize or cache a full path string for each one.
   function search(graph,value) {
+    // Quoted names address the span itself, wherever it was called.
+    // Keep literal slashes and internal quotes, including in an old name.
+    if (value.length>=2 && value[0]==='"' && value.at(-1)==='"') {
+      const name=value.slice(1,-1), hits=new Uint8Array(graph.nodes.length);
+      for (const n of graph.items) if (n.name===name) hits[n.index]=1;
+      for (const {recording,renamed,targets} of graph.aliases) {
+        for (const i of renamed) if (recording.nodes[i].name===name) hits[targets[i].index]=1;
+      }
+      return {hits};
+    }
     const q=value.toLowerCase(), hits=matching(graph.nodes,q);
     const path=q.includes('/') && parsePath(value);
     let exact=path && graph.find(path);

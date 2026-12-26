@@ -91,11 +91,38 @@ async def rename_cases(browser, folder, errors):
     }""")
     assert all(checks),checks
     await page.evaluate("TX.S.side.C='right';TX.render()")
-    await page.click('#open-setup')
-    await page.fill('#setup-find','Request / Common')
+    # Follow the selector from a labeled violin into a cold Setup preview.
+    # A single matching path can be selected immediately, even when shared.
+    await page.evaluate("""()=>{
+      const common=TX.layout.configuredChildren(TX.ROOT)[0];
+      TX.layout.rename(common,'Common phase');
+      TX.openCard(common,{left:100});
+    }""")
+    await page.get_by_role('button',name='Find in Setup').click()
+    await page.wait_for_function('!TX.setup.preparing')
+    assert await page.input_value('#setup-find')=='"Common"'
+    assert await page.input_value('#setup-name')=='Common'
+    assert await page.get_attribute('#setup-all','aria-pressed')=='true'
     await page.fill('#setup-name','Read / write')
     await page.press('#setup-name','Enter')
-    assert '“Common” will have no matching spans' in await page.inner_text('#setup-phases')
+    assert '“Common phase” will have no matching spans' in await page.inner_text('#setup-phases')
+    # Going back and finding a repeated span keeps the draft intact and
+    # lets the reader choose a caller instead of picking one arbitrarily.
+    await page.click('[data-tab=violins]')
+    await page.evaluate("""()=>{
+      const [sql]=TX.layout.add(['~pick:SQL'],TX.ROOT);
+      TX.openCard(sql,{left:100});
+    }""")
+    await page.get_by_role('button',name='Find in Setup').click()
+    assert await page.input_value('#setup-find')=='"SQL"'
+    assert await page.locator('.setup-path-row').count()==2
+    assert await page.is_hidden('#setup-actions')
+    assert await page.locator('.setup-path-row[aria-pressed=true]').count()==0
+    assert await page.evaluate('TX.setup.dirty')
+    for query in ('"Common"', '"Read / write"'):
+        await page.fill('#setup-find',query)
+        assert await page.locator('.setup-path-row').count()==1
+        assert 'Read / write' in await page.locator('.setup-path-row').inner_text()
     await page.fill('#setup-find','Request / Common')
     assert await page.input_value('#setup-name')=='Read / write'
     await page.fill('#setup-find','Read / write')

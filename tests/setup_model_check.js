@@ -15,6 +15,14 @@ const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
   assert.deepEqual(ordered('left',false),[3,2,1,0]);
   assert.deepEqual(ordered('right',true),[2,0,3,1]);
 }
+{
+  const nodes=[{index:0,name:'Request'},{index:1,name:'Foo'},
+    {index:2,name:'foo'},{index:3,name:'call / "Foo"'}];
+  const graph={nodes,items:nodes.slice(1),aliases:[]};
+  const match=value=>Array.from(M.search(graph,value).hits);
+  assert.deepEqual(match('"Foo"'),[0,1,0,0]);
+  assert.deepEqual(match('"call / "Foo""'),[0,0,0,1]);
+}
 const names=['Request','Wrapper','Parse','SQL','Old','Zero','Leaf'];
 const trees=[
   [0,-1,0,100,0, 1,0,3,95,0, 2,1,1,15,0, 2,1,20,10,0, 5,0,100,0,0],

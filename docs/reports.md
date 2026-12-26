@@ -145,6 +145,8 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 Use **Setup** when two recordings describe the same work with different names or wrappers. A match means that every name from the unit to the span agrees. The badge counts paths found on just one side of the current comparison. Some differences are real changes in the work. Leave those unmatched.
 
+To investigate a particular violin, open its detail card and choose **Find in Setup**. This works for a single recorded name, even if you changed the violin’s label. A unique path opens directly. When a name appears under several callers, pick a row to review the context. You can also type a name in double quotes, such as `"Frontend"`, to get the same case-sensitive search. An unquoted search includes descendants.
+
 1. Choose left and right fills in the dataset menu. Outlines and dots are excluded from matching. The graph shows left-only paths in blue, right-only paths in orange and shared paths in gray. One fill is enough to rename, move or skip spans.
 2. Start with **Unmatched**. The longest total durations come first. Click either dataset heading to rank paths by that side alone. Click again to reverse the order. Times include child calls. A recorded zero sorts before a dash, which means no observations on that side. **Find a path** searches both current and original names, including paths narrower than a pixel. Use **Unmatched** again to narrow the results.
 3. Choose a bar or row. The editor shows the selected path, total time on each side and the datasets the rule will affect. A rule applies to every run in the named dataset, including all groups from the same input. The duration filter limits the preview.

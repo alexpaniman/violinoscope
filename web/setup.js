@@ -7,7 +7,7 @@
   const stacked=matchMedia('(max-width:800px)');
   let saved=null,draft=null,roles='',review,committed,graph,selection=[],win=[0,1];
   let delta,dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null,tap=null;
-  let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null, fromList=false;
+  let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null, requestedName=null, fromList=false;
   const history=[],future=[];
   function showLoading(show) {
     if (show===!loading.hidden) return;
@@ -19,7 +19,7 @@
   function status() {
     if (!X.layout.ready) return;
     const active=X.alignment.spec, fills=X.viewKey();
-    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=null;showLoading(false);}
+    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=requestedName=null;showLoading(false);}
     if (!busy && active!==saved) {
       saved=draft=active;history.length=future.length=0;dirty=false;delta=null;committed=null;
       selection=[];focusPath=null;extend=false;invalidate();
@@ -324,7 +324,7 @@
       else if (focusPath) reveal(focusPath);
       else win=[0,1];
     }
-    X.setupPaths.bind(graph,review,browse);
+    X.setupPaths.bind(graph,review,browse,requestedName);
     if (listed!==graph || listedVersion!==X.layout.version) {
       listed=graph;
       listedVersion=X.layout.version;
@@ -333,6 +333,19 @@
     }
     controls();frames();mark();
     if (restore && focusPath) scrollToFrame(focusPath);
+    if (requestedName && !busy) {
+      requestedName=null;
+      X.setupPaths.focusMatch();
+    }
+  }
+  // A phase can refer to several call paths. Open the current draft,
+  // keeping its rules, and wait for its path list before searching.
+  function findName(name) {
+    selection=[];focusPath=null;extend=false;win=[0,1];
+    $('setup-custom').hidden=true;
+    note('');
+    requestedName=name;
+    X.go('setup');
   }
   const {button:hit,frame}=chart;
   function keydown(e) {
@@ -543,6 +556,6 @@
       stage(M.strict(draft,el.dataset.id,el.checked,review),null,'Path filter changed.');
     };
   }
-  X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown,apply,
+  X.setup={init,render,status,model,findName,setWindow,window:()=>win,drawMini,key:keydown,apply,
     get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending;}};
 })();
