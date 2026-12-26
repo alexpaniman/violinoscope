@@ -211,4 +211,24 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
     for (const i of [0,cursor,24123,expected.length-1]) assert.equal(results.at(i),expected[i]);
   }
 }
+{
+  // Reloading a saved rule needs the original calls, even if the active
+  // summary exposes only the new names. Yield inside one very long unit.
+  const n=70000, calls=new Int32Array(5*(n+3));
+  calls.set([0,-1,0,n,0, 1,0,0,n,0, 2,0,0,n,0]);
+  for (let r=0;r<n;r++) calls.set([3,1+r%2,r,r%2,0],5*(r+3));
+  const second=[0,-1,0,10,0, 1,0,0,10,0, 3,1,1,4,0];
+  X.NU=2;
+  X.data={units:[{g:'a',k:0,ms:n/1000},{g:'b',k:0,ms:.01}]};
+  X.recordedChunk=()=>({trees:[{rows:calls},{rows:second}],names});
+  const review=X.pathReview(()=>'One',()=>true), roles={a:'left',b:'right'};
+  const steps=review.steps({One:{rules:[skip]}},roles);
+  assert.equal(steps.next().done,false);
+  const result=finish(steps);
+  const sql=result.find(['Request','SQL']);
+  assert.deepEqual([sql.mask,sql.left,sql.right],[3,0,4]);
+  assert.equal(result.find(['Request','Parse','SQL']).left,n/2);
+  const right=review({One:{rules:[skip]}},roles,[0,.02]).find(['Request','SQL']);
+  assert.deepEqual([right.mask,right.left,right.right],[2,0,4]);
+}
 console.log(`Setup preview matched ${checked} applied path sets, including imports and filtered role changes`);

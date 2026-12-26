@@ -151,17 +151,31 @@
 
   // An imported mapping can already have moved a path. Read those inputs
   // once from the recording. Otherwise reuse the compact unit summaries.
-  function recordedTotals(root,c,j) {
-    const f=c.trees[j].rows, stack=[], totals=new Map();
-    for (let r=0;r<f.length/5;r++) {
-      const node=stack[r]=(stack[f[5*r+1]] || root).child(c.names[f[5*r]]);
+  function* recordedTotals(root,c,j,totals) {
+    const f=c.trees[j].rows, byRow=new Uint32Array(f.length/5), touched=[];
+    // Keep only integer path IDs per call. Parent rows precede children
+    // but siblings from different branches can be interleaved.
+    for (let r=0;r<byRow.length;r++) {
+      if (r && !(r&8191)) yield;
+      const p=f[5*r+1], parent=p<0 ? root : root.nodes[byRow[p]];
+      const node=parent.child(c.names[f[5*r]]);
       if (node.index<0) {
         node.index=root.nodes.length;
         root.nodes.push(node);
+        totals.push(-1);
       }
-      totals.set(node.index,(totals.get(node.index) || 0)+f[5*r+3]);
+      const id=byRow[r]=node.index;
+      if (totals[id]<0) {touched.push(id);totals[id]=0;}
+      totals[id]+=f[5*r+3];
     }
-    return {ids:Uint32Array.from(totals.keys()),dur:Float64Array.from(totals.values())};
+    const ids=Uint32Array.from(touched), dur=new Float64Array(ids.length);
+    for (let k=0;k<ids.length;k++) {
+      if (k && !(k&32767)) yield;
+      const id=ids[k];
+      dur[k]=totals[id];
+      totals[id]=-1;
+    }
+    return {ids,dur};
   }
   // Unit summaries use global path IDs. A recorded dataset has its own
   // parent-first node order, independent of any later rule application.
@@ -213,7 +227,7 @@
       const root=new Recorded(null);
       root.nodes=[];
       paths.set(id,root);
-      const translated=changes(id);
+      const translated=changes(id), original=translated ? [] : null;
       // Imported rules use raw source indices directly. Others may share
       // a global ID with another dataset but have different local indices.
       root.lookup=null;
@@ -223,9 +237,10 @@
         for (const i of indices) {
           const u=X.data.units[i];
           const {ids,dur}=translated
-            ? recordedTotals(root,X.recordedChunk(u.k),i-X.chunkStart(u.k))
+            ? yield* recordedTotals(root,X.recordedChunk(u.k),i-X.chunkStart(u.k),original)
             : X.layout.pathsOf(i);
           for (let j=0;j<ids.length;j++) {
+            if (j && !(j&32767)) yield;
             const k=ids[j];
             if (translated) root.nodes[k].count(group,dur[j]);
             else {
@@ -257,6 +272,7 @@
       const {seen,left,right}=totals.get(root);
       const times=bit===1 ? left : right;
       for (let j=0;j<ids.length;j++) {
+        if (j && !(j&32767)) yield;
         const k=root.local(ids[j]);
         seen[k]|=bit;
         times[k]+=dur[j];
