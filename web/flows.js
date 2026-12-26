@@ -7,7 +7,7 @@
   // where every endpoint fits exactly, including calls beyond the root.
   function* inspect(rows) {
     if (!rows?.length || rows.length%5) throw Error('A span row must have five fields.');
-    let ordered=true, compact=true, separate=false;
+    let ordered=true, compact=true, separate=false, missingPrerequisites=false;
     for (let j=0; j<rows.length; j+=5) {
       if (j && !(j&65535)) yield;
       const p=rows[j+1], a=rows[j+2], dur=rows[j+3];
@@ -17,44 +17,50 @@
         throw Error('Invalid span time.');
       if (j && a<rows[j-3]) ordered=false;
       if (j && (rows[j+4]&1)) separate=true;
+      if (rows[j+4]&8) missingPrerequisites=true;
       if (a<0 || !Number.isInteger(a) || !Number.isInteger(dur) || a+dur>0xffffffff) compact=false;
     }
-    return {ordered, separate, Time:compact ? Uint32Array : Float64Array};
+    return {ordered, separate, missingPrerequisites, Time:compact ? Uint32Array : Float64Array};
   }
 
   // Subtract the union of synchronous children from each parent's duration.
   // Advancing one cursor per parent handles overlaps without building a list
   // of children per span. Unordered inputs take one extra sort.
   function* selfTimes(rows, ordered, Time) {
-    const n=rows.length/5, selfUs=new Time(n), cursor=new Float64Array(n);
+    const n=rows.length/5, selfUs=new Time(n), cursor=new Float64Array(n).fill(-Infinity);
+    let outsideParent=false, overlappingSiblings=false;
     const order=ordered ? null : yield* X.rows.indexOrder(n,(a,b)=>rows[a*5+2]-rows[b*5+2]);
     const scale=Time===Uint32Array ? 1 : 1000;
     for (let r=0; r<n; r++) {
       if (r && !(r&65535)) yield;
-      cursor[r]=Math.round(rows[r*5+2]*scale);
       selfUs[r]=Math.round(rows[r*5+3]*scale);
     }
     for (let j=0; j<n; j++) {
       if (j && !(j&65535)) yield;
       const r=order ? order[j] : j, p=rows[5*r+1];
       if (p<0 || (rows[5*r+4]&1)) continue;
-      const a=Math.round(rows[5*r+2]*scale), end=Math.round(rows[5*p+2]*scale)+Math.round(rows[5*p+3]*scale);
-      const b=Math.min(end,a+Math.round(rows[5*r+3]*scale));
-      selfUs[p]-=Math.max(0,b-Math.max(cursor[p],a));
+      const start=Math.round(rows[5*p+2]*scale), end=start+Math.round(rows[5*p+3]*scale);
+      const a=Math.round(rows[5*r+2]*scale), b=a+Math.round(rows[5*r+3]*scale);
+      // Check raw intervals in time order. Only the part inside the
+      // parent counts towards coverage, including when a child outlasts it.
+      if (a<start || b>end) outsideParent=true;
+      if (b<=a) continue;
+      if (a<cursor[p]) overlappingSiblings=true;
+      selfUs[p]-=Math.max(0,Math.min(end,b)-Math.max(cursor[p],start,a));
       cursor[p]=Math.max(cursor[p],b);
     }
     if (scale!==1) for (let r=0; r<n; r++) {
       if (r && !(r&65535)) yield;
       selfUs[r]/=scale;
     }
-    return selfUs;
+    return {selfUs,outsideParent,overlappingSiblings};
   }
   // Large inputs can contain just one thread. Yield within each pass,
   // and cache only a complete flow table for the immutable recording.
   X.traceFlowSteps = function* (tree) {
     if (tree.timingSource) return yield* X.traceFlowSteps(tree.timingSource);
     if (cache.has(tree)) return cache.get(tree);
-    const f=tree.rows, {ordered,separate,Time}=yield* inspect(f), n=f.length/5, links=tree.links || [];
+    const f=tree.rows, {ordered,separate,Time,missingPrerequisites}=yield* inspect(f), n=f.length/5, links=tree.links || [];
     const start=new Uint8Array(n), main=new Uint8Array(n);
     // In a single flow all boundary flags and root indices are zero. The
     // exposed arrays are read-only for the lifetime of the recording.
@@ -88,8 +94,8 @@
       lo[r]=main[r] && p>=0 ? Math.max(a,lo[p]) : a;
       hi[r]=main[r] && p>=0 ? Math.min(b,hi[p]) : b;
     }
-    const selfUs=yield* selfTimes(f,ordered,Time);
-    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,ordered,selfUs};
+    const times=yield* selfTimes(f,ordered,Time);
+    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,ordered,missingPrerequisites,...times};
     cache.set(tree,result);
     return result;
   };

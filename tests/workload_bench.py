@@ -308,6 +308,26 @@ async def exercise(page, args):
         await click('clearTimelineUnit', 'button[data-clear][aria-label="Clear the selection"]')
         assert await page.evaluate('TX.S.sel===null && TX.S.name===null')
     await click('openWaterfall', '[data-tl=waterfall]')
+    if args.extended:
+        # A branch fold and a change to the whole depth limit use
+        # different row indexes. Exercise both before a scroll burst.
+        fold = await page.evaluate("""()=>{
+          const top=document.querySelector('.tl-head').getBoundingClientRect().bottom;
+          const buttons=Array.from(document.querySelectorAll('.tl-row [data-fold]')).filter(button=>{
+            const r=button.getBoundingClientRect();
+            return r.top>=top && r.bottom<=innerHeight;
+          });
+          return (buttons.find(b=>!b.closest('.root')) || buttons[0])?.dataset.fold;
+        }""")
+        if fold is not None:
+            button = f'.tl-row [data-fold="{fold}"]'
+            await click('foldBranch', button)
+            assert await page.locator(button).get_attribute('aria-expanded') == 'false'
+            await click('unfoldBranch', button)
+            assert await page.locator(button).get_attribute('aria-expanded') == 'true'
+            await click('foldLevel', '.tl-folds [data-level=less]')
+            await click('unfoldAll', '.tl-folds [data-level=all]')
+            assert await page.locator(button).get_attribute('aria-expanded') == 'true'
     await page.mouse.move(880, 400)
     before = await page.evaluate("document.querySelector('#timeline').scrollTop")
     await wheel('scrollWaterfall', 0, 390)

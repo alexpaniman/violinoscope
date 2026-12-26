@@ -4,20 +4,20 @@
   const cache = new WeakMap();
   function criticalPath(tree, flow) {
     if (cache.has(tree)) return cache.get(tree);
-    const f = tree.rows, n = f.length / 5, reasons = new Set(), flows = new Map(), waits = new Map(), links = [], childEnd = new Map();
+    const f = tree.rows, n = f.length / 5, reasons = new Set(), flows = new Map(), waits = new Map(), links = [];
     // Equal recorded nanosecond boundaries must map to the same vertex after JSON float conversion.
     const stamp = t => Math.round(t * 1000) / 1000;
     const start = r => stamp(f[r * 5 + 2]), end = r => stamp(f[r * 5 + 2] + f[r * 5 + 3]);
-    for (let r = 0; r < n; r++) {
-      if (flow.root[r] === r) flows.set(r, {times:new Set([start(r), end(r)]), blocked:[]});
-      if (f[r * 5 + 4] & 8) reasons.add('Missing prerequisite spans');
-      if (flow.start[r] && !(f[r * 5 + 4] & 4)) reasons.add('Legacy flow boundaries');
-      const p = f[r * 5 + 1];
-      if (p >= 0 && !flow.start[r] && (start(r) < start(p) || end(r) > end(p))) reasons.add('Inconsistent call timestamps');
-      if (p >= 0 && !flow.start[r] && end(r) > start(r)) {
-        if ((childEnd.get(p) ?? -Infinity) > start(r)) reasons.add('Overlapping sequential siblings');
-        childEnd.set(p, Math.max(childEnd.get(p) ?? -Infinity, end(r)));
-      }
+    // The self-time sweep has already inspected the ordinary calls.
+    // Only flow boundaries and explicit dependency links add vertices.
+    if (flow.missingPrerequisites) reasons.add('Missing prerequisite spans');
+    if (flow.outsideParent) reasons.add('Inconsistent call timestamps');
+    if (flow.overlappingSiblings) reasons.add('Overlapping sequential siblings');
+    const addFlow=r=>flows.set(r,{times:new Set([start(r),end(r)]),blocked:[]});
+    addFlow(0);
+    for (const r of flow.asyncRows) if (flow.start[r]) {
+      addFlow(r);
+      if (!(f[r*5+4]&4)) reasons.add('Legacy flow boundaries');
     }
     const point = (r, t) => {
       const root = flow.root[r];

@@ -3,7 +3,7 @@
 // boundary must not detach the recorded child from its waterfall parent.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const X={},window={TX:X}, trees=[];
-for (const name of ['tasks','rows','flows','waterfall'])
+for (const name of ['tasks','rows','flows','critical','waterfall'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 let reads=0;
 X.recordedSpans=i=>{
@@ -80,3 +80,69 @@ for (let step=0;step<250;step++) {
   check(W.index(nav),expected());
 }
 console.log('Waterfall offsets and fold anchors agree with recorded parents through 250 depth and branch edits');
+
+// Wide subtrees span many search blocks. Check branch ends against a
+// bottom-up count, including a long chain with nested flow boundaries.
+const rows=[0,-1,0,100,0], depth=[0];
+function child(parent,async=false) {
+  const r=depth.length;
+  rows.push(r,parent,0,100,async ? 5 : 0);
+  depth.push(depth[parent]+1);
+  return r;
+}
+for (let branch=0;branch<9;branch++) {
+  const first=child(0);
+  for (let j=0;j<800;j++) child(child(first),j%100===0);
+  let r=child(first,true);
+  for (let j=0;j<600;j++) r=child(r,j%60===0);
+}
+const i=trees.push({rows,depth})-1, tree=W.treeOf(i);
+const size=new Uint32Array(depth.length).fill(1);
+for (let r=depth.length-1;r>=0;r--) {
+  assert.equal(tree.end(r),r+size[r]);
+  assert.equal(tree.depthAt(r),depth[r]);
+  if (r) size[rows[5*r+1]]+=size[r];
+}
+units.splice(0,units.length,i);
+nav.pos=new Map([[i,0]]);
+change('none');
+change('more');
+change('more');
+const before=W.index(nav), shown=expected();
+for (const r of [2,3,1,1+size[1],1+size[1]*2+2]) {
+  W.toggle(i,r);
+  exceptions.add(i+','+r);
+  check(W.index(nav),expected());
+}
+check(before,shown);
+console.log('Wide and deep subtree ends, sparse exceptions and retained level snapshots passed');
+
+// Independently subtract direct synchronous children, one tick at a time.
+// Closing a branch also brings its descendant flows onto the parent row.
+for (let run=0;run<100;run++) {
+  const rows=[0,-1,0,50,0], links=[];
+  for (let j=0;j<20;j++) {
+    const r=rows.length/5, start=run%2 ? 2*j : rand(45), dur=rand(48-start);
+    if (rand(3)) {
+      rows.push(1,0,start,dur,0,2,r,start,dur,0);
+    } else {
+      rows.push(1,0,start,dur,5,2,r,start,dur,0,3,0,start,50-start,0);
+      links.push(r+2,r,1);
+    }
+  }
+  const t=W.treeOf(trees.push({rows,links})-1);
+  const {segments}=X.criticalPath(t.tree,t.flow);
+  for (let r=0;r<t.n;r++) for (const closed of [true,false]) {
+    const spans=W.criticalIntervals(t,r,closed);
+    const included=[...segments].filter(([fr])=>fr===t.flow.root[r] || (closed && fr>r && fr<t.end(r)));
+    const inside=(row,time)=>rows[5*row+2]<=time && time<rows[5*row+2]+rows[5*row+3];
+    for (let time=0;time<50;time++) {
+      let expected=inside(r,time) && included.some(([,list])=>list.some(([a,b])=>a<=time && time<b));
+      if (!closed) for (let q=r+1;q<t.end(r);q++) {
+        if (rows[5*q+1]===r && !t.flow.start[q] && inside(q,time)) expected=false;
+      }
+      assert.equal(spans.some(([a,b])=>a<=time && time<b),expected);
+    }
+  }
+}
+console.log('Open and folded critical highlights agree with direct tick coverage');

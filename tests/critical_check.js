@@ -29,6 +29,11 @@ assert(cp.reasons.includes('Incomplete or legacy wait'));
 assert.equal(cp.duration,30);
 cp = run([row(-1,0,30),row(0,15,20,8)]);
 assert(cp.reasons.includes('Missing prerequisite spans'));
+cp = run([row(-1,0,30),row(0,20,30),row(0,5,20),row(0,8,8)]);
+assert.deepEqual(cp.reasons,[]); // Recorded out of order, but disjoint.
+cp = run([row(-1,0,30),row(0,20,31),row(0,5,21)]);
+assert(cp.reasons.includes('Inconsistent call timestamps'));
+assert(cp.reasons.includes('Overlapping sequential siblings'));
 cp = run([row(-1,0,30),row(0,0,0,5),row(0,0,0,5)], [1,2,2,2,1,2]);
 assert(cp.reasons.includes('Cyclic dependencies'));
 assert.equal(cp.segments.size,0);

@@ -284,42 +284,6 @@
   }
 
   const pct = (v) => `${v.toFixed(3)}%`;
-  function criticalIntervals(t, r, collapsed) {
-    const cache = t.criticalRows ??= new Map();
-    const index = 2*r + Number(collapsed);
-    if (!cache.has(index)) cache.set(index, computeCriticalIntervals(t, r, collapsed));
-    return cache.get(index);
-  }
-  function computeCriticalIntervals(t, r, collapsed) {
-    const cp = X.criticalPath(t.tree, t.flow), f = t.flat, a = f[r*5+2], b = a+f[r*5+3];
-    const source = collapsed ? [...cp.segments].filter(([fr]) => fr === t.flow.root[r] || (fr > r && fr < r+t.size[r])).flatMap(([,spans]) => spans)
-      : cp.segments.get(t.flow.root[r]) || [];
-    const spans = source.filter(v => v[1] > a && v[0] < b).map(v => [Math.max(a,v[0]),Math.min(b,v[1])]);
-    if (collapsed) {
-      const merged = [];
-      for (const v of spans.sort((a,b)=>a[0]-b[0])) {
-        const last = merged[merged.length-1];
-        if (last && v[0] <= last[1]) last[1] = Math.max(last[1],v[1]); else merged.push(v);
-      }
-      return merged;
-    }
-    // Show exclusive segments on open rows, leaving children to carry their own highlights.
-    const children = [];
-    for (let q = r+1; q < r+t.size[r]; q += t.size[q]) if (!t.flow.start[q]) children.push([f[q*5+2],f[q*5+2]+f[q*5+3]]);
-    children.sort((a,b) => a[0]-b[0]);
-    const out = [];
-    let child = 0;
-    for (const [a,b] of spans) {
-      let at = a;
-      while (child < children.length && children[child][1] <= at) child++;
-      for (let q = child; q < children.length && children[q][0] < b; q++) {
-        if (children[q][0] > at) out.push([at,Math.min(b,children[q][0])]);
-        at = Math.max(at,children[q][1]);
-      }
-      if (at < b) out.push([at,b]);
-    }
-    return out;
-  }
   // A bar's length label: after the bar, before it near the right edge, or inside its end when it spans the track.
   function durLabel(x0, x1, text) {
     if (x1 < 0 || x0 > 100) return '';
@@ -384,7 +348,7 @@
   }
   function rowHtml(j, {unit:i,row:r,start,end}, y, T, w,pixels,strips) {
     const t = treeOf(i), u = data.units[i], span = w[1] - w[0];
-    const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i,X.alignedRow(i,r)), depth = t ? t.depth[r] : 0;
+    const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i,X.alignedRow(i,r)), depth = t ? t.depthAt(r) : 0;
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
     const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
@@ -411,9 +375,9 @@
       if (runs.length===1) background=runs[0][2];
       if (runs.length>1) background='linear-gradient(to right,'+runs.map(([a,b,c])=>c+' '+pct(100*a)+' '+pct(100*b)).join(',')+')';
     }
-    const kids=t && t.size[r]>1, isFolded=kids && X.waterfall.folded(i,t,r);
+    const kids=t?.hasChildren(r), isFolded=kids && X.waterfall.folded(i,t,r);
     const highlight=critical && t && x1>0 && x0<100 ?
-      highlights(criticalIntervals(t,r,isFolded),M.nav.start[i],w,pixels,strips) : '';
+      highlights(X.waterfall.criticalIntervals(t,r,isFolded),M.nav.start[i],w,pixels,strips) : '';
     const tw = kids ? `<button type="button" class="tl-tw" data-fold="${j}" aria-expanded="${!isFolded}" aria-label="${isFolded ? 'Open' : 'Fold'}">`
       + X.icon('chevron-right',12) + '</button>'
       : '<span class="tl-tw"></span>';
@@ -427,7 +391,7 @@
     const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${hi && hi.unit === i && hi.row === r ? ' on' : ''}${S.name === name ? ' named' : ''}`;
     return `<div class="${cls}" data-j="${j}" data-unit="${i}" data-row="${r}" style="top:${y.toFixed(1)}px">`
       + `<div class="tl-name" style="padding-left:min(${4 + depth * INDENT}px,var(--name) - 95px)">${tw}${label}`
-      + `${isFolded && t ? `<em>${t.size[r] - 1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
+      + `${isFolded ? `<em>${t.end(r)-r-1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
       + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(left)};width:${pct(width)};--c:${color};background:${background}">${strip}</span>`
       + `${highlight}${durLabel(x0, x1, X.fmtUs(end - start))}</div></div>`;
   }
