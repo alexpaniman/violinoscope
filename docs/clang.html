@@ -78,11 +78,6 @@ button { cursor: pointer; }
 #range-all { box-sizing: border-box; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-weight: 500; padding: 0 10px; }
 #range-all:hover:not(:disabled) { background: var(--raised); }
 #range-all:disabled { color: var(--faint); border-color: var(--edge); background: none; }
-/* Back and All over the strip's right end while zoomed in on time. */
-.ov-nav { position: absolute; top: 50%; transform:translateY(-50%); right: 6px; display: flex; gap: 4px; }
-.ov-nav button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
-.ov-nav button:hover:not(:disabled) { background: var(--raised); }
-.ov-nav button:disabled { color: var(--faint); box-shadow: none; }
 /* A double-click zooms the waterfall; it selects no text. */
 #timeline, #spans, #phase-overview { isolation:isolate; }
 #timeline { user-select: none; overflow-anchor: none; scroll-behavior: auto; }
@@ -211,6 +206,8 @@ canvas.layer { transform-origin:0 0; }
 /* The time views' strip: where every compilation ran and the stretch shown. */
 .overview { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); z-index: 1; }
 .overview canvas { display: block; width: 100%; cursor: ew-resize; touch-action: none; }
+#ov-fit { position:absolute; left:calc(100% + 6px); width:40px; height:100%; top:0; color:var(--ink); border:1px solid var(--line); }
+#ov-fit:disabled { color:var(--faint); border-color:var(--edge); background:none; }
 .ov-overlay { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none; }
 .ov-mask { fill:var(--bg); fill-opacity:.62; }
 #ov-selection { fill:var(--sel); }
@@ -710,10 +707,13 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .layout-row [data-layout-lock][aria-pressed="true"] { opacity:1; }
 .layout-row button:disabled { opacity:.25; }
 
+/* Keep the options button on the same line as the chart it configures. */
+.chart-modes { display:flex; align-items:center; gap:4px; }
+.chart-modes:not(:has(> :not([hidden]))) { display:none; }
 #timeline-order { position:relative; }
 #timeline-order summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
 #timeline-order summary::-webkit-details-marker { display:none; }
-.order-menu { position:absolute; top:calc(100% + 4px); left:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
+.order-menu { position:absolute; top:calc(100% + 4px); right:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
 .order-menu [role=group]:not([hidden]) { display:grid; }
 .order-menu #slab-color-label { color:var(--muted); font-size:11px; padding:4px 12px 2px; }
 .order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
@@ -810,10 +810,15 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 
 }
 
+@media (max-width:620px) and (max-height:380px) {
+  .controls .seg button { padding-inline:5px; }
+}
 @media (max-width:415px) {
   .controls>.row { width:100%; }
   #views { width:100%; box-sizing:border-box; justify-content:space-between; }
   #views button { font-size:12px; padding-inline:4px; }
+  #prof-modes button { padding-inline:5px; }
+  .order-menu button { padding-inline:8px; }
 }
 @media (max-width:365px) {
   #views button { font-size:11px; padding-inline:3px; }
@@ -933,10 +938,10 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 #setup-match #setup-next { margin-left:auto; }
 #setup-name { flex:1 1 124px; }
 .setup-rename { margin-bottom:8px; }
-#setup-actions .text-btn,#setup-custom .text-btn,#setup-fit {
+#setup-actions .text-btn,#setup-custom .text-btn {
   border:1px solid var(--line); background:var(--surface); padding-inline:9px;
 }
-#setup-actions .text-btn:hover,#setup-custom .text-btn:hover,#setup-fit:hover { background:var(--raised); }
+#setup-actions .text-btn:hover,#setup-custom .text-btn:hover { background:var(--raised); }
 #setup-actions [aria-pressed="true"] { background:var(--raised); border-color:var(--muted); }
 #setup-choices { inset:auto; margin:0; width:min(440px,100vw - 16px); box-sizing:border-box; padding:7px; color:var(--ink);
   border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:var(--shadow); font-size:12px; }
@@ -1122,7 +1127,6 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
           <div class="setup-key" aria-label="Path presence"></div>
           <button type="button" class="text-btn small" id="setup-jump-find" aria-controls="setup-find">Find</button>
           <button type="button" class="text-btn small" id="setup-jump-rules" aria-controls="setup-rules">Rules</button>
-          <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
         </div>
         <canvas id="setup-axis" height="32" aria-hidden="true" title="Total duration across the displayed groups. Overlapping calls share the width of their parent."></canvas>
         <div id="setup-chart-scroll">
@@ -1251,30 +1255,32 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
           <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
           <button type="button" data-stat="total" aria-pressed="false">Total</button>
         </div>
-        <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
-          <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
-          <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
-        </div>
-        <div class="seg" id="prof-modes" role="group" aria-label="Flame graph" data-for="profile" hidden>
-          <button type="button" data-prof="flame" aria-pressed="true" title="Spans with the same path merged, heaviest first">Merged</button>
-          <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
-          <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
-          <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
-        </div>
-        <details id="timeline-order" hidden>
-          <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
-          <div class="order-menu">
-            <div role="group" aria-label="Time arrangement" id="time-arrangement">
-              <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
-              <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
-            </div>
-            <div role="group" aria-labelledby="slab-color-label">
-              <span id="slab-color-label">Phase colors</span>
-              <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
-              <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
-            </div>
+        <div class="chart-modes">
+          <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
+            <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
+            <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
           </div>
-        </details>
+          <div class="seg" id="prof-modes" role="group" aria-label="Flame graph" data-for="profile" hidden>
+            <button type="button" data-prof="flame" aria-pressed="true" title="Spans with the same path merged, heaviest first">Merged</button>
+            <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
+            <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
+            <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
+          </div>
+          <details id="timeline-order" hidden>
+            <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
+            <div class="order-menu">
+              <div role="group" aria-label="Time arrangement" id="time-arrangement">
+                <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
+                <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
+              </div>
+              <div role="group" aria-labelledby="slab-color-label">
+                <span id="slab-color-label">Phase colors</span>
+                <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
+                <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
+              </div>
+            </div>
+          </details>
+        </div>
         <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="spans" hidden>
           <button type="button" data-tree="false" aria-pressed="true" title="A row per span name">List</button>
           <button type="button" data-tree="true" aria-pressed="false" title="A row per call path, merged as in the flame graph; sorting sorts each level">Tree</button>
@@ -1298,7 +1304,15 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
       </div>
     </div>
 
-    <div class="overview" id="overview" hidden><canvas id="overview-canvas" aria-label="Overview" title="Drag to pick a stretch to show, or an edge of it to move that edge; double-click or F for all of it"></canvas><svg class="ov-overlay" aria-hidden="true" focusable="false"><rect id="ov-selection" width="1.5" height="100%"/><g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g><rect id="ov-window" y=".75"/></svg><div class="ov-nav" id="ov-nav" hidden><button type="button" data-nav="all" title="All of it (F, or double-click the strip); Esc goes back to where you were">All</button></div></div>
+    <div class="overview" id="overview" hidden>
+      <canvas id="overview-canvas" aria-label="Overview" title="Drag to select a range or adjust its edges. Double-click or press F to fit the chart."></canvas>
+      <svg class="ov-overlay" aria-hidden="true" focusable="false">
+        <rect id="ov-selection" width="1.5" height="100%"/>
+        <g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g>
+        <rect id="ov-window" y=".75"/>
+      </svg>
+      <button type="button" class="text-btn" id="ov-fit">Fit</button>
+    </div>
     <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
@@ -1873,7 +1887,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   };
 
   // ---------------------------------------------------------------------------------------------------------
-  // ---------------------------------------------------------------------------------------------------------
   // State. The selection is one compilation or none; the compile-time range and the legend choose what is in view.
 
   const S = X.S = {
@@ -1887,7 +1900,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     },
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null,
-    sort: { key: 'self', dir: -1 }, tlSort: { key: 'ms', dir: -1 }, name: null, namePath: null, profileRoot: null, tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
+    sort: { key: 'self', dir: -1 }, name: null, namePath: null, profileRoot: null,
+    tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
   };
   X.readView = () => ({mode:S.mode, ...(S.stat === 'median' ? {} : {stat:S.stat}), linear:S.linear, range:S.range, axisMs:S.axisMs || null});
   X.applyView = (view={}) => Object.assign(S,{mode:'share',stat:'median',linear:false,range:null,axisMs:null},view);
@@ -2152,7 +2166,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       bytes=new Uint8Array(binary.length);
       for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
     }
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    // Keep the bytes in the worker. On a file: page WebKit can reject
+    // even the internal blob URL created by Blob.stream() in a worker.
+    const stream=new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(stream).text());
   }
   // decode and receive also run in an offline worker. Transfer one buffer
@@ -3481,11 +3497,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // Both formats describe the same set of recorded paths. Compare the
     // number of path components before materializing any name arrays. A
     // short list of matches can be cheaper than thousands of exclusions.
-    matchedFilter() {
+    *matchedFilter() {
       const {recording,targets,skipped,rules}=this, boundaries=[];
       const shared=i=>!skipped?.[i] && targets[i]?.fullMask===3;
       let explicit=0, inherited=0;
       for (const n of recording.nodes) {
+        if ((n.index&8191)===8191) yield;
         if (!n.depth) continue;
         const keep=shared(n.index);
         if (keep && !rules.has(n)) explicit+=n.depth+targets[n.index].depth+2;
@@ -3494,10 +3511,21 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           boundaries.push(n);
         }
       }
-      if (inherited<=explicit) return {subtrees:boundaries.map(n=>({from:n.path,keep:shared(n.index)}))};
+      yield;
+      if (inherited<=explicit) {
+        const subtrees=[];
+        for (const n of boundaries) {
+          if ((subtrees.length&2047)===2047) yield;
+          subtrees.push({from:n.path,keep:shared(n.index)});
+        }
+        return {subtrees};
+      }
       const admitted=[];
-      for (const n of recording.nodes) if (n.depth && shared(n.index) && !rules.has(n))
-        admitted.push({from:n.path,to:targets[n.index].path});
+      for (const n of recording.nodes) {
+        if ((n.index&2047)===2047) yield;
+        if (n.depth && shared(n.index) && !rules.has(n))
+          admitted.push({from:n.path,to:targets[n.index].path});
+      }
       return {admitted};
     }
     *values(selected) {
@@ -3843,14 +3871,27 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // A regenerated report can have the same location and timestamp.
     if (saved && JSON.stringify(saved.base)===JSON.stringify(initial)) active=projection(saved.rules);
   } catch (_) {}
+  const sparseNameLimit=8;
   function projector(names) {
-    const dictionary=[...names];
-    let ids;
-    return {names:dictionary,steps:(tree,plan)=>projectSteps(tree,names,name=>{
-      ids ||= new Map(names.map((s,i)=>[s,i]));
-      if (!ids.has(name)) {ids.set(name,dictionary.length);dictionary.push(name);}
-      return ids.get(name);
-    },plan)};
+    // A skip or filter can keep the entire original dictionary. For a
+    // small number of new names, cache just the requested lookups.
+    let dictionary=names, complete=false;
+    const ids=new Map();
+    function intern(name) {
+      if (ids.has(name)) return ids.get(name);
+      if (!complete && ids.size>=sparseNameLimit) {
+        for (let i=0;i<names.length;i++) ids.set(names[i],i);
+        complete=true;
+      }
+      let id=complete ? ids.get(name) ?? -1 : names.indexOf(name);
+      if (id<0) {
+        if (dictionary===names) dictionary=names.slice();
+        id=dictionary.push(name)-1;
+      }
+      ids.set(name,id);
+      return id;
+    }
+    return {get names(){return dictionary;},steps:(tree,plan)=>projectSteps(tree,names,intern,plan)};
   }
   // A dictionary can be shared only when every dataset makes the same
   // leaf renames. Nested exceptions, filtering or moving a path require
@@ -3889,7 +3930,17 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     function* prepare(k,recorded) {
       if (!plans.size) return recorded;
       if (dictionary) {
-        const names=recorded.names.map(name=>dictionary.get(name)?.name ?? name);
+        // Most global edits rename one symbol. Search the name table
+        // directly, and share parts in which no changed symbol occurs.
+        let names=recorded.names;
+        if (dictionary.size<=sparseNameLimit) {
+          for (const [source,{name}] of dictionary)
+            for (let i=recorded.names.indexOf(source);i>=0;i=recorded.names.indexOf(source,i+1)) {
+              if (names===recorded.names) names=names.slice();
+              names[i]=name;
+            }
+          if (names===recorded.names) return recorded;
+        } else names=names.map(name=>dictionary.get(name)?.name ?? name);
         const result={...recorded,names};
         cache.set(k,result);
         return result;
@@ -4367,6 +4418,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const phaseHues = ['teal','violet','gold','rose','olive','cyan','mauve','coral'];
   const noGuards = Object.freeze([]);
+  const nodeFields = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest',
+    'restIndex', 'scope', 'sources', 'color']);
   function checkSize(count, depth=0) {
     if (count>20000) throw Error('A layout can have up to 20,000 nodes. Filter the paths or select fewer spans.');
     if (depth>150) throw Error('A layout can be up to 150 levels deep. Select fewer nested spans.');
@@ -4428,8 +4481,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const members=new Set(n.children.flatMap(frontier));
         if(n.scope.some(name=>!members.has(name)))throw Error('Group scope must name a declared member');
       }
-      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','restIndex','scope','sources','color']);
-      if (Object.keys(n).some((k) => !allowed.has(k))) throw Error('Unexpected layout state');
+      if (Object.keys(n).some((k) => !nodeFields.has(k))) throw Error('Unexpected layout state');
     }
     visit(value.main, 0);
     value.projections.forEach((n) => visit(n, 0));
@@ -5164,35 +5216,48 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // reverse index. A change affects an occurrence and its entire subtree,
     // including descendants whose caller was absent during an async tail.
     let picker;
-    function pickerIndex() {
+    const pickerIndex=()=>picker || window.TX.tasks.finish(pickerSteps());
+    function* pickerSteps() {
       if (picker) return picker;
-      const n=routes.length, first=new Int32Array(n).fill(-1), next=new Int32Array(n);
-      const stack=[], order=new Int32Array(n), start=new Int32Array(n), end=new Int32Array(n);
-      for (let r=0;r<n;r++) {
-        const parent=routes[r].parent;
-        if (parent<0) stack.push(r);
-        else {next[r]=first[parent];first[parent]=r;}
+      // Route IDs are parent-first, but a later unit can discover a new
+      // child of an early parent. Count each subtree backwards, then give
+      // every child a contiguous interval in discovery order. Once a parent
+      // has a start, end doubles as the cursor for its next child.
+      const n=routes.length, order=new Int32Array(n), start=new Int32Array(n), end=new Int32Array(n).fill(1);
+      for (let r=n-1;r>=0;r--) {
+        if (!(r&32767)) yield;
+        const p=routes[r].parent;
+        if (p>=0) end[p]+=end[r];
       }
-      stack.reverse();
-      let pos=0;
-      while (stack.length) {
-        const r=stack.pop();
-        if (r<0) {end[~r]=pos;continue;}
-        start[r]=pos;order[pos++]=r;stack.push(~r);
-        for (let c=first[r];c>=0;c=next[c]) stack.push(c);
+      let root=0;
+      for (let r=0;r<n;r++) {
+        if (r && !(r&32767)) yield;
+        const p=routes[r].parent, pos=p<0 ? root : end[p];
+        if (p<0) root+=end[r]; else end[p]+=end[r];
+        order[pos]=r;start[r]=pos;end[r]=pos+1;
       }
       // In preorder each route's nested patterns form one interval.
       // Only overlapping flows need an explicit membership list.
       const nested=new Int32Array(n).fill(-1), offsets=new Uint32Array(n+1);
+      let explicit=0;
       for (let p=0;p<patterns.length;p++) {
+        if (!(p&32767)) yield;
         const active=patterns[p];
         if (typeof active==='number') nested[start[active]]=p;
-        else if (Array.isArray(active)) for (const e of active) offsets[occurrenceRoute(e)+1]++;
+        else if (Array.isArray(active)) {
+          explicit+=active.length;
+          for (const e of active) offsets[occurrenceRoute(e)+1]++;
+        }
       }
-      for (let i=1;i<=n;i++) offsets[i]+=offsets[i-1];
-      const ids=new Uint32Array(offsets[n]), at=offsets.slice();
-      for (let p=0;p<patterns.length;p++) if (Array.isArray(patterns[p]))
-        for (const e of patterns[p]) ids[at[occurrenceRoute(e)]++]=p;
+      const ids=new Uint32Array(explicit);
+      if (explicit) {
+        for (let i=1;i<=n;i++) offsets[i]+=offsets[i-1];
+        const at=offsets.slice();
+        for (let p=0;p<patterns.length;p++) {
+          if (!(p&32767)) yield;
+          if (Array.isArray(patterns[p])) for (const e of patterns[p]) ids[at[occurrenceRoute(e)]++]=p;
+        }
+      }
       const ranges=overlaps.ranges();
       function namedRoutes(names) {
         const roots=[];
@@ -5270,11 +5335,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           visit(last);
         }
       }
-      return picker={changed,matching,forRoute,order,end,touched:names=>matching(affected(names))};
+      return picker ||= {changed,matching,forRoute,order,end,touched:names=>matching(affected(names))};
     }
 
 
-    return {get length(){return patterns.length;},keys:()=>patterns.keys(),pickerIndex,
+    return {get length(){return patterns.length;},keys:()=>patterns.keys(),pickerIndex,pickerSteps,
       resolve,includes,intersects,details,leafTotals,byRoute,byName,get guarded(){return guarded();}};
   };
 })();
@@ -5970,11 +6035,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // Applying a path rule often leaves most recordings untouched. A
     // nested flow identifies the original row order, parents and clocks.
     // Verify every name too, since an alias can share those same clocks.
-    // Reuse only the numeric totals. All IDs belong to the new index.
+    // Reuse the numeric totals and the interval boundaries. All IDs,
+    // including the active stack on each slice, belong to the new index.
     function reuseFrom(previous) {
       const pathIds=new Int32Array(previous.paths.length).fill(-1);
       const routeIds=new Int32Array(previous.routes.length);
       const routeNames=previous.routes.map(r=>r.name);
+      const byPattern=new Uint32Array(previous.patterns.length);
       return function* (i,tree,names,flow) {
         const u=previous.units[i];
         if (tree.derived || u.nestedFlow!==flow) return false;
@@ -5988,11 +6055,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           if (j && !(j&16383)) yield;
           const old=u.ids[j];
           if (pathIds[old]<0) {
-            const {name,parent,mainRoute}=previous.paths[old];
+            const {name,parent,mainRoute,selfPattern}=previous.paths[old];
             const p=parent<0 ? -1 : pathIds[parent];
             const id=pathIds[old]=intern(name,p);
             paths[id].independent=false;
             routeIds[mainRoute]=paths[id].mainRoute ??= routeFor(id,p<0 ? -1 : paths[p].mainRoute,false);
+            if (selfPattern!==undefined) byPattern[selfPattern]=routeIds[mainRoute];
           }
           ids[j]=pathIds[old];
         }
@@ -6001,7 +6069,14 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           if (r && !(r&65535)) yield;
           rowRoute[r]=routeIds[u.rowRoute[r]];
         }
-        const slices=yield* stackSlices(rows,flow,rowRoute,routeFor(-1,rowRoute[0],false));
+        // On a plain stack each slice belongs to a single leaf or the
+        // root gap. Re-key the slices in order without walking every
+        // ancestor again. Adjacent slices are already coalesced.
+        const gap=routeFor(-1,rowRoute[0],false), slices=u.slices.slice();
+        for (let j=0;j<slices.length;j+=3) {
+          if (j && !(j&65535)) yield;
+          slices[j+2]=stackPattern(byPattern[slices[j+2]],gap);
+        }
         units[i]={...u,ids,rowRoute,slices,projectionSlices:slices};
         return true;
       };
@@ -6089,16 +6164,20 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // With no separate flows each path has a single route, even when
     // calls overlap. Counts and presence can use the path summary.
     let mainRoutes=shared.mainRoutes, selfPatterns=shared.selfPatterns;
-    function eachRoute(unit, visit) {
-      if (!unit.flows) {
-        for (let j=0; j<unit.ids.length; j++) visit(mainRoutes[unit.ids[j]],unit.cnt[j]);
-      } else if (unit.routeTotals) {
-        const {ids,cnt}=unit.routeTotals;
-        for (let j=0;j<ids.length;j++) visit(ids[j],cnt[j]);
-      } else if (unit.derived) {
-        for (let j=0;j<unit.rowRoute.length;j++) visit(unit.rowRoute[j],unit.derived[j] ? 0 : 1);
+    function* routeSteps(unit, visit) {
+      const byPath=!unit.flows, totals=byPath ? unit : unit.routeTotals;
+      if (totals) {
+        const {ids,cnt}=totals;
+        for (let j=0;j<ids.length;j++) {
+          if (j && !(j&65535)) yield;
+          visit(byPath ? mainRoutes[ids[j]] : ids[j],cnt[j]);
+        }
       } else {
-        for (const r of unit.rowRoute) visit(r,1);
+        const {rowRoute,derived}=unit;
+        for (let j=0;j<rowRoute.length;j++) {
+          if (j && !(j&65535)) yield;
+          visit(rowRoute[j],derived?.[j] ? 0 : 1);
+        }
       }
     }
     // Direct self time equals pattern duration only for plain stacks.
@@ -6168,26 +6247,26 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     let {offsets,members}=shared;
     function* preparePresence() {
       if (offsets) return;
-      const ends=new Uint32Array(routes.length+1), last=new Uint32Array(routes.length);
+      const ends=new Uint32Array(routes.length+1);
       const Units=count<=65536 ? Uint16Array : Uint32Array;
-      let ids=null;
+      let ids=null, last;
       // Count first, then fill the same buckets backwards so the final
-      // offsets point to their starts. Nested unit summaries are unique
-      // by construction. Other flows may repeat a route many times.
+      // offsets point to their starts. Only raw rows can repeat a route.
       for (let pass=0;pass<2;pass++) {
-        last.fill(0);
+        last?.fill(0);
         for (let j=0;j<count;j++) {
           const i=pass ? count-j-1 : j, u=units[i];
-          if (!u.flows) {
-            for (const p of u.ids) {
-              const r=mainRoutes[p];
-              if (ids) ids[--ends[r]]=i; else ends[r]++;
+          const byPath=!u.flows, totals=byPath ? u : u.routeTotals;
+          const hits=totals?.ids || u.rowRoute;
+          const seen=totals ? null : (last ||= new Uint32Array(routes.length));
+          for (let k=0;k<hits.length;k++) {
+            if (k && !(k&65535)) yield;
+            const r=byPath ? mainRoutes[hits[k]] : hits[k];
+            if (seen) {
+              if (seen[r]===i+1) continue;
+              seen[r]=i+1;
             }
-          } else {
-            for (const r of u.routeTotals?.ids || u.rowRoute) if (last[r]!==i+1) {
-              last[r]=i+1;
-              if (ids) ids[--ends[r]]=i; else ends[r]++;
-            }
+            if (ids) ids[--ends[r]]=i; else ends[r]++;
           }
           if ((j&127)===127) yield;
         }
@@ -6254,10 +6333,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
-    return {addSteps, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
+    return {addSteps, finish, relabel, reuseFrom, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       containment:X.nameContainment(paths,nameIndex),
-      eachRoute, eachDuration, durationSteps, jointSteps};
+      routeSteps, eachDuration, durationSteps, jointSteps};
   };
 })();
 </script>
@@ -6272,7 +6351,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
   X.pickerScopeSteps=function* ({tree,index,parent,plan,seen,selectionSteps}) {
-    const {routes,routesByName,patterns,comparePaths,pickerIndex}=index;
+    const {routes,routesByName,patterns,comparePaths}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
     const anchors=new Set(plan?.present.get(parent) || []);
@@ -6344,20 +6423,21 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const left=totals(seen[0].duration);
     yield;
     const right=totals(seen[1].duration);
+    const picker=yield* patterns.pickerSteps();
     function eachPattern(r,visit) {
       // Main-flow slices are already clipped. Only a scoped projection
       // with missing ancestors needs an explicit intersection.
       if (main || projection || !patterns.guarded) {
-        pickerIndex().forRoute(r,visit);
+        picker.forRoute(r,visit);
         return;
       }
-      pickerIndex().forRoute(r,p=>{
+      picker.forRoute(r,p=>{
         if (!seen[0].duration[p] && !seen[1].duration[p]) return;
         if (patterns.includes(p,anchor[r])) visit(p);
       });
     }
     function scopePatterns() {
-      return pickerIndex().matching([...anchors].map(r=>routes[r]));
+      return picker.matching([...anchors].map(r=>routes[r]));
     }
 
     // Conflicts belong to the selector name, even if it is eligible on
@@ -6507,7 +6587,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // These observations depend on the recording and the compared units.
   // They never depend on which selector currently owns an interval.
-  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,eachRoute}) {
+  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,routeSteps}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -6544,7 +6624,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
             duration[p]+=us*weight/1000;
             if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
           });
-          eachRoute(u,mark);
+          yield* routeSteps(u,mark);
           total+=u.L*weight/1000;
           if ((work+=u.ids.length)>=32768) {work=0;yield;}
         }
@@ -6581,7 +6661,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
-    const {units,paths,routes,patterns,pickerIndex,observed,durationSteps}=index;
+    const {units,paths,routes,patterns,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map(), parentTotals=new Map();
     // The cohort and measured layout are fixed for this author. Each trial
@@ -6732,7 +6812,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       let plan;
       try {
         if (context === root || trial.get(context)) {
-          const affected=remove ? routes : pickerIndex().changed(changed,base);
+          const affected=remove ? routes : (yield* patterns.pickerSteps()).changed(changed,base);
           plan=yield* trial.planSteps(routes,context,base,affected,scratch);
         }
       } catch (e) {
@@ -6768,7 +6848,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const amounts = [0, 0];
       const denominators=parentWeights(parent);
       const selectedPatterns = [], changedParent = [], returned = new Map();
-      const touched=remove ? patterns.keys() : pickerIndex().touched(changed);
+      const touched=remove ? patterns.keys() : patterns.pickerIndex().touched(changed);
       yield;
       let visited=0;
       for (const p of touched) {
@@ -6932,7 +7012,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     function* preparePicker(parent,showValues) {
       const prepared=yield* scopeSteps(parent);
-      if (showValues) yield* samples.durationSteps(tree.analysis.get(parent)===root);
+      if (showValues) {
+        // A root-only layout hasn't needed a presence index yet. Build it
+        // here so the first visible timing cell never has to block on it.
+        yield* index.preparePresence();
+        yield* samples.durationSteps(tree.analysis.get(parent)===root);
+      }
       return prepared;
     }
     return {selectedSteps,preparePicker,
@@ -7267,11 +7352,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   // Standalone projection roots do not subtract from one another. Keep a
   // sparse list of matching patterns, deduplicated across recursive calls.
   // The highest-priority matching route determines whether time is fixed.
-  function standalone(tree,index,node) {
+  function* standalone(tree,index,node) {
     const {routes,routesByName,patterns,units}=index;
     const selected=(node.sources || [node.span]).flatMap(name=>routesByName.get(name) || []).map(r=>routes[r]);
-    const plan=tree.plan(routes,node.id,null,selected);
-    const patternIds=Uint32Array.from(index.pickerIndex().matching(selected));
+    const plan=yield* tree.planSteps(routes,node.id,null,selected);
+    const picker=yield* patterns.pickerSteps();
+    const patternIds=Uint32Array.from(picker.matching(selected));
     const independent=new Set();
     if (selected.some(r=>r.independent)) for (const p of patternIds) {
       if (routes[patterns.resolve(plan,p)].independent) independent.add(p);
@@ -7325,7 +7411,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
             append(d.iv[i] ||= [],slices[j],slices[j+1]);
           }
         }
-        index.eachRoute(u,(r,count)=>{
+        yield* index.routeSteps(u,(r,count)=>{
           for (let k=byRoute.head[r];k;k=byRoute.next[k]) byRoute.columns[k].details[0].count[i]+=count;
         });
       }
@@ -7384,7 +7470,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   }
   function* measure(index,analysis,main,before,after) {
     const {plan,positions,ownedPatterns,countOwners}=after;
-    const {units,eachRoute}=index, n=units.length;
+    const {units,routeSteps}=index, n=units.length;
     const dirty=yield* changes(before,after);
     const children=plan.all.map(node=>node.children.map(c=>positions.get(c.id)));
     const columns=set=>plan.all.map(node=>set.has(node.id));
@@ -7463,7 +7549,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         d.iv[i]=iv;
         d.ms[i]=lengthOf(iv)/1000;
       }
-      if (dirty.count.size) eachRoute(u,(r,occurrences)=>{
+      if (dirty.count.size) yield* routeSteps(u,(r,occurrences)=>{
         const k=countOwners[r];
         if (k>=0 && count[k]) details[k].count[i]+=occurrences;
       });
@@ -7494,7 +7580,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const cached=prior.get(id);
         if (key===cached?.key) result=cached;
         else if (id!==tree.unit && members.length===1 && members[0].span) {
-          result={key,...standalone(tree,index,members[0])};
+          result={key,...(yield* standalone(tree,index,members[0]))};
           batch.push(result);
           yield;
         } else {
@@ -7693,7 +7779,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   'use strict';
   const X = window.TX, V = window.ViolinTree, ROOT2 = X.ROOT2;
   X.selectorPreview = function (index) {
-    const {paths, routes, units, patterns, routesByName, pickerIndex, eachDuration} = index;
+    const {paths, routes, units, patterns, routesByName, eachDuration} = index;
     // A trace and its weights outlive any number of edits. Only the result
     // for a particular allocation depends on the configured tree.
     const previewWeights = new Map(), previewSums = new Map(), previews = new WeakMap();
@@ -7808,7 +7894,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           for(const n of before)if(!after.has(n))changedNames.add(n);
           for(const n of after)if(!before.has(n))changedNames.add(n);
         }
-        const picker=pickerIndex(), touched=picker.touched(changedNames);
+        const picker=patterns.pickerIndex(), touched=picker.touched(changedNames);
         try {
           plan = trial.plan(routes, context, current, picker.changed(changedNames,current), scratch);
         } catch (_) {
@@ -10158,8 +10244,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // Stop reading strips from the previous layout even without a render.
     if (G && G.layoutVersion!==X.layout.version) pendingDots=null;
   }
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, invalidate, get zoomed() { return Z.z > 1; }, get G() { return G; },
-    closeMenu, get menuOpen() { return menuId !== null; } };
+  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit,
+    nameAt, redrawDots, invalidate, closeMenu, get zoomed() { return Z.z > 1; }, get G() { return G; } };
 })();
 </script>
 <script data-v="flame-geometry">
@@ -10834,10 +10920,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const active=document.activeElement;
       const focus=frame && body.contains(active) && active.closest('.add-row');
       const index=focus && frame.first+[...body.querySelectorAll('.add-row')].indexOf(focus);
+      // Replacing the rows can briefly collapse the scroll area in WebKit.
+      // Keep its full height until this search ends.
+      if (!frame && rows.length) body.style.height=rail.size+'px';
       frame=next;
       mounted.clear();
       if (author) for (const r of items) mounted.set(r.route,r);
-      body.innerHTML=markup(items,next);
+      body.innerHTML=markup(items,top);
       if (focus && index>=first && index<end) {
         const target=active.matches('[data-branch]') ? '[data-branch]' : '[data-id]';
         body.querySelectorAll('.add-row')[index-first].querySelector(target)?.focus({preventScroll:true});
@@ -10852,6 +10941,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     function cancel() {
       frame=null;
+      body.style.height='';
       timings.cancel();
     }
     // Rows follow the scrollbar immediately. A broad search can make
@@ -10894,11 +10984,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc((r.match && r.conflict) || r.label)+'">'+esc(r.label)+
         '</span>'+added+'</label></div>'+pair+'</div>';
     }
-    function markup(items,{top,bottom}) {
-      const spacer=pixels=>'<div style="height:'+pixels+'px"></div>';
+    function markup(items,top) {
       const lines=items.map(r=>author ? treeRow(r) :
         '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>');
-      return rows.length ? spacer(top)+lines.join('')+spacer(bottom) :
+      return rows.length ? '<div style="height:'+top+'px"></div>'+lines.join('') :
         '<p class="add-none">'+(query?'No matches':!author?'Nothing hidden here':'No further spans in this scope')+'</p>';
     }
     return {paint,mounted,cancel,get busy(){return timings.busy;}};
@@ -12081,7 +12170,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 })();
 </script>
 <script data-v="layout-files">
-// Portable named layouts. Paths occur once; sN is a span and pN its projection.
+// Portable named layouts store the same tree and IDs as the editor.
+// Only older formats need stable IDs derived from paths or recipe migration.
 (function () {
   'use strict';
   const X = window.TX, SEP = '\u0001';
@@ -12093,40 +12183,61 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     if(v.mode!==undefined && !['share','parent','ms'].includes(v.mode))throw Error('Invalid measure');
     if(v.stat!==undefined && !['median','mean','total'].includes(v.stat))throw Error('Invalid statistic');
     if(v.linear!==undefined && typeof v.linear!=='boolean')throw Error('Invalid scale');
-    for(const key of ['range','axisMs'])if(v[key]!=null && (!Array.isArray(v[key]) || v[key].length!==2 || !v[key].every(Number.isFinite) || !(0<=v[key][0] && v[key][0]<=v[key][1]) || (key==='axisMs' && v[key][0]===v[key][1])))throw Error('Invalid '+key);
+    for (const key of ['range','axisMs']) {
+      const bounds=v[key];
+      if (bounds==null) continue;
+      if (!Array.isArray(bounds) || bounds.length!==2 || !bounds.every(Number.isFinite) ||
+          bounds[0]<0 || bounds[0]>bounds[1] || (key==='axisMs' && bounds[0]===bounds[1]))
+        throw Error('Invalid '+key);
+    }
     return clone(v);
   }
   const mapInput=(input,ref)=>({...input,...(input.span ? {span:ref(input.span)} : {violin:ref(input.violin)}),...(input.cuts ? {cuts:input.cuts.map(cut=>D.mapExpression(cut,ref))} : {})});
   function validate(doc) {
     if (!doc || typeof doc.unit !== 'string' || !doc.unit || !doc.layout) throw Error('Unsupported layout file');
-    const old=doc.layout.v===7?doc.layout:D.validate(doc.unit,doc.layout);
-    return {unit:doc.unit,name:typeof doc.name==='string'?doc.name:'Imported layout',layout:window.ViolinTree.migrate(doc.unit,old),...(doc.view?{view:view(doc.view)}:{})};
+    const {unit,layout}=doc;
+    const input=layout.v===7 ? layout : D.validate(unit,layout);
+    const name=typeof doc.name==='string' ? doc.name : 'Imported layout';
+    const result={unit,name,layout:window.ViolinTree.migrate(unit,input)};
+    if (doc.view!==undefined) result.view=view(doc.view);
+    return result;
+  }
+  function readTree(doc) {
+    const legacy=doc.version===4;
+    const oldFields=['span','group','name','children','hidden','open','rest'];
+    function children(list=[],path) {
+      if (!Array.isArray(list)) throw Error('A violin needs a child list');
+      if (!legacy) return list.map(child=>node(child));
+      const counts=new Map();
+      return list.map(child=>{
+        const kind=child?.span!==undefined ? 'span' : 'group';
+        const name=child?.[kind], key=JSON.stringify([kind,name]);
+        const nth=(counts.get(key) || 0)+1;
+        counts.set(key,nth);
+        return node(child,[...path,[kind,name,nth]]);
+      });
+    }
+    function node(n,path) {
+      if (!n || typeof n!=='object' || Array.isArray(n)) throw Error('Invalid tree node');
+      if (legacy) {
+        if (Object.keys(n).some(k=>!oldFields.includes(k))) throw Error('Invalid tree node');
+        n.id=path.length ? 'legacy:'+JSON.stringify(path) : doc.unit;
+      }
+      n.children=children(n.children,path);
+      return n;
+    }
+    const tree={v:7,unit:doc.unit,main:node(doc.tree,[]),projections:children(doc.projections,['projections'])};
+    if (doc.nextId!==undefined) tree.nextId=doc.nextId;
+    return tree;
   }
   function decode(input) {
-    const doc = typeof input==='string' ? JSON.parse(input) : clone(input);
+    // Work on an owned copy so normalizing children never mutates a preset.
+    const doc=typeof input==='string' ? JSON.parse(input) : clone(input);
+    if (!doc || typeof doc!=='object' || Array.isArray(doc)) throw Error('Expected a layout object');
     if (doc.format!=='violinoscope-layout') return validate(doc);
-    if(doc.version===4 || doc.version===5){
-      const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources','restIndex','color']:[])];
-      function children(list, path) {
-        if (list === undefined) return [];
-        if (!Array.isArray(list)) throw Error('A violin needs a child list');
-        const counts = new Map();
-        return list.map(child => {
-          if (!child || typeof child !== 'object') throw Error('Invalid tree node');
-          const kind = child.span !== undefined ? 'span' : 'group';
-          const key = JSON.stringify([kind,child[kind]]), nth = (counts.get(key) || 0)+1;
-          counts.set(key,nth);
-          return node(child,false,[...path,[kind,child[kind],nth]]);
-        });
-      }
-      function node(n, root=false, path=[]) {
-        if (!n || typeof n!=='object' || Array.isArray(n) || Object.keys(n).some(k=>!fields.includes(k)))
-          throw Error('Invalid tree node');
-        return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children,path)};
-      }
-      return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,
-        ...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections,['projections'])}});
-    }
+    if (doc.version===4 || doc.version===5) return validate({...doc,layout:readTree(doc)});
+    // Versions 1–3 refer to a shared path table by span or projection ID.
+    if (doc.view!==undefined) view(doc.view);
     if (![1,2,3].includes(doc.version) || !Array.isArray(doc.paths)) throw Error('Unsupported layout format');
     const paths = doc.paths.map(p=>{
       if (!Array.isArray(p) || !p.length || p[0]!==doc.unit || p.some(n=>typeof n!=='string' || /[\u0001-\u0003]/.test(n))) throw Error('Invalid span path');
@@ -12149,12 +12260,30 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     s.next=1+Math.max(0,...s.groups.map(g=>Number(g[0].slice(1))));
     return validate({unit:doc.unit,name:doc.name,layout:s});
   }
-  function encode(input){
-    const doc=validate(input),node=n=>{const out={id:n.id,...(n.span?{span:n.span}:{group:n.group})};if(n.name)out.name=n.name;for(const key of ['scope','sources'])if(n[key])out[key]=clone(n[key]);for(const flag of ['open','hidden','rest','restIndex','color'])if(n[flag]!==undefined)out[flag]=n[flag];if(n.children.length)out.children=n.children.map(node);return out;};
-    return {format:'violinoscope-layout',version:5,name:doc.name,unit:doc.unit,...(doc.layout.nextId!==undefined?{nextId:doc.layout.nextId}:{}),...(doc.view?{view:doc.view}:{}),tree:node(doc.layout.main),...(doc.layout.projections.length?{projections:doc.layout.projections.map(node)}:{})};
+  function encode(input) {
+    const {name,unit,layout,view}=validate(input);
+    function node({children,...fields}) {
+      if (children.length) fields.children=children.map(node);
+      return fields;
+    }
+    const doc={format:'violinoscope-layout',version:5,name,unit};
+    if (layout.nextId!==undefined) doc.nextId=layout.nextId;
+    if (view) doc.view=view;
+    doc.tree=node(layout.main);
+    if (layout.projections.length) doc.projections=layout.projections.map(node);
+    return doc;
   }
-  const missing=doc=>{const names=new Set(),visit=n=>{if(n.span&&n.span!==window.ViolinTree.GAP&&!(n.sources||[n.span]).some(s=>X.layout.hasName(s)))names.add(n.span);n.children.forEach(visit);};const s=validate(doc).layout;visit(s.main);s.projections.forEach(visit);return [...names];};
-  const preserveMissing=(_,current)=>clone(current);
+  function missing(doc) {
+    const names=new Set(), {main,projections}=validate(doc).layout;
+    function visit(n) {
+      if (n.span && n.span!==window.ViolinTree.GAP && !(n.sources || [n.span]).some(s=>X.layout.hasName(s)))
+        names.add(n.span);
+      n.children.forEach(visit);
+    }
+    visit(main);
+    projections.forEach(visit);
+    return [...names];
+  }
   function stringify(doc) {
     const pretty=(value,depth=0)=>{
       if(!value || typeof value!=='object')return JSON.stringify(value);
@@ -12168,7 +12297,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     };
     return pretty(encode(doc))+'\n';
   }
-  X.layoutFiles={encode,decode,stringify,missing,preserveMissing};
+  X.layoutFiles={encode,decode,stringify,missing};
 })();
 </script>
 <script data-v="icons">
@@ -12579,16 +12708,47 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const { $, clamp } = X;
   const MIN_WINDOW_MS = 1e-4;
   const shortScreen = matchMedia('(max-height:380px)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const stripHeight = () => shortScreen.matches ? 26 : 40;
+  const fitSlot = 46;
 
-  let M = null, canvas, anim = 0, drawn = 0;
+  let M = null, canvas, drawn = 0;
   // Only the time views need display coordinates. Before first opening
   // them, remember jumps as unit IDs, including the ones Back can visit.
   const back = [], jumps = [], historyLimit=40;
   const viewId=()=>X.viewKey()+'|'+S.timeline;
   let jumpView;
 
-  X.nav = {};
+  // Time and merged profiles use independent windows. Both interpolate the
+  // center linearly and the width in log space, then land on the exact bounds.
+  function windowMotion() {
+    let frame;
+    function cancel() {
+      if (frame!==undefined) cancelAnimationFrame(frame);
+      frame=undefined;
+    }
+    function move(from,to,update) {
+      cancel();
+      if (!from || reducedMotion.matches || (from[0]===to[0] && from[1]===to[1])) {
+        update(to,false);
+        return;
+      }
+      const start=performance.now();
+      const startCenter=(from[0]+from[1])/2, endCenter=(to[0]+to[1])/2;
+      const width=Math.log(from[1]-from[0]), delta=Math.log(to[1]-to[0])-width;
+      function step(now) {
+        const t=clamp((now-start)/220,0,1);
+        if (t===1) {frame=undefined;update(to,false);return;}
+        const e=1-(1-t)**3, half=Math.exp(width+delta*e)/2, center=startCenter+(endCenter-startCenter)*e;
+        frame=requestAnimationFrame(step);
+        update([center-half,center+half],true);
+      }
+      frame=requestAnimationFrame(step);
+    }
+    return {move,cancel};
+  }
+  const motion=windowMotion();
+  X.nav = {windowMotion};
   let chosenOrder=false, orderView;
   X.nav.savedOrder = () => chosenOrder ? S.timeline : X.meta.timeline || S.timeline;
   X.nav.syncOrder = () => {
@@ -12606,9 +12766,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
   const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
   X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
-  // The controls have the same gutters as the overview and remain
-  // measurable while the strip is hidden during a cold view build.
-  X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,$('controls').clientWidth,stripHeight());
+  // The controls stay measurable while the strip is hidden during a cold
+  // build. Reserve the same space here as in init() for Fit.
+  X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,Math.max(1,$('controls').clientWidth-fitSlot),stripHeight());
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
   // A new set starts on all of it, or on the selected compilation.
@@ -12631,7 +12791,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     });
     if (!units.length) { dMin = 0; dMax = 1; }
     // A pending zoom uses the old coordinate system, including its dataset bounds.
-    cancelAnimationFrame(anim);
+    motion.cancel();
     const previous = M;
     M = { key, viewKey, units, pos, start, runs: fold.runs, gaps: fold.gaps, breaks: fold.breaks, boundaries:fold.boundaries, dMin, dMax };
     if (same) {
@@ -12695,23 +12855,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const m = model(), whole = m.dMax - m.dMin || 1;
     const span = clamp(d1 - d0, Math.max(whole * 1e-8, MIN_WINDOW_MS), whole * 1.05);
     const a = clamp(d0, m.dMin - whole * 0.025, m.dMax + whole * 0.025 - span), to = [a, a + span];
-    cancelAnimationFrame(anim);
     const from = S.tw;
     if (opts && opts.push && from && (Math.abs(from[0] - to[0]) > span * 1e-3 || Math.abs(from[1] - to[1]) > span * 1e-3)) {
       back.push(from.slice());
       if (back.length > historyLimit) back.shift();
     }
-    if (!(opts && opts.animate) || !from) { S.tw = to; changed(opts); return; }
-    const start = performance.now();
-    const step = (now) => {
-      const k = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - k, 3);
-      const wa = from[1] - from[0], wb = to[1] - to[0], w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
-      const ca = (from[0] + from[1]) / 2, cb = (to[0] + to[1]) / 2, c = ca + (cb - ca) * e;
-      S.tw = k < 1 ? [c - w / 2, c + w / 2] : to;
-      if (k < 1) anim = requestAnimationFrame(step);
-      changed(k < 1 ? { animating: true } : opts);
-    };
-    anim = requestAnimationFrame(step);
+    motion.move(opts?.animate && from,to,(bounds,animating)=>{
+      S.tw=bounds;
+      changed(animating ? {animating:true} : opts);
+    });
   };
   function changed(opts) {
     X.emit('window', opts || {});
@@ -12729,12 +12881,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
   };
-  X.nav.fitAll = () => { const [a, b] = all(); X.nav.set(a, b, { animate: true, push: true }); };
+  X.nav.fitAll = () => S.view==='setup' ? X.setup.fit() : move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
     chosenOrder=true;
     if (mode===S.timeline) return;
-    cancelAnimationFrame(anim);
+    motion.cancel();
     S.timeline = mode;
     model();
     X.render();
@@ -12758,6 +12910,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     el.hidden = !shown() || X.viewLoader.busy;
     if (el.hidden) return;
     const c = $('controls');
+    $('ov-fit').title=S.view==='setup' ? 'Show the whole path graph (F)' :
+      'Fit the whole chart (F). Press Esc to return to the previous range.';
     el.style.top = `${c.offsetTop + c.offsetHeight + 12}px`;
     draw();
   }
@@ -12797,13 +12951,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     marker.style.display=selected ? '' : 'none';
     if (selected) marker.setAttribute('x',Math.round(xOf(m.start[S.sel])));
     const [d0, d1] = current(), a = xOf(d0), b = xOf(d1);
-    // All, while zoomed in on time; Esc goes back to where it was before.
-    const zoomed = !heavy() && (a > 0.5 || b < w - 0.5);
-    $('ov-nav').hidden = !zoomed;
     before.setAttribute('width',clamp(a,0,w));
     after.setAttribute('x',clamp(b,0,w));
     after.setAttribute('width',clamp(w-b,0,w));
     const showFrame=a>.5 || b<w-.5;
+    // Setup can also return to the graph from its scrolled path editor.
+    $('ov-fit').disabled=setup ? !m?.chart.rects.length : Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
     frame.style.display=showFrame ? '' : 'none';
     if (showFrame) {
       frame.setAttribute('x',Math.max(0,a)+.75);
@@ -12815,6 +12968,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   X.nav.init = () => {
     canvas = $('overview-canvas');
+    // Keep drag handles reachable at the right edge of narrow charts.
+    $('overview').style.marginRight=fitSlot+'px';
     marker=$('ov-selection'); before=$('ov-before'); after=$('ov-after'); frame=$('ov-window');
     let drag = null;
     const at = (e) => {
@@ -12839,8 +12994,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
       if (drag?.id===e.pointerId) drag=null;
     };
-    canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
-    $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
+    canvas.addEventListener('dblclick',X.nav.fitAll);
+    $('ov-fit').onclick=X.nav.fitAll;
     // Rebuilding display coordinates touches every unit. Coalesce arrivals
     // for both time views. The final layout event always paints immediately.
     let update;
@@ -13655,16 +13810,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     for (const i of units) {
       const u=layout.pathsOf(i);
       if ((work+=u.ids.length)>=65536) {work=0;yield;}
+      if (u.flows) flows ||= new Uint32Array(size);
       for (let j=0;j<u.ids.length;j++) {
+        if (j && !(j&65535)) yield;
         const id=u.ids[j];
         if (!seen[id]++) ids.push(id);
         cnt[id]+=u.cnt[j];
         dur[id]+=u.dur[j];
         self[id]+=u.self[j];
-      }
-      if (u.flows) {
-        flows ||= new Uint32Array(size);
-        for (let j=0;j<u.ids.length;j++) flows[u.ids[j]]+=u.flows[j];
+        if (u.flows) flows[id]+=u.flows[j];
       }
     }
     return summary={layout,units,ids,cnt,seen,dur,self,flows};
@@ -14011,20 +14165,28 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         }
       }
     }
-    let work=0;
+    let work=0, dictionary, present;
     for (const i of other) {
-      const raw = X.rawSpans(i), nameId = raw.names.indexOf(name);
+      const raw=X.rawSpans(i);
       if ((work+=raw.flat.length)>=40960) {work=0;yield;}
-      if (nameId < 0) continue;
       const {flat:f,flow,names} = raw, rows = f.length/5;
-      const mix=attribution(i,raw), at=new Uint32Array(rows);
+      // The dictionary is shared by a whole part. A name can have more
+      // than one ID, and need not occur in every unit in that part.
+      if (dictionary!==names) {
+        dictionary=names;
+        present=names.includes(name);
+      }
+      if (!present) continue;
+      let mix, at;
       const parent = r=>f[r*5+1], nm = r=>names[f[r*5]], part = r=>X.layout.partOfRow(i,r);
       for (let r = 0; r < rows; r++) {
         if (r && !(r&8191)) yield;
-        if (f[r*5] !== nameId) continue;
+        if (nm(r)!==name) continue;
         let inner = false;
-        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r] && !inner; p = parent(p)) inner = f[p*5] === nameId;
+        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r] && !inner; p = parent(p)) inner = nm(p)===name;
         if (inner) continue;
+        mix ||= attribution(i,raw);
+        at ||= new Uint32Array(rows);
         const dur = f[r*5+3]/1000, async = flow.root[r] > 0;
         callers.part = callees.part = part(r);
         const parts=mix(r);
@@ -14102,6 +14264,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   let timeline=null, profile=null;
   let win = null;            // the stretch on screen, in display units: the shared one by time, heavyWin in left heavy
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
+  const motion=X.nav.windowMotion();
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
   const profileKey = () => (S.tab === 'profile' && S.prof === 'compare') ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
   let scrollY = 0, dirty = 0, hot = null, spanHi = null, pendingFocus = null;
@@ -14226,7 +14389,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),profileKey(),S.sel,profileUnit()]);
   function* profileSteps(key) {
     if (profile?.key!==key) {
-      cancelAnimationFrame(anim);
+      motion.cancel();
       hot=null;
       profile=yield* mergeHeavy();
       profile.key=key;
@@ -14272,34 +14435,23 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // ---------------------------------------------------------------------------------------------------------
   // The window.
 
-  // Everything: all of the time shown, or all of the merged chart.
-  function fit(animate) {
-    if (S.flame === 'heavy') setWindow(0, heavyExtent(), animate);
-    else X.nav.fitAll();
-  }
   function heavyExtent() {
     return profileModel().extent;
   }
 
   // By time the shared stretch moves, and both views follow; left heavy has its own.
-  let anim = 0;
   function setWindow(d0, d1, animate, remember = animate) {
     if (S.flame === 'time') { X.nav.set(d0, d1, { animate, push: animate }); return; }
-    cancelAnimationFrame(anim);
-    if (remember && (d0 !== heavyWin.d0 || d1 !== heavyWin.d1)) { heavyBack.push([heavyWin.d0, heavyWin.d1]); if (heavyBack.length > 100) heavyBack.shift(); }
-    if (!animate) { heavyWin = { d0, d1 }; request(); X.nav.draw(); return; }
-    const a = { ...heavyWin }, start = performance.now();
-    const step = (now) => {
-      const k = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - k, 3);
-      // Glide in log space for the width, so zooming feels even.
-      const wa = a.d1 - a.d0, wb = d1 - d0, w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
-      const ca = (a.d0 + a.d1) / 2, cb = (d0 + d1) / 2, c = ca + (cb - ca) * e;
-      heavyWin = { d0: c - w / 2, d1: c + w / 2 };
-      paint();
+    const from=[heavyWin.d0,heavyWin.d1];
+    if (remember && (d0!==from[0] || d1!==from[1])) {
+      heavyBack.push(from);
+      if (heavyBack.length>100) heavyBack.shift();
+    }
+    motion.move(animate && from,[d0,d1],([d0,d1])=>{
+      heavyWin={d0,d1};
+      if (animate) paint(); else request();
       X.nav.draw();
-      if (k < 1) anim = requestAnimationFrame(step);
-    };
-    anim = requestAnimationFrame(step);
+    });
   }
 
   function zoomAt(px, factor) {
@@ -15025,7 +15177,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     else if (k === 's') zoomAt(W / 2, 1.25);
     else if (k === 'a') pan(-(W - LEFT - RIGHT) * 0.15);
     else if (k === 'd') pan((W - LEFT - RIGHT) * 0.15);
-    else if (k === 'f') fit(true);
+    else if (k === 'f') X.nav.fitAll();
     else return false;
     return true;
   }
@@ -15059,7 +15211,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       profile=null;
       if (S.view === 'flame') request();
     },
-    modeChanged() { cancelAnimationFrame(anim); hot=null; scrollY=0; },
+    modeChanged() { motion.cancel(); hot=null; scrollY=0; },
     // For the overview strip in left heavy.
     drawMini, heavyExtent,
     heavyWindow() { return [heavyWin.d0, heavyWin.d1]; },
@@ -15576,7 +15728,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // levels beyond the deepest main call in the recorded waterfall.
     let max=raw.flow.mainDepth;
     for (const r of raw.flow.asyncRows) max=Math.max(max,depth[r]);
-    const totals=new Uint32Array(max+1);
+    // The final count includes the root, so 65,536 rows need 32 bits.
+    const totals=depth.length<=65535 ? new Uint16Array(max+1) : new Uint32Array(max+1);
     for (let r=0;r<depth.length;r++) totals[depth[r]]++;
     for (let d=1;d<totals.length;d++) totals[d]+=totals[d-1];
     return counts[i]=totals;
@@ -17501,14 +17654,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     return next;
   }
-  function strict(config,id,only,review) {
+  function* strictSteps(config,id,only,review) {
     const spec={...configFor(config,id),only};
     delete spec.admitted;
     delete spec.subtrees;
-    if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
+    if (only) Object.assign(spec,yield* review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,durationOrder,display,caption,parsePath,matching,pathRows,presence,chain,canMerge,destinationSearch,move,strict,configFor,put,compare};
+  X.setupModel={graph,durationOrder,display,caption,parsePath,matching,pathRows,presence,chain,canMerge,destinationSearch,move,strictSteps,configFor,put,compare};
 })();
 </script>
 <script data-v="setup-chart">
@@ -18237,17 +18390,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   // The iterator identifies the exact draft, range and dataset selection.
   // Leaving Setup or changing any of them invalidates its remaining work.
-  async function resume(steps,first) {
+  async function resume(steps,first,accept) {
     pending=steps;
     showLoading(true);
     retry.hidden=true;
-    loading.firstElementChild.textContent=dirty ? 'Updating the preview…' : 'Preparing span paths…';
+    loading.firstElementChild.textContent=graph ? 'Finding matched paths…' : dirty ? 'Updating the preview…' : 'Preparing span paths…';
     try {
       const next=await X.tasks.prepare(steps,()=>pending!==steps,first);
       if (pending!==steps) return;
-      ({review,graph}=next);
       pending=null;showLoading(false);
-      render();X.nav.draw();
+      accept(next);
     } catch (e) {
       if (pending!==steps) throw e;
       pending=null;retry.hidden=false;
@@ -18258,7 +18410,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (!graph && loading.hidden && X.S.view==='setup' && X.layout.ready) {
       const steps=previewSteps(), first=X.tasks.batch(steps);
       if (first.done) ({review,graph}=first.value);
-      else resume(steps,first);
+      else resume(steps,first,next=>{
+        ({review,graph}=next);
+        render();X.nav.draw();
+      });
     }
     return graph;
   }
@@ -18317,6 +18472,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
   }
   function setWindow(a,b) {
+    if (!graph) return;
     cancelDrag();X.setupPicker.close();
     win=bounds(a,b-a);frames();X.nav.draw();
   }
@@ -18492,7 +18648,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const name=$('setup-name');
     if (editing!==n) {name.value=n?.name||'';editing=n;}
     $('setup-extend').setAttribute('aria-pressed',String(extend));
-    $('setup-fit').disabled=$('setup-find').disabled=!graph.chart.rects.length;
+    $('setup-find').disabled=!graph.chart.rects.length;
     $('setup-jump-find').hidden=!graph.items.length;
     for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
     renameStatus();
@@ -18531,7 +18687,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // Publishing the new recording emits a layout update. The same turn
     // finishes Apply and refreshes the editor with its committed counts.
     if (busy && X.alignment.spec!==saved) return;
-    if (!model()) return;
+    if (pending || !model()) return;
     panel.dataset.ready='';
     const restore=restoring;
     if (restore) {
@@ -18588,7 +18744,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if ((e.ctrlKey || e.metaKey) && k==='z') {e.preventDefault();if(e.shiftKey)redo();else undo();return true;}
     if (!graph) return false;
     if (!e.ctrlKey && !e.metaKey && !e.altKey && k==='f') {e.preventDefault();fit();return true;}
-    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup')) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup,#ov-fit')) return false;
     if (k==='backspace' || k==='delete') {
       if (!e.target.closest('#setup-frames,#setup-actions')) return false;
       if (!e.repeat && leaf()) {
@@ -18635,6 +18791,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     else {panel.scrollTop=0;scrollToFrame(n,true);}
   }
   function fit() {
+    if (!graph) return;
+    if (stacked.matches) panel.scrollTop=0;
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
   }
   function init() {
@@ -18711,7 +18869,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       else setWindow(...X.flameWindow.pan(a,b,dx/r.width));
       e.preventDefault();
     },{passive:false});
-    $('setup-fit').onclick=fit;
     $('setup-deselect').onclick=dismiss;
     $('setup-datasets').onclick=()=>{
       if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
@@ -18776,11 +18933,19 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       stage(M.put(draft,id,{...s,rules:s.rules.filter((_,j)=>j!==i)}),s.rules[i].from,'Rule removed.');
     };
     $('setup-limits').onchange=e=>{
-      const el=e.target;if (!el.matches('input') || busy) return;
-      stage(M.strict(draft,el.dataset.id,el.checked,review),null,'Path filter changed.');
+      const el=e.target;if (!el.matches('input') || busy || pending) return;
+      const steps=M.strictSteps(draft,el.dataset.id,el.checked,review), first=X.tasks.batch(steps);
+      const accept=next=>stage(next,null,'Path filter changed.');
+      if (first.done) accept(first.value);
+      else {
+        // A canceled search leaves the draft unchanged. Recreate the
+        // checkboxes from that draft when returning to the editor.
+        listed=null;
+        resume(steps,first,accept);
+      }
     };
   }
-  X.setup={init,render,status,model,findName,setWindow,window:()=>win,drawMini,key:keydown,apply,
+  X.setup={init,render,status,model,findName,fit,setWindow,window:()=>win,drawMini,key:keydown,apply,
     get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending || X.setupPaths.preparing;}};
 })();
 </script>
