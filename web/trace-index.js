@@ -276,11 +276,13 @@
     // Applying a path rule often leaves most recordings untouched. A
     // nested flow identifies the original row order, parents and clocks.
     // Verify every name too, since an alias can share those same clocks.
-    // Reuse only the numeric totals. All IDs belong to the new index.
+    // Reuse the numeric totals and the interval boundaries. All IDs,
+    // including the active stack on each slice, belong to the new index.
     function reuseFrom(previous) {
       const pathIds=new Int32Array(previous.paths.length).fill(-1);
       const routeIds=new Int32Array(previous.routes.length);
       const routeNames=previous.routes.map(r=>r.name);
+      const byPattern=new Uint32Array(previous.patterns.length);
       return function* (i,tree,names,flow) {
         const u=previous.units[i];
         if (tree.derived || u.nestedFlow!==flow) return false;
@@ -294,11 +296,12 @@
           if (j && !(j&16383)) yield;
           const old=u.ids[j];
           if (pathIds[old]<0) {
-            const {name,parent,mainRoute}=previous.paths[old];
+            const {name,parent,mainRoute,selfPattern}=previous.paths[old];
             const p=parent<0 ? -1 : pathIds[parent];
             const id=pathIds[old]=intern(name,p);
             paths[id].independent=false;
             routeIds[mainRoute]=paths[id].mainRoute ??= routeFor(id,p<0 ? -1 : paths[p].mainRoute,false);
+            if (selfPattern!==undefined) byPattern[selfPattern]=routeIds[mainRoute];
           }
           ids[j]=pathIds[old];
         }
@@ -307,7 +310,14 @@
           if (r && !(r&65535)) yield;
           rowRoute[r]=routeIds[u.rowRoute[r]];
         }
-        const slices=yield* stackSlices(rows,flow,rowRoute,routeFor(-1,rowRoute[0],false));
+        // On a plain stack each slice belongs to a single leaf or the
+        // root gap. Re-key the slices in order without walking every
+        // ancestor again. Adjacent slices are already coalesced.
+        const gap=routeFor(-1,rowRoute[0],false), slices=u.slices.slice();
+        for (let j=0;j<slices.length;j+=3) {
+          if (j && !(j&65535)) yield;
+          slices[j+2]=stackPattern(byPattern[slices[j+2]],gap);
+        }
         units[i]={...u,ids,rowRoute,slices,projectionSlices:slices};
         return true;
       };

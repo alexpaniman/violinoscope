@@ -58,6 +58,7 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
   prior.finish();
   const current=X.traceIndex(trees.length), copy=current.reuseFrom(prior);
   const fresh=X.traceIndex(trees.length);
+  const original=prior.units[1].slices.slice();
   trees[0]={rows:[0,-1,0,20,0,4,0,5,7,0,4,1,6,2,0]};
   trees.forEach((tree,i)=>{
     const labels=i===3 ? ['Compile','Renamed'] : names;
@@ -68,6 +69,8 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
   current.finish();fresh.finish();
   for (const key of ['paths','routes','units','routesByName']) assert.deepEqual(current[key],fresh[key]);
   assert.notDeepEqual(current.units[1].ids,prior.units[1].ids);
+  assert.notEqual(current.units[1].slices,prior.units[1].slices);
+  assert.deepEqual(prior.units[1].slices,original);
   for (const key of ['cnt','dur','self','mainUs']) assert.equal(current.units[1][key],prior.units[1][key]);
 });
 test('a shared rename keeps mixed clocks only if timing priority and track identity are unchanged',()=>{

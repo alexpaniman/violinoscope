@@ -55,7 +55,8 @@ async def rename_cases(browser, folder, errors):
       const results=[];
       await A.apply(rename('Shared'));
       results.push(same(),TX.layout.hasName('Shared'),!TX.layout.hasName('Common'),
-        source.hasName('Common'),!source.hasName('Shared'),!TX.layout.availability(id).some(Boolean));
+        source.hasName('Common'),!source.hasName('Shared'),!TX.layout.availability(id).some(Boolean),
+        TX.chunk(0).names!==raw.names,TX.chunk(0).names.includes('Shared'),!raw.names.includes('Shared'));
       results.push(TX.layout.candidates(TX.ROOT2).some(row=>row.label==='Shared'));
       await A.apply(rename('Next'));
       results.push(same(),TX.layout.hasName('Next'),!TX.layout.hasName('Shared'));
@@ -457,6 +458,10 @@ async def scale_cases(browser, folder, errors):
     await p.evaluate("""async id=>{
       const rules=Array.from({length:75},(_,n)=>({from:['Request','0 task '+String(n).padStart(4,'0')],to:['Request','Renamed '+n]}));
       await TX.alignment.apply({[id]:{rules}});
+      const {names}=TX.chunk(0), raw=TX.recordedChunk(0).names;
+      if (names===raw || names.length!==raw.length+rules.length ||
+          rules.some(({to})=>!names.includes(to[1]) || raw.includes(to[1])))
+        throw Error('Each new projected name should be interned exactly once in the display dictionary.');
       TX.render();
     }""", datasets[0])
     assert await p.inner_text('#setup-rule-count') == '75'

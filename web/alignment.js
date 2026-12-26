@@ -30,14 +30,27 @@
     // A regenerated report can have the same location and timestamp.
     if (saved && JSON.stringify(saved.base)===JSON.stringify(initial)) active=projection(saved.rules);
   } catch (_) {}
+  const sparseNameLimit=8;
   function projector(names) {
-    const dictionary=[...names];
-    let ids;
-    return {names:dictionary,steps:(tree,plan)=>projectSteps(tree,names,name=>{
-      ids ||= new Map(names.map((s,i)=>[s,i]));
-      if (!ids.has(name)) {ids.set(name,dictionary.length);dictionary.push(name);}
-      return ids.get(name);
-    },plan)};
+    // A skip or filter can keep the entire original dictionary. For a
+    // small number of new names, cache just the requested lookups.
+    let dictionary=names, complete=false;
+    const ids=new Map();
+    function intern(name) {
+      if (ids.has(name)) return ids.get(name);
+      if (!complete && ids.size>=sparseNameLimit) {
+        for (let i=0;i<names.length;i++) ids.set(names[i],i);
+        complete=true;
+      }
+      let id=complete ? ids.get(name) ?? -1 : names.indexOf(name);
+      if (id<0) {
+        if (dictionary===names) dictionary=names.slice();
+        id=dictionary.push(name)-1;
+      }
+      ids.set(name,id);
+      return id;
+    }
+    return {get names(){return dictionary;},steps:(tree,plan)=>projectSteps(tree,names,intern,plan)};
   }
   // A dictionary can be shared only when every dataset makes the same
   // leaf renames. Nested exceptions, filtering or moving a path require
@@ -76,7 +89,17 @@
     function* prepare(k,recorded) {
       if (!plans.size) return recorded;
       if (dictionary) {
-        const names=recorded.names.map(name=>dictionary.get(name)?.name ?? name);
+        // Most global edits rename one symbol. Search the name table
+        // directly, and share parts in which no changed symbol occurs.
+        let names=recorded.names;
+        if (dictionary.size<=sparseNameLimit) {
+          for (const [source,{name}] of dictionary)
+            for (let i=recorded.names.indexOf(source);i>=0;i=recorded.names.indexOf(source,i+1)) {
+              if (names===recorded.names) names=names.slice();
+              names[i]=name;
+            }
+          if (names===recorded.names) return recorded;
+        } else names=names.map(name=>dictionary.get(name)?.name ?? name);
         const result={...recorded,names};
         cache.set(k,result);
         return result;
