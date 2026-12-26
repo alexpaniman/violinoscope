@@ -83,9 +83,19 @@
             <button type="button" id="setup-deselect" class="quiet-btn" title="Clear selection (Esc)" aria-label="Clear path selection" hidden><i data-icon="x"></i></button>
           </div>
           <div id="setup-selected"></div>
+          <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-review" hidden></button>
           <button type="button" id="setup-datasets" class="text-btn small" hidden>Choose datasets…</button>
           <div class="setup-actions" id="setup-actions" hidden>
+            <div id="setup-match" hidden aria-live="polite">
+              <p><span class="setup-side"></span><span></span></p>
+              <strong></strong>
+              <div class="setup-buttons">
+                <button type="button" class="text-btn small" id="setup-use-match" title="Move the selected span and its children to this path in the preview">Preview merge</button>
+                <button type="button" class="text-btn small" id="setup-reverse" aria-label="Switch source and destination" title="Switch source and destination">Swap</button>
+                <button type="button" class="text-btn small" id="setup-next" aria-label="Next possible match">Next</button>
+              </div>
+            </div>
             <div class="setup-rename">
               <input id="setup-name" aria-label="Span name" aria-describedby="setup-combine" autocomplete="off" spellcheck="false">
               <button type="button" class="text-btn small" id="setup-rename">Rename</button>
@@ -97,14 +107,6 @@
               <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select a parent and descendant together (Shift-click)">Select chain</button>
               <button type="button" class="text-btn small" id="setup-skip" title="Remove this span and move its children up a level (Backspace)">Skip span</button>
               <button type="button" class="text-btn small" id="setup-use-name" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false" hidden>Use layout name…</button>
-            </div>
-            <div id="setup-match" hidden aria-live="polite">
-              <p></p><strong></strong>
-              <div class="setup-buttons">
-                <button type="button" class="text-btn small" id="setup-use-match">Merge into this path</button>
-                <button type="button" class="text-btn small" id="setup-reverse" aria-label="Switch source and destination" title="Switch source and destination">Swap</button>
-                <button type="button" class="text-btn small" id="setup-next" aria-label="Next possible match">Next</button>
-              </div>
             </div>
             <div id="setup-choices" popover role="dialog" aria-label="Merge into">
               <p id="setup-choice-help" hidden>These span names are missing from the preview. Choose one to fill the rename field. Check the caller before renaming.</p>
@@ -147,7 +149,10 @@
       </div>
       <div class="setup-footer">
         <p id="setup-hint" role="status"></p>
-        <button type="button" class="text-btn small" id="setup-pending" aria-controls="setup-rules" hidden></button>
+        <div class="setup-review-summary">
+          <button type="button" class="text-btn small" id="setup-pending" aria-controls="setup-rules" hidden></button>
+          <span id="setup-effect" aria-hidden="true" hidden></span>
+        </div>
         <div class="setup-buttons">
           <button type="button" class="text-btn small" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" disabled>Undo</button>
           <button type="button" class="text-btn small" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" disabled>Redo</button>

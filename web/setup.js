@@ -50,6 +50,9 @@
   function* previewSteps() {
     const review=yield* X.alignment.review.steps(draft,X.S.side,X.S.range);
     yield;
+    // A missing phase can require checking the last recorded path.
+    // Complete that scan before mounting the graph, list and minimap.
+    yield* X.setupRules.impactSteps(review,dirty);
     return {review,graph:yield* M.graph(review,!X.S.range)};
   }
   // The iterator identifies the exact draft, range and dataset selection.
@@ -95,7 +98,7 @@
     cancelDrag();X.setupPicker.close();
     $('setup-find').value='';
     draft=next;delta=M.compare(saved,draft);dirty=!!delta.edits.length;invalidate();
-    restoring={path,previous};
+    restoring={path,previous,fromMatch:$('setup-match').contains(document.activeElement)};
     $('setup-custom').hidden=true;selection=[];extend=false;focusPath=null;
     status();render();X.nav.draw();
   }
@@ -193,9 +196,10 @@
   }
   function reviewPair(source) {
     if (busy || !source) return;
+    const entering=!$('setup-match').contains(document.activeElement);
     X.setupPaths.reveal(source);
     browse(source,false,false);
-    $('setup-match').scrollIntoView({block:'nearest'});
+    if (entering) $('setup-use-match').focus({preventScroll:true});
   }
   function pathStats(n) {
     const metric=(side,us)=>'<span class="setup-side" data-fill="'+side+'">'+
@@ -222,9 +226,18 @@
     if (!review.paired) return ['Select a path to rename it, change its location or skip a wrapper.',
       canChoose ? 'Choose a left and a right dataset to compare paths.' : ''];
     if (!canMatch()) return ['Every path is shared. Select a path to rename it or skip a wrapper on both sides.'];
-    return ['Select a bar or row to match renamed calls or skip a wrapper. Leave genuine differences unmatched.',
+    return ['Paths match by name and caller. Select a bar or row to merge renamed calls or skip a wrapper. Leave genuine differences unmatched.',
       matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
         'Drag a bar onto another color to merge. Shift-click to select a chain.'];
+  }
+  function showHighlight() {
+    const highlight=$('setup-highlight');
+    highlight.hidden=!!leaf() || !X.S.name || !graph.items.length;
+    highlight.disabled=busy;
+    if (!highlight.hidden) {
+      highlight.textContent='Find “'+X.S.name+'”';
+      highlight.title='Find the highlighted span in these paths';
+    }
   }
   function controls() {
     const n=leaf(), readonly=busy || !n, selected=$('setup-selected'), help=$('setup-help');
@@ -256,6 +269,8 @@
           ' missing from the preview. Select a path to rename it using a layout name.';
       }
     }
+    showHighlight();
+    $('setup-actions').hidden=!n;
     const match=$('setup-match'), start=$('setup-review');
     const suggestions=graph.suggestions;
     const sources=suggestions?.sources, count=sources?.length || 0;
@@ -265,10 +280,15 @@
     const target=selection.length===1 && !extend && suggestions?.pairs.get(n);
     match.hidden=!target;
     if (target) {
-      match.querySelector('p').textContent='Same name on the '+(target.mask===1?'left':'right')+
-        ' ('+X.fmtUs((target.left+target.right)/1000)+'). Check that the work is the same.';
-      match.querySelector('strong').textContent=caption(target.path);
-      match.title=display(target.path);
+      const side=match.querySelector('.setup-side'), path=match.querySelector('strong');
+      side.dataset.fill=target.mask;
+      side.textContent='Possible match in '+target.datasets.map(X.groupName).join(', ');
+      side.title=side.textContent;
+      side.nextElementSibling.textContent=X.fmtUs((target.left+target.right)/1000);
+      path.textContent=caption(target.path);
+      path.title=display(target.path);
+      path.scrollTop=path.scrollHeight;
+      help.textContent='Check that both paths measure the same work before merging.';
       $('setup-next').hidden=count<2;
     }
     help.hidden=!help.textContent;
@@ -276,7 +296,6 @@
     $('setup-extend').hidden=$('setup-destination').hidden=!canMatch();
     $('setup-move').hidden=canMatch();
     $('setup-use-name').hidden=!missing.length;
-    $('setup-actions').hidden=!n;
     const name=$('setup-name');
     if (editing!==n) {name.value=n?.name||'';editing=n;}
     $('setup-extend').setAttribute('aria-pressed',String(extend));
@@ -305,9 +324,13 @@
     if (!leaf() || !stacked.matches) return;
     if (document.activeElement?.closest('.setup-browse'))
       $('setup-deselect').focus({preventScroll:true});
-    const start=$('setup-selected').parentElement.getBoundingClientRect().top-panel.getBoundingClientRect().top;
-    const buttons=$('setup-skip').parentElement.getBoundingClientRect();
-    const end=buttons.bottom+6-panel.querySelector('.setup-footer').getBoundingClientRect().top;
+    const viewportTop=panel.getBoundingClientRect().top;
+    const viewportBottom=panel.querySelector('.setup-footer').getBoundingClientRect().top-6;
+    const start=$('setup-selected').parentElement.getBoundingClientRect().top-viewportTop;
+    const match=$('setup-match');
+    let end=$('setup-skip').parentElement.getBoundingClientRect().bottom-viewportBottom;
+    // On short screens keep both paths and their comparison controls in view.
+    if (!match.hidden && end>start) end=match.getBoundingClientRect().bottom-viewportBottom;
     panel.scrollTop+=Math.max(Math.min(0,start),end);
   }
   function render() {
@@ -335,7 +358,9 @@
       X.setupRules.render(delta,draft,scope,dirty && review.paired ? committed : null,review);
     }
     controls();frames();mark();
-    if (restore && focusPath) scrollToFrame(focusPath);
+    if (restore && focusPath) {scrollToFrame(focusPath);revealEditor();}
+    if (restore?.fromMatch && (document.activeElement===document.body || $('setup-match').contains(document.activeElement)))
+      $(dirty?'setup-pending':'setup-deselect').focus({preventScroll:true});
     if (requestedName && !busy) {
       requestedName=null;
       X.setupPaths.focusMatch();
@@ -420,6 +445,7 @@
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
   }
   function init() {
+    X.on('name',()=>{if (graph && X.S.view==='setup') showHighlight();});
     retry.onclick=()=>{showLoading(false);render();X.nav.draw();};
     const box=$('setup-frames');
     window.addEventListener('blur',cancelDrag);
@@ -499,6 +525,7 @@
       else $('comparison-presets').click();
     };
     $('setup-review').onclick=()=>reviewPair(graph.suggestions.sources.at(0));
+    $('setup-highlight').onclick=()=>findName(X.S.name);
     $('setup-use-match').onclick=()=>translate(graph.suggestions.pairs.get(leaf()).path);
     $('setup-reverse').onclick=()=>reviewPair(graph.suggestions.pairs.get(leaf()));
     $('setup-next').onclick=()=>{

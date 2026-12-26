@@ -55,7 +55,10 @@
   next.onclick=()=>page(start+size);
   // A phase is missing only when none of its alternate names appear in
   // any dataset. Distinguish missing names from losses caused by this draft.
-  function phaseImpact(nodes,dirty) {
+  const impacts=new WeakMap();
+  function* impactSteps(review,dirty) {
+    const version=X.layout.version, previous=impacts.get(review);
+    if (previous && previous.version===version && previous.dirty===dirty) return previous;
     const selectors=[], absent=new Set();
     const {main,projections}=X.layout.state();
     function inspect(n) {
@@ -69,8 +72,9 @@
     }
     main.children.forEach(inspect);
     projections.forEach(inspect);
-    if (dirty) for (const node of nodes) {
+    if (dirty) for (const node of review.nodes) {
       if (!absent.size) break;
+      if (node.index && !(node.index&16383)) yield;
       absent.delete(node.name);
     }
     const lost=[], options=new Map();
@@ -79,11 +83,13 @@
       if (s.present) lost.push(s);
       for (const name of s.names) if (!options.has(name)) options.set(name,X.layout.label(s.id));
     }
-    missing=Array.from(options,([name,label])=>({name,label}));
-    if (!lost.length) return '';
     const labels=lost.slice(0,2).map(s=>'“'+X.layout.label(s.id)+'”');
     if (lost.length>2) labels.push(X.fmtInt(lost.length-2)+' more');
-    return labels.join(lost.length>2 ? ', ' : ' and ')+' will have no matching spans. Saved phase definitions stay unchanged.';
+    const warning=lost.length ? labels.join(lost.length>2 ? ', ' : ' and ')+
+      ' will have no matching spans. Saved phase definitions stay unchanged.' : '';
+    const result={version,dirty,warning,missing:Array.from(options,([name,label])=>({name,label}))};
+    impacts.set(review,result);
+    return result;
   }
   function list(changes,focus=false) {
     reviewing=changes && !!delta.edits.length;
@@ -112,15 +118,19 @@
     pending.textContent=names.length ? 'Review changes · '+names.join(', ') : '';
     pending.title=pending.textContent;
     list(!fresh && reviewing);
-    const impact=$('setup-impact');
-    impact.hidden=!before || (before.shared===after.shared && before.unmatched===after.unmatched);
+    const impact=$('setup-impact'), effect=$('setup-effect');
+    effect.hidden=impact.hidden=!before || (before.shared===after.shared && before.unmatched===after.unmatched);
     if (!impact.hidden) {
       const change=k=>X.fmtInt(before[k])+' → '+X.fmtInt(after[k]);
       impact.textContent='Unmatched '+change('unmatched')+' · Shared '+change('shared');
+      effect.textContent=before.unmatched!==after.unmatched ? 'Unmatched '+change('unmatched') : 'Shared '+change('shared');
+      effect.title=impact.textContent;
     }
     const phases=$('setup-phases');
-    phases.textContent=phaseImpact(after.nodes,names.length>0);
-    phases.hidden=!phases.textContent;
+    const impactInfo=X.tasks.finish(impactSteps(after,names.length>0));
+    missing=impactInfo.missing;
+    phases.textContent=impactInfo.warning;
+    phases.hidden=!impactInfo.warning;
     $('setup-scope').textContent=X.S.range ?
       'This preview follows the duration filter. Rules apply to every recording in each affected dataset.' :
       'Apply rules to update Phases, Flame graph and Spans. '+X.recordingHint;
@@ -136,5 +146,5 @@
         esc(id)+'"'+(checked?' checked':'')+(available?'':' disabled')+'>'+esc(X.groupName(id))+'</label>';
     }).join('');
   }
-  X.setupRules={render,get missing(){return missing;}};
+  X.setupRules={render,impactSteps,get missing(){return missing;}};
 })();

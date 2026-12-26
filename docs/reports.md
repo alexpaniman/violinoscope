@@ -145,7 +145,9 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 Use **Setup** when two recordings describe the same work with different names or wrappers. A match means that every name from the unit to the span agrees. The badge counts paths found on just one side of the current comparison. Some differences are real changes in the work. Leave those unmatched.
 
-To investigate a particular violin, open its detail card and choose **Find in Setup**. This works for a single recorded name, even if you changed the violin’s label. A unique path opens directly. When a name appears under several callers, pick a row to review the context. You can also type a name in double quotes, such as `"Frontend"`, to get the same case-sensitive search. An unquoted search includes descendants.
+To investigate a particular violin, open its detail card and choose **Find in Setup**. This works for a single recorded name, even if you changed the violin’s label. If you highlighted a span in Spans, Flame graph or Timeline, open Setup and choose **Find** followed by its name in the path editor. Clear the current path selection first if needed.
+
+A unique path opens directly. When a name appears under several callers, pick a row to review the context. You can also type a name in double quotes, such as `"Frontend"`, for the same case-sensitive search. An unquoted search includes descendants.
 
 1. Choose left and right fills in the dataset menu. Outlines and dots are excluded from matching. The graph shows left-only paths in blue, right-only paths in orange and shared paths in gray. One fill is enough to rename, move or skip spans.
 2. Start with **Unmatched**. The longest total durations come first. Click either dataset heading to rank paths by that side alone. Click again to reverse the order. Times include child calls. A recorded zero sorts before a dash, which means no observations on that side. **Find a path** searches both current and original names, including paths narrower than a pixel. Use **Unmatched** again to narrow the results.
@@ -166,7 +168,7 @@ Timeline keeps the original calls, links and clocks. Removing a rule and applyin
 
 For example, move `Request / SQL` onto `Request / Wrapper / Middle / SQL` to add both missing parents at once. The children of SQL follow it. To move just SQL in the other direction, select Wrapper, then Shift-click SQL or use **Select chain** and tap SQL. Choose the destination in the sibling branch of Wrapper. Other children of Wrapper stay in place.
 
-**Review possible matches** appears when a name occurs on exactly one path on each side and has no shared path. Review is available with the time filter cleared. Check the callers and work before merging. **Swap** reverses the direction and **Next** leaves a suggestion untouched. No suggestion changes the report automatically.
+**Review possible matches** appears when a name occurs on exactly one path on each side and has no shared path. Review is available with the time filter cleared. Compare the selected path with the proposed destination. **Swap** reverses the direction and **Next** skips a suggestion. If the calls measure the same work, choose **Preview merge**. Check how the unmatched count changes beside **Review changes**. Only **Apply rules** updates the report.
 
 Double-click a frame to zoom, drag in the overview to select a range, or use **Fit** to see the full graph. On small screens **Find** and **Rules** jump to the path list and rule editor. **Esc** cancels a drag. Use **F2** to rename a selected frame.
 

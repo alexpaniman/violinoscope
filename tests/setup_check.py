@@ -119,6 +119,24 @@ async def rename_cases(browser, folder, errors):
     assert await page.is_hidden('#setup-actions')
     assert await page.locator('.setup-path-row[aria-pressed=true]').count()==0
     assert await page.evaluate('TX.setup.dirty')
+    # A name highlighted in Spans is also searchable from Setup. Resolve
+    # aliases against the current draft. Repeated names need a caller.
+    for name in ('Common','SQL'):
+        await page.click('[data-tab=spans]')
+        await page.locator(f'#spans tr[data-name="{name}"]').first.click()
+        await page.click('#open-setup')
+        assert await page.inner_text('#setup-highlight')==f'Find “{name}”'
+        await page.click('#setup-highlight')
+        assert await page.input_value('#setup-find')==f'"{name}"'
+        assert await page.evaluate('TX.setup.dirty')
+        if name=='Common':
+            assert await page.input_value('#setup-name')=='Read / write'
+            await page.click('#setup-deselect')
+        else:
+            assert await page.locator('.setup-path-row').count()==2
+            assert await page.is_hidden('#setup-actions')
+    await page.evaluate('TX.spans.pick(null)')
+    assert await page.is_hidden('#setup-highlight')
     for query in ('"Common"', '"Read / write"'):
         await page.fill('#setup-find',query)
         assert await page.locator('.setup-path-row').count()==1
@@ -566,6 +584,17 @@ async def run():
             assert await p.locator('#setup-badge').is_visible()
             await p.click('#setup-limits summary')
             assert await p.is_disabled('#setup-limits [data-id=C]')
+            # Resolving the last difference temporarily disables the
+            # Unmatched filter. Undo restores the previous browse mode.
+            await p.click('#setup-unmatched')
+            for side in ('A','B'):
+                await p.check(f'#setup-limits [data-id={side}]')
+            assert await p.is_disabled('#setup-unmatched')
+            assert await p.get_attribute('#setup-all','aria-pressed')=='true'
+            await p.click('#setup-undo')
+            assert await p.get_attribute('#setup-unmatched','aria-pressed')=='true'
+            await p.click('#setup-undo')
+            assert not await p.evaluate('TX.setup.dirty')
             await p.evaluate("TX.S.side.B='off'; TX.render()")
             assert await p.is_disabled('#setup-limits [data-id=A]')
             await p.evaluate("TX.S.side.B='right'; TX.render()")
@@ -574,11 +603,15 @@ async def run():
             # between pairs never modifies the draft or saved report.
             assert await p.inner_text('#setup-review')=='Review 2 possible matches'
             await p.click('#setup-review')
+            assert await p.evaluate("document.activeElement.id==='setup-use-match'")
             assert await p.get_attribute('.setup-full','title')==sql
             assert await p.inner_text('#setup-match strong')==inner
+            assert await p.inner_text('#setup-match .setup-side')=='Possible match in A'
             await p.click('#setup-reverse')
+            assert await p.evaluate("document.activeElement.id==='setup-reverse'")
             assert await p.get_attribute('.setup-full','title')==inner
             assert await p.inner_text('#setup-match strong')==sql
+            assert await p.inner_text('#setup-match .setup-side')=='Possible match in B'
             await p.click('#setup-next')
             assert await p.get_attribute('.setup-full','title')==sql+' / Parse'
             assert await p.is_disabled('#setup-apply')
@@ -593,15 +626,18 @@ async def run():
             assert await p.locator('.setup-path-row').count()==1
             await p.fill('#setup-find',inner)
             assert await p.locator('#setup-match strong').inner_text()==sql
-            await p.click('#setup-use-match')
+            await p.press('#setup-use-match','Enter')
+            assert await p.evaluate("document.activeElement.id==='setup-pending'")
             assert await slab(sql).get_attribute('data-fill')=='3'
             assert await slab(sql+' / Parse').get_attribute('data-fill')=='3'
             assert await p.inner_text('#setup-impact')=='Unmatched 9 → 5 · Shared 2 → 4'
+            assert await p.inner_text('#setup-effect')=='Unmatched 9 → 5'
             assert await p.evaluate('Object.keys(TX.alignment.spec)')==[]
             assert await p.locator('#setup-match').is_hidden()
             await p.keyboard.press('Control+z')
             assert await p.is_disabled('#setup-apply')
             assert await p.is_hidden('#setup-impact')
+            assert await p.is_hidden('#setup-effect')
             await p.keyboard.press('Control+Shift+z')
             assert await p.is_enabled('#setup-apply')
             for key in ('button', 'Escape'):
@@ -748,6 +784,18 @@ async def run():
             assert await touch.evaluate("document.activeElement.id==='setup-find'")
             await touch.tap('#setup-jump-rules')
             assert await touch.evaluate("document.activeElement.id==='setup-rules-title'")
+            # Never scroll the source path out of view to expose the match.
+            await touch.set_viewport_size({'width':568,'height':320})
+            for button in ('review','reverse','use-match'):
+                await touch.tap('#setup-'+button)
+                assert await touch.evaluate("""()=>['.setup-full','#setup-match'].every(selector=>{
+                  const el=document.querySelector(selector), r=el.getBoundingClientRect();
+                  return el.hidden || (r.top>=document.querySelector('#setup').getBoundingClientRect().top &&
+                    r.bottom<=document.querySelector('.setup-footer').getBoundingClientRect().top);
+                })"""),button
+            assert await touch.inner_text('#setup-effect')=='Unmatched 9 → 5'
+            await touch.tap('#setup-undo')
+            await touch.tap('#setup-deselect')
             # On short screens the action row can start below the sticky
             # footer. A tap must expose it without another swipe, and chain
             # selection must lead back to the graph.

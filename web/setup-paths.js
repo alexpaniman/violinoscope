@@ -8,7 +8,7 @@
   const body=document.createElement('div');
   panel.appendChild(body);
   const height=36;
-  let model, choose, results=[], only, searchOnly=false, selected=null, cursor=0, rendered;
+  let model, choose, results=[], only=true, searchOnly=false, selected=null, cursor=0, rendered;
   let sort='total', ascending=false, nextAction;
   const search=X.tasks.latest(busy=>{
     panel.inert=busy;
@@ -47,7 +47,9 @@
   function filter(autoSelect,reveal) {
     const value=input.value.trim();
     if (!value) searchOnly=false;
-    const narrow=value ? searchOnly : only;
+    // A draft can resolve the last difference. Show all paths until a
+    // difference returns, keeping the reader's preference through Undo.
+    const narrow=!unmatched.disabled && (value ? searchOnly : only);
     nextAction=autoSelect ? match=>{if (match) choose(match,true);} : null;
     unmatched.setAttribute('aria-pressed',String(narrow));
     all.setAttribute('aria-pressed',String(!narrow));
@@ -69,7 +71,7 @@
     else only=onlyUnmatched;
     filter(false);
   }
-  function reset() {input.value='';only=undefined;sort='total';ascending=false;}
+  function reset() {input.value='';only=true;sort='total';ascending=false;}
   function sortLabels() {
     for (const button of columns.querySelectorAll('button')) {
       const active=button.dataset.sort===sort, label=button.dataset.label;
@@ -137,7 +139,6 @@
     all.textContent='All paths '+X.fmtInt(items.length);
     unmatched.disabled=!review.unmatched;
     $('setup').querySelector('.setup-browse').hidden=!items.length;
-    only=!!review.unmatched && (only ?? true);
     filter(false);
   }
   function highlight(n) {
