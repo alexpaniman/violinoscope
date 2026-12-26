@@ -357,11 +357,18 @@ class Portable(unittest.TestCase):
     def test_refresh_portable_report_from_its_recording(self):
         source = self.folder / 'sample.html'
         (self.folder / 'trace.json').write_text(json.dumps(self.doc))
-        title = 'Trace </script> / α'
+        title = 'Trace <!-- <script> </script> / α'
         result = self.run_cli('trace.json', '--title', title, '-o', 'sample.html')
         self.assertEqual(result.returncode, 0, result.stderr)
         original = source.read_text()
-        source.write_text(original.replace('</head>', '<script data-v="old">obsolete()</script></head>', 1))
+        # A previous viewer stored the same metadata as a script assignment.
+        prefix, marker, tail = original.partition('<script type="application/json" id="recording-summary">')
+        self.assertTrue(marker)
+        payload, _, suffix = tail.partition('</script>')
+        self.assertNotIn('<', payload)
+        self.assertEqual(json.loads(payload)['meta']['title'], title)
+        legacy = prefix + '<script>window.EXPLORER_SUMMARY=' + payload + ';</script>' + suffix
+        source.write_text(legacy.replace('</head>', '<script data-v="old">obsolete()</script></head>', 1))
         refresh(source, source)
         self.assertEqual(source.read_text(), original)
         chunks = []

@@ -2,6 +2,12 @@
 (function () {
   'use strict';
   const R = window.ExplorerRender, M = window.ExplorerModel;
+  // Split reports load summary.js directly from the data directory.
+  const embedded=document.getElementById('recording-summary');
+  if (embedded) {
+    window.EXPLORER_SUMMARY=JSON.parse(embedded.textContent);
+    embedded.remove();
+  }
   const data = M.load(window.EXPLORER_SUMMARY);
   const meta = data.meta;
   const X = window.TX = { R, M, data, meta };

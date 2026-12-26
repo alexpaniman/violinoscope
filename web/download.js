@@ -30,7 +30,8 @@
     ready();
   }
 
-  // Nothing in a script may end it early.
+  // The HTML parser treats even a JSON script as raw text.
+  const json = value => JSON.stringify(value).replace(/</g,'\\u003c');
   const inScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1');
   async function build(progress) {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
@@ -41,8 +42,8 @@
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
     for (const style of document.querySelectorAll('style[data-v]')) head.push(`<style data-v>${style.textContent}</style>`);
     const parts = [head.join('\n'), '\n</head><body>\n', markup, '\n',
-      `<script>window.EXPLORER_SUMMARY=${inScript(JSON.stringify(summary))};</script>\n`,
-      `<script>window.EXPLORER_LAYOUT=${inScript(JSON.stringify(doc))};</script>\n`];
+      `<script type="application/json" id="recording-summary">${json(summary)}</script>\n`,
+      `<script>window.EXPLORER_LAYOUT=${json(doc)};</script>\n`];
     for (let k = 0; k < X.chunkCount; k++) {
       parts.push(`<script type="application/octet-stream" data-chunk="${k}" data-gzip>`,
         await X.chunkCodec.compressed(X.recordedChunk(k)), '</script>\n');

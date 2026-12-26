@@ -37,7 +37,9 @@ class ReportReader(HTMLParser):
         # HTMLParser delivers a script's raw text when its closing tag arrives.
         if self.attrs is None or 'data-v' in self.attrs:
             return
-        if 'data-chunk' in self.attrs:
+        if self.attrs.get('id') == 'recording-summary':
+            self.metadata['SUMMARY'] = json.loads(text)
+        elif 'data-chunk' in self.attrs:
             if int(self.attrs['data-chunk']) != self.count or 'data-gzip' not in self.attrs:
                 raise ValueError('Expected consecutive compressed chunks')
             if self.consume:
@@ -46,6 +48,7 @@ class ReportReader(HTMLParser):
                 self.consume(chunk)
             self.count += 1
         else:
+            # Older portable files embedded the summary as an assignment too.
             match = re.match(r'\s*window\.EXPLORER_(SUMMARY|LAYOUT)\s*=', text)
             if match:
                 self.metadata[match[1]] = json.loads(text[match.end():].strip().rstrip(';'))

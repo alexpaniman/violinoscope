@@ -150,11 +150,15 @@ def check_chunk(chunk, number):
     return len(trees)
 
 
-def metadata(path):
+def metadata_json(path):
     header, _, payload = path.read_text(encoding='utf-8').partition('=')
     if header.strip() != 'window.EXPLORER_' + path.stem.upper():
         raise ValueError(f'Invalid metadata in {path}')
-    return json.loads(payload.rstrip().removesuffix(';'))
+    return payload.rstrip().removesuffix(';')
+
+
+def metadata(path):
+    return json.loads(metadata_json(path))
 
 
 def compressed_chunk(path, k, size, validate):
@@ -214,7 +218,15 @@ def write_page(out, split_data=False, output=None, *, validate=True):
     def inline(match):
         src = match[1]
         if src.startswith('data/'):
-            return match[0] if split_data else script((Path(out) / src).read_text())
+            if split_data:
+                return match[0]
+            path = Path(out) / src
+            if src == 'data/summary.js':
+                # Parse large unit lists as data. Compiling them as JavaScript
+                # delays the first frame and reinterprets some object keys.
+                payload = metadata_json(path).replace('<', r'\u003c')
+                return f'<script type="application/json" id="recording-summary">{payload}</script>'
+            return script(path.read_text(encoding='utf-8'))
         return script((web / src).read_text(), f' data-v="{src[:-3]}"')
 
     page = re.sub(r'<link rel="stylesheet" href="([^"]+)">',
