@@ -104,13 +104,13 @@
       window.getSelection()?.removeAllRanges();
       X.nav.set(start-pad, end+pad, { animate: true, push: true, focus: {unit,row} });
     });
-    layerEl.addEventListener('pointermove', (e) => {
+    root.addEventListener('pointermove', (e) => {
       const el = e.target.closest('[data-j]');
-      if (!el || !M) { X.hideTip(); return; }
+      if (!el || !M || e.target.closest('[data-fold]')) { X.hideTip(); return; }
       const st = $('stage').getBoundingClientRect();
       X.tip(tipFor(Number(el.dataset.j)), e.clientX - st.left, e.clientY - st.top);
     });
-    layerEl.addEventListener('pointerleave', () => X.hideTip());
+    root.addEventListener('pointerleave', () => X.hideTip());
     // Ctrl and the wheel over the bars zoom around the pointer.
     rowsEl.addEventListener('wheel', (e) => {
       if (!(e.ctrlKey || e.metaKey) || !M) return;
@@ -256,6 +256,8 @@
       html.push(rowHtml(j, span, y, T, w,pixels,strips));
       if (span.unit === S.sel) at.set(span.row, {...span,y});
     }
+    // Replacing a hovered row can remove its target before pointerleave.
+    X.hideTip();
     layerEl.innerHTML = html.length ? html.join('') + flowsHtml(at, g, w) : '<p class="tl-empty">No spans in this stretch of time.</p>';
     for (const canvas of layerEl.querySelectorAll('canvas[data-strip]'))
       X.chartContext(canvas).putImageData(strips[+canvas.dataset.strip],0,0);

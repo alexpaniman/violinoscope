@@ -202,8 +202,11 @@ async def main():
             target = await page.evaluate(f'''()=>{{const y={top};const b=[...document.querySelectorAll('.tl-row button[data-fold]')].find(b=>{{const r=b.getBoundingClientRect();return r.top>y+50&&r.bottom<y+300;}});const r=b.closest('.tl-row');return {{unit:r.dataset.unit,row:r.dataset.row,y:r.getBoundingClientRect().top}};}}''')
             selector = f'.tl-row[data-unit="{target["unit"]}"][data-row="{target["row"]}"]'
             for _ in range(2):
+                await page.locator(selector+' .tl-track').hover()
+                assert await page.is_visible('#tip')
                 await page.locator(selector+' button[data-fold]').click()
                 await page.wait_for_timeout(100)
+                assert await page.is_hidden('#tip')
                 assert abs((await page.locator(selector).bounding_box())['y']-target['y'])<1
             await page.evaluate("TX.go('timeline','chart')")
             await page.wait_for_timeout(100)
