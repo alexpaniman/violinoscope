@@ -560,7 +560,7 @@
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
-    return {addSteps, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
+    return {addSteps, finish, relabel, reuseFrom, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       containment:X.nameContainment(paths,nameIndex),
       eachRoute, eachDuration, durationSteps, jointSteps};

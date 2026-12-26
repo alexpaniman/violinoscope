@@ -81,7 +81,7 @@
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
-    const {units,paths,routes,patterns,pickerIndex,observed,durationSteps}=index;
+    const {units,paths,routes,patterns,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map(), parentTotals=new Map();
     // The cohort and measured layout are fixed for this author. Each trial
@@ -232,7 +232,7 @@
       let plan;
       try {
         if (context === root || trial.get(context)) {
-          const affected=remove ? routes : pickerIndex().changed(changed,base);
+          const affected=remove ? routes : (yield* patterns.pickerSteps()).changed(changed,base);
           plan=yield* trial.planSteps(routes,context,base,affected,scratch);
         }
       } catch (e) {
@@ -268,7 +268,7 @@
       const amounts = [0, 0];
       const denominators=parentWeights(parent);
       const selectedPatterns = [], changedParent = [], returned = new Map();
-      const touched=remove ? patterns.keys() : pickerIndex().touched(changed);
+      const touched=remove ? patterns.keys() : patterns.pickerIndex().touched(changed);
       yield;
       let visited=0;
       for (const p of touched) {

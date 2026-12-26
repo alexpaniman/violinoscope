@@ -4,7 +4,7 @@
   'use strict';
   const X = window.TX, V = window.ViolinTree, ROOT2 = X.ROOT2;
   X.selectorPreview = function (index) {
-    const {paths, routes, units, patterns, routesByName, pickerIndex, eachDuration} = index;
+    const {paths, routes, units, patterns, routesByName, eachDuration} = index;
     // A trace and its weights outlive any number of edits. Only the result
     // for a particular allocation depends on the configured tree.
     const previewWeights = new Map(), previewSums = new Map(), previews = new WeakMap();
@@ -119,7 +119,7 @@
           for(const n of before)if(!after.has(n))changedNames.add(n);
           for(const n of after)if(!before.has(n))changedNames.add(n);
         }
-        const picker=pickerIndex(), touched=picker.touched(changedNames);
+        const picker=patterns.pickerIndex(), touched=picker.touched(changedNames);
         try {
           plan = trial.plan(routes, context, current, picker.changed(changedNames,current), scratch);
         } catch (_) {

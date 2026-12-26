@@ -349,11 +349,29 @@ test('dense clocks preserve scope across a missing caller, independent tails and
   near(index.patterns.byRoute(weights,anchor)[r('B')],300);
   near(index.patterns.byName(weights).get('C'),750);
   let visible=0;
-  index.pickerIndex().forRoute(r('B'),p=>{
+  index.patterns.pickerIndex().forRoute(r('B'),p=>{
     if (index.patterns.includes(p,r('A'))) visible+=weights[p];
   });
   near(visible,300);
   T.check();
+});
+test('picker intervals keep each subtree together when later units add children or flow roots',()=>{
+  const {X}=fixture();
+  const parents=[-1,0,-1,0,1,2,1,5,4,0,-1];
+  const routes=Array.from({length:70000},(_,id)=>({id,parent:parents[id] ?? id-1}));
+  const patterns=routes.map(r=>r.id), n=patterns.length;
+  patterns.push([1,1,3],[2,4]);
+  const index=X.patternIndex({routes,patterns,overlaps:{ranges:()=>null}});
+  const interrupted=index.pickerSteps();
+  assert.equal(interrupted.next().done,false);
+  const picker=index.pickerIndex();
+  assert.equal(X.tasks.finish(interrupted),picker);
+  assert.deepEqual([...picker.order.slice(0,11)],[0,1,4,8,6,3,9,2,5,7,10]);
+  assert.deepEqual([...picker.end.slice(0,11)],[7,5,10,6,4,10,5,10,4,7,n]);
+  const hits=[];
+  picker.forRoute(1,p=>hits.push(p));
+  assert.deepEqual(hits,[1,4,8,6,n]);
+  assert.deepEqual([...picker.matching([routes[1],routes[2]])],[1,2,4,5,6,7,8,n,n+1]);
 });
 test('binary path order distinguishes a literal separator from a caller boundary',()=>{
   const {X}=fixture();

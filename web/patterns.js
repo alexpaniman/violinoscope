@@ -145,35 +145,48 @@
     // reverse index. A change affects an occurrence and its entire subtree,
     // including descendants whose caller was absent during an async tail.
     let picker;
-    function pickerIndex() {
+    const pickerIndex=()=>picker || window.TX.tasks.finish(pickerSteps());
+    function* pickerSteps() {
       if (picker) return picker;
-      const n=routes.length, first=new Int32Array(n).fill(-1), next=new Int32Array(n);
-      const stack=[], order=new Int32Array(n), start=new Int32Array(n), end=new Int32Array(n);
-      for (let r=0;r<n;r++) {
-        const parent=routes[r].parent;
-        if (parent<0) stack.push(r);
-        else {next[r]=first[parent];first[parent]=r;}
+      // Route IDs are parent-first, but a later unit can discover a new
+      // child of an early parent. Count each subtree backwards, then give
+      // every child a contiguous interval in discovery order. Once a parent
+      // has a start, end doubles as the cursor for its next child.
+      const n=routes.length, order=new Int32Array(n), start=new Int32Array(n), end=new Int32Array(n).fill(1);
+      for (let r=n-1;r>=0;r--) {
+        if (!(r&32767)) yield;
+        const p=routes[r].parent;
+        if (p>=0) end[p]+=end[r];
       }
-      stack.reverse();
-      let pos=0;
-      while (stack.length) {
-        const r=stack.pop();
-        if (r<0) {end[~r]=pos;continue;}
-        start[r]=pos;order[pos++]=r;stack.push(~r);
-        for (let c=first[r];c>=0;c=next[c]) stack.push(c);
+      let root=0;
+      for (let r=0;r<n;r++) {
+        if (r && !(r&32767)) yield;
+        const p=routes[r].parent, pos=p<0 ? root : end[p];
+        if (p<0) root+=end[r]; else end[p]+=end[r];
+        order[pos]=r;start[r]=pos;end[r]=pos+1;
       }
       // In preorder each route's nested patterns form one interval.
       // Only overlapping flows need an explicit membership list.
       const nested=new Int32Array(n).fill(-1), offsets=new Uint32Array(n+1);
+      let explicit=0;
       for (let p=0;p<patterns.length;p++) {
+        if (!(p&32767)) yield;
         const active=patterns[p];
         if (typeof active==='number') nested[start[active]]=p;
-        else if (Array.isArray(active)) for (const e of active) offsets[occurrenceRoute(e)+1]++;
+        else if (Array.isArray(active)) {
+          explicit+=active.length;
+          for (const e of active) offsets[occurrenceRoute(e)+1]++;
+        }
       }
-      for (let i=1;i<=n;i++) offsets[i]+=offsets[i-1];
-      const ids=new Uint32Array(offsets[n]), at=offsets.slice();
-      for (let p=0;p<patterns.length;p++) if (Array.isArray(patterns[p]))
-        for (const e of patterns[p]) ids[at[occurrenceRoute(e)]++]=p;
+      const ids=new Uint32Array(explicit);
+      if (explicit) {
+        for (let i=1;i<=n;i++) offsets[i]+=offsets[i-1];
+        const at=offsets.slice();
+        for (let p=0;p<patterns.length;p++) {
+          if (!(p&32767)) yield;
+          if (Array.isArray(patterns[p])) for (const e of patterns[p]) ids[at[occurrenceRoute(e)]++]=p;
+        }
+      }
       const ranges=overlaps.ranges();
       function namedRoutes(names) {
         const roots=[];
@@ -251,11 +264,11 @@
           visit(last);
         }
       }
-      return picker={changed,matching,forRoute,order,end,touched:names=>matching(affected(names))};
+      return picker ||= {changed,matching,forRoute,order,end,touched:names=>matching(affected(names))};
     }
 
 
-    return {get length(){return patterns.length;},keys:()=>patterns.keys(),pickerIndex,
+    return {get length(){return patterns.length;},keys:()=>patterns.keys(),pickerIndex,pickerSteps,
       resolve,includes,intersects,details,leafTotals,byRoute,byName,get guarded(){return guarded();}};
   };
 })();

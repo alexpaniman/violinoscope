@@ -8,7 +8,7 @@
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
   X.pickerScopeSteps=function* ({tree,index,parent,plan,seen,selectionSteps}) {
-    const {routes,routesByName,patterns,comparePaths,pickerIndex}=index;
+    const {routes,routesByName,patterns,comparePaths}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
     const anchors=new Set(plan?.present.get(parent) || []);
@@ -80,20 +80,21 @@
     const left=totals(seen[0].duration);
     yield;
     const right=totals(seen[1].duration);
+    const picker=yield* patterns.pickerSteps();
     function eachPattern(r,visit) {
       // Main-flow slices are already clipped. Only a scoped projection
       // with missing ancestors needs an explicit intersection.
       if (main || projection || !patterns.guarded) {
-        pickerIndex().forRoute(r,visit);
+        picker.forRoute(r,visit);
         return;
       }
-      pickerIndex().forRoute(r,p=>{
+      picker.forRoute(r,p=>{
         if (!seen[0].duration[p] && !seen[1].duration[p]) return;
         if (patterns.includes(p,anchor[r])) visit(p);
       });
     }
     function scopePatterns() {
-      return pickerIndex().matching([...anchors].map(r=>routes[r]));
+      return picker.matching([...anchors].map(r=>routes[r]));
     }
 
     // Conflicts belong to the selector name, even if it is eligible on

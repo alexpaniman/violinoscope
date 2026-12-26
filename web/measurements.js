@@ -83,11 +83,12 @@
   // Standalone projection roots do not subtract from one another. Keep a
   // sparse list of matching patterns, deduplicated across recursive calls.
   // The highest-priority matching route determines whether time is fixed.
-  function standalone(tree,index,node) {
+  function* standalone(tree,index,node) {
     const {routes,routesByName,patterns,units}=index;
     const selected=(node.sources || [node.span]).flatMap(name=>routesByName.get(name) || []).map(r=>routes[r]);
-    const plan=tree.plan(routes,node.id,null,selected);
-    const patternIds=Uint32Array.from(index.pickerIndex().matching(selected));
+    const plan=yield* tree.planSteps(routes,node.id,null,selected);
+    const picker=yield* patterns.pickerSteps();
+    const patternIds=Uint32Array.from(picker.matching(selected));
     const independent=new Set();
     if (selected.some(r=>r.independent)) for (const p of patternIds) {
       if (routes[patterns.resolve(plan,p)].independent) independent.add(p);
@@ -310,7 +311,7 @@
         const cached=prior.get(id);
         if (key===cached?.key) result=cached;
         else if (id!==tree.unit && members.length===1 && members[0].span) {
-          result={key,...standalone(tree,index,members[0])};
+          result={key,...(yield* standalone(tree,index,members[0]))};
           batch.push(result);
           yield;
         } else {
