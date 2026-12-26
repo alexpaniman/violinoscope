@@ -82,6 +82,18 @@ test('sparse cubic sums equal separately interpolated paths',()=>{
   }
  }
 });
+test('a deep chain of wrappers is traversed without rescoring each subtree',()=>{
+ const X={};vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
+ const n=25000,children=Array.from({length:n+3},(_,k)=>k<n ? [k+1] : []);
+ children[n-1].push(n+1);
+ const mean=X.partSeries([0],[new Map([[n,.6],[n+1,.4]])],[0],n+3);
+ const {score}=mean;let visits=0;
+ mean.score=ks=>{visits+=ks.length;return score(ks);};
+ const parts=Array.from(X.coarsenParts(mean,children,[0],n+2,10));
+ assert.ok(visits<4*n);
+ assert.deepEqual(parts.filter(p=>!p.silent).map(p=>p.node),[n,n+1]);
+ assert.equal(new Set(parts.flatMap(p=>p.ks)).size,n+3);
+});
 test('very wide breakdowns score branches without materializing a curve per leaf',()=>{
  const X={};vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
  const n=145000, children=Array.from({length:n+2},()=>[]);

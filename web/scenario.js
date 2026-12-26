@@ -91,13 +91,16 @@
     // Their structure is independent of factors and the selected time range.
     function composition() {
       const {plan:main, ownedPatterns} = analyses.get(tree.unit);
-      const nodes = [], children = [], positions = new Map();
+      const nodes = [], children = [], positions = new Map(), leaf=Object.freeze([]);
       const add = (id, text, parent) => {
         const at = nodes.length;
         if (id !== null) positions.set(id, at);
         nodes.push({ id, label: text, parent });
-        children.push([]);
-        if (parent >= 0) children[parent].push(at);
+        children.push(leaf);
+        if (parent>=0) {
+          if (children[parent]===leaf) children[parent]=[at];
+          else children[parent].push(at);
+        }
         return at;
       };
       for (const [id] of tree.nodes) if (tree.analysis.get(id) === tree.unit)

@@ -124,15 +124,23 @@
   // while the user drags the corner. All sizes use the same sequence of splits.
   function partitions(mean, children, tops, none) {
     const offers = new Map();
-    const order = [], start = [], end = [];
-    function visit(k) {
-      start[k] = order.length;
-      order.push(k);
-      for (const child of children[k] || []) visit(child);
-      end[k] = order.length;
-    }
     const roots = [...tops, none];
-    roots.forEach(visit);
+    // Each branch occupies one contiguous range. Use explicit exit markers
+    // so even a recorded stack deeper than the JS call stack is valid.
+    const n=Math.max(children.length,none+1);
+    const order=new Array(n),start=new Uint32Array(n),end=new Uint32Array(n);
+    const stack=roots.slice().reverse();
+    let length=0;
+    while (stack.length) {
+      const k=stack.pop();
+      if (k<0) { end[~k]=length; continue; }
+      start[k]=length;
+      order[length++]=k;
+      const kids=children[k];
+      if (!kids?.length) { end[k]=length; continue; }
+      stack.push(~k);
+      for (let j=kids.length-1;j>=0;j--) stack.push(kids[j]);
+    }
 
     function piece(node, kind, ks) {
       if (mean.score) return {node,kind,ks,score:mean.score(ks)};
@@ -157,7 +165,15 @@
         let items = p.components;
         if (!items) {
           if (p.kind !== 'whole' || !children[p.node]?.length) return null;
-          items = [piece(p.node,'own',[p.node]), ...children[p.node].map(branch)];
+          const own=piece(p.node,'own',[p.node]), kids=children[p.node];
+          // A wrapper has the same series as its only child. Do not copy
+          // and score the entire remaining stack once at every depth.
+          if (!own.score && kids.length===1) {
+            zeros.push(own);
+            p={kind:'whole',node:kids[0]};
+            continue;
+          }
+          items = [own, ...kids.map(branch)];
         }
         const live = [];
         for (const item of items) (item.score > 0 ? live : zeros).push(item);

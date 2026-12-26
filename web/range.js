@@ -236,7 +236,7 @@
       const color=T.phasePalette[hue] || T.unowned;
       const fill=X.mix(color,T.surface,part.other ? .6 : .22);
       const path = [];
-      if (!part.other) for (let k = part.node; k >= 0; k = nodes[k].parent) path.unshift(nodes[k].label);
+      if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=nodes[k].parent) path.unshift(nodes[k].label);
       const details=[];
       describe(part,details);
       return {...part, label:nameOf(part), details, path, fill, stroke:color};
@@ -337,7 +337,7 @@
     return `<div class="t1">${esc(part.label)} · ${esc(X.fmtPct(dom.mean[j][k]))} of ${esc(X.UNIT)} time</div>`
       + `<div class="k">At ${esc(X.fmtMs(10 ** dom.grid[j]))}${X.proj() ? ', if the what-if held' : ''}</div>`
       + `<div class="k">${esc(near)}</div>`
-      + (part.path.length > 1 ? `<div class="part-path k">${esc(part.path.slice(-4).join(' › '))}</div>` : '')
+      + (part.path.length > 1 ? `<div class="part-path k">${esc(part.path.join(' › '))}</div>` : '')
       + `<div class="part-explanation">${esc(explanation)} Percentages are of ${esc(X.UNIT)} time.</div>${rows.join('')}`;
   }
 
