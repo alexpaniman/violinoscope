@@ -7,6 +7,7 @@ for (const name of ['tasks','rows','path-matching','alignment-review','setup-mod
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
 const {finish}=X.tasks;
+const strictFilter=(...args)=>finish(M.strictSteps(...args));
 const pathRows=(graph,q)=>finish(M.pathRows(graph,q,false,M.durationOrder('total',false)));
 const matching=(...args)=>finish(M.matching(...args));
 {
@@ -91,17 +92,17 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
         for (const n of seen.nodes) if (n.depth>=0)
           assert.equal(n.fullMask,full.find(n.path).mask);
         for (const id of ['First','Second']) if (!config[id]?.only)
-          assert.deepEqual(M.strict(config,id,true,seen),M.strict(config,id,true,full));
+          assert.deepEqual(strictFilter(config,id,true,seen),strictFilter(config,id,true,full));
       }
       if (!range && !config.First?.only && seen.paired) {
-        const grouped=M.strict(config,'First',true,seen);
+        const grouped=strictFilter(config,'First',true,seen);
         const admitted=Array.from(seen.paths.get('First').values())
           .filter(row=>row.source.depth>0 && row.dest?.mask===3 && !row.rule)
           .map(({from,to})=>({from,to}));
         const literal={...config,First:{...config.First,only:true,admitted}};
         const projectPaths=spec=>Array.from(review(spec,roles).paths.get('First').values(),row=>row.to);
         assert.deepEqual(projectPaths(grouped),projectPaths(literal));
-        assert.equal(M.compare(config,M.strict(grouped,'First',false)).edits.length,0);
+        assert.equal(M.compare(config,strictFilter(grouped,'First',false)).edits.length,0);
       }
       for (const [i,u] of units.entries()) {
         if (range && (u.ms<range[0] || u.ms>range[1])) continue;

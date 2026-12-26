@@ -602,6 +602,26 @@ async def run():
             assert await p.locator('#setup-badge').is_visible()
             await p.click('#setup-limits summary')
             assert await p.is_disabled('#setup-limits [data-id=C]')
+            # A large matched-path search may still be scanning the old
+            # comparison when the user leaves Setup. It cannot stage a
+            # hidden edit or leave the filter checkbox out of sync.
+            assert await p.evaluate("""async ()=>{
+              const {batch}=TX.tasks, resume=TX.yieldTask;
+              let release;
+              const input=()=>document.querySelector('#setup-limits [data-id=A]');
+              try {
+                TX.tasks.batch=steps=>steps.next();
+                TX.yieldTask=()=>new Promise(resolve=>{release=resolve;});
+                input().click();
+                if (!release || !TX.setup.preparing || TX.setup.dirty || !input().closest('[inert]')) return false;
+                TX.tasks.batch=batch; TX.yieldTask=resume;
+                TX.go('timeline','chart');
+                TX.go('setup');
+                release();
+                await resume();
+                return !TX.setup.preparing && !TX.setup.dirty && !input().checked;
+              } finally {TX.tasks.batch=batch; TX.yieldTask=resume;}
+            }""")
             # Resolving the last difference temporarily disables the
             # Unmatched filter. Undo restores the previous browse mode.
             await p.click('#setup-unmatched')

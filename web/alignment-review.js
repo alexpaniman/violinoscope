@@ -110,11 +110,12 @@
     // Both formats describe the same set of recorded paths. Compare the
     // number of path components before materializing any name arrays. A
     // short list of matches can be cheaper than thousands of exclusions.
-    matchedFilter() {
+    *matchedFilter() {
       const {recording,targets,skipped,rules}=this, boundaries=[];
       const shared=i=>!skipped?.[i] && targets[i]?.fullMask===3;
       let explicit=0, inherited=0;
       for (const n of recording.nodes) {
+        if ((n.index&8191)===8191) yield;
         if (!n.depth) continue;
         const keep=shared(n.index);
         if (keep && !rules.has(n)) explicit+=n.depth+targets[n.index].depth+2;
@@ -123,10 +124,21 @@
           boundaries.push(n);
         }
       }
-      if (inherited<=explicit) return {subtrees:boundaries.map(n=>({from:n.path,keep:shared(n.index)}))};
+      yield;
+      if (inherited<=explicit) {
+        const subtrees=[];
+        for (const n of boundaries) {
+          if ((subtrees.length&2047)===2047) yield;
+          subtrees.push({from:n.path,keep:shared(n.index)});
+        }
+        return {subtrees};
+      }
       const admitted=[];
-      for (const n of recording.nodes) if (n.depth && shared(n.index) && !rules.has(n))
-        admitted.push({from:n.path,to:targets[n.index].path});
+      for (const n of recording.nodes) {
+        if ((n.index&2047)===2047) yield;
+        if (n.depth && shared(n.index) && !rules.has(n))
+          admitted.push({from:n.path,to:targets[n.index].path});
+      }
       return {admitted};
     }
     *values(selected) {

@@ -307,12 +307,12 @@
     }
     return next;
   }
-  function strict(config,id,only,review) {
+  function* strictSteps(config,id,only,review) {
     const spec={...configFor(config,id),only};
     delete spec.admitted;
     delete spec.subtrees;
-    if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
+    if (only) Object.assign(spec,yield* review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,durationOrder,display,caption,parsePath,matching,pathRows,presence,chain,canMerge,destinationSearch,move,strict,configFor,put,compare};
+  X.setupModel={graph,durationOrder,display,caption,parsePath,matching,pathRows,presence,chain,canMerge,destinationSearch,move,strictSteps,configFor,put,compare};
 })();

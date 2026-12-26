@@ -59,17 +59,16 @@
   }
   // The iterator identifies the exact draft, range and dataset selection.
   // Leaving Setup or changing any of them invalidates its remaining work.
-  async function resume(steps,first) {
+  async function resume(steps,first,accept) {
     pending=steps;
     showLoading(true);
     retry.hidden=true;
-    loading.firstElementChild.textContent=dirty ? 'Updating the preview…' : 'Preparing span paths…';
+    loading.firstElementChild.textContent=graph ? 'Finding matched paths…' : dirty ? 'Updating the preview…' : 'Preparing span paths…';
     try {
       const next=await X.tasks.prepare(steps,()=>pending!==steps,first);
       if (pending!==steps) return;
-      ({review,graph}=next);
       pending=null;showLoading(false);
-      render();X.nav.draw();
+      accept(next);
     } catch (e) {
       if (pending!==steps) throw e;
       pending=null;retry.hidden=false;
@@ -80,7 +79,10 @@
     if (!graph && loading.hidden && X.S.view==='setup' && X.layout.ready) {
       const steps=previewSteps(), first=X.tasks.batch(steps);
       if (first.done) ({review,graph}=first.value);
-      else resume(steps,first);
+      else resume(steps,first,next=>{
+        ({review,graph}=next);
+        render();X.nav.draw();
+      });
     }
     return graph;
   }
@@ -354,7 +356,7 @@
     // Publishing the new recording emits a layout update. The same turn
     // finishes Apply and refreshes the editor with its committed counts.
     if (busy && X.alignment.spec!==saved) return;
-    if (!model()) return;
+    if (pending || !model()) return;
     panel.dataset.ready='';
     const restore=restoring;
     if (restore) {
@@ -600,8 +602,16 @@
       stage(M.put(draft,id,{...s,rules:s.rules.filter((_,j)=>j!==i)}),s.rules[i].from,'Rule removed.');
     };
     $('setup-limits').onchange=e=>{
-      const el=e.target;if (!el.matches('input') || busy) return;
-      stage(M.strict(draft,el.dataset.id,el.checked,review),null,'Path filter changed.');
+      const el=e.target;if (!el.matches('input') || busy || pending) return;
+      const steps=M.strictSteps(draft,el.dataset.id,el.checked,review), first=X.tasks.batch(steps);
+      const accept=next=>stage(next,null,'Path filter changed.');
+      if (first.done) accept(first.value);
+      else {
+        // A canceled search leaves the draft unchanged. Recreate the
+        // checkboxes from that draft when returning to the editor.
+        listed=null;
+        resume(steps,first,accept);
+      }
     };
   }
   X.setup={init,render,status,model,findName,fit,setWindow,window:()=>win,drawMini,key:keydown,apply,
