@@ -375,11 +375,12 @@
     // The flat profile counts names across call sites. Assign a dense name
     // ID lazily, sharing it between synchronous and independent routes.
     let names;
-    function nameIndex() {
+    function* nameIndex() {
       if (names) return names;
       const byPath=new Uint32Array(paths.length);
       let size=0;
       for (const ids of routesByName.values()) {
+        if ((size&16383)===16383) yield;
         let found=false;
         for (const r of ids) {
           const p=routes[r].path;

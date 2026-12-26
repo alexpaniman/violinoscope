@@ -62,6 +62,7 @@
     X.nav.syncOrder();
     X.panel.render();
     syncControls();
+    X.profileLoader.refresh();
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);
@@ -168,9 +169,9 @@
     X.violins.drawHover();
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
-    if (S.view === 'spans') X.spans.render();
-    if (S.view === 'phase-overview') X.phaseTable.render();
     X.timeline.selectionChanged(opts && opts.keepWindow);
+    if (S.view==='spans' || (S.view==='flame' && S.flame==='heavy')) {X.render();return;}
+    if (S.view === 'phase-overview') X.phaseTable.render();
     X.nav.draw();
     X.range.render();
   };
@@ -258,7 +259,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.plot-select, #v-scroll, #v-scroll-y, #violins[data-guide], #v-start, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #setup, #keys, #toast, #load-error, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #v-scroll, #v-scroll-y, #violins[data-guide], #v-start, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #profile-loading, #spans, #timeline, #phase-overview, #setup, #keys, #toast, #load-error, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {

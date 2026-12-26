@@ -13,15 +13,16 @@
   // These sums depend only on recording paths and the filtered set of units.
   // Keep the first-seen order (parents precede children), and the number of
   // observations separately from duration so recorded zeroes survive.
-  function totals(units) {
+  function* totals(units) {
     const layout=X.layout;
     if (summary?.layout===layout && summary.units===units) return summary;
     const size=layout.pathCount;
     const ids=[], cnt=new Uint32Array(size), seen=new Uint32Array(size);
     const dur=new Float64Array(size), self=new Float64Array(size);
-    let flows;
+    let flows,work=0;
     for (const i of units) {
       const u=layout.pathsOf(i);
+      if ((work+=u.ids.length)>=65536) {work=0;yield;}
       for (let j=0;j<u.ids.length;j++) {
         const id=u.ids[j];
         if (!seen[id]++) ids.push(id);
@@ -106,7 +107,7 @@
     }
   }
 
-  function build(units) {
+  function* build(units) {
     const roots = X.TRACKS.map((_,k) => 1+k);
     const nodes = [0,...roots].map(k => ({name:'', part:-1, parent:-1, depth:-1, async:k>0,
       kids:new Map(), dur:0, n:0, self:0, path:k ? '~'+k : ''}));
@@ -127,8 +128,10 @@
     }
     const loaded=remaining.length+nested.length;
     if (nested.length===units.length && units===X.allInView()) {
-      const t=totals(units);
+      const t=yield* totals(units);
+      let seen=0;
       for (const id of t.ids) {
+        if ((++seen&8191)===0) yield;
         const node=nodes[recorded(id)];
         node.dur=t.dur[id];
         node.self=t.self[id];
@@ -137,6 +140,7 @@
     } else for (const i of nested) {
       const u=X.layout.pathsOf(i);
       for (let j=0; j<u.ids.length; j++) {
+        if ((j&8191)===8191) yield;
         const node=nodes[recorded(u.ids[j])];
         node.dur+=u.dur[j];
         node.self+=u.self[j];
@@ -144,6 +148,7 @@
       }
     }
     for (let k=nodes.length-1; k>roots.length; k--) {
+      if ((k&16383)===0) yield;
       const node=nodes[k];
       if (node.self>0) node.contribute(node.ownPart,node.self);
       if (node.parent>0) {
@@ -157,8 +162,10 @@
 
     // For overlapping calls the parent mix is independent of its children.
     // Attribute each interval exactly, after the disjoint sums are complete.
+    let work=0;
     for (const i of remaining) {
       const raw=X.rawSpans(i), map=new Int32Array(raw.flat.length/5);
+      if ((work+=map.length)>=8192) {work=0;yield;}
       X.eachSpan(i,(s,r) => {
         const p=s.flowStart ? 1+s.track : s.parent<0 ? 0 : map[s.parent];
         const node=nodes[map[r]=child(p,s.name,s.part,X.layout.pathOfRow(i,r))];
@@ -175,24 +182,24 @@
 
   // Keep the full view and at most one selection. Opening a selected unit
   // should never require merging every recording first.
-  function tree(unit=null) {
+  function* treeSteps(unit=null) {
     const key=JSON.stringify([X.layout.version,X.chunksLoaded(),unit===null ? X.viewKey() : unit]);
     if (unit!==null) {
-      if (selection?.key!==key) selection={key,...build([unit])};
+      if (selection?.key!==key) selection={key,...(yield* build([unit]))};
       return selection;
     }
-    if (overview?.key!==key) overview={key,...build(X.allInView())};
+    if (overview?.key!==key) overview={key,...(yield* build(X.allInView()))};
     return overview;
   }
 
   // Aggregate names only when the flat profile is requested.
   let flat;
-  function names() {
+  function* nameSteps() {
     const key=JSON.stringify([X.layout.version,X.viewKey()]);
     if (flat?.key===key) return flat.rows;
     const units=X.allInView();
-    const {byPath,size}=X.layout.nameIndex();
-    const t=totals(units);
+    const {byPath,size}=yield* X.layout.nameIndex();
+    const t=yield* totals(units);
     const entries=new Array(size), rows=[];
     const first=new Uint32Array(size), next=new Uint32Array(byPath.length);
     const groupIndex=new Map(X.data.groups.map((g,k)=>[g.id,k]));
@@ -207,7 +214,9 @@
       }
       return entries[k];
     }
+    let work=0;
     for (const id of t.ids) {
+      if ((++work&16383)===0) yield;
       const r=row(id), p=X.layout.path(id).parent;
       if (p>=0) {
         next[id]=first[byPath[p]];
@@ -220,6 +229,7 @@
     // that caller even across recursive, repeated or overlapping paths.
     const last=new Uint32Array(size);
     for (let from=0;from<size;from++) for (let k=first[from];k;k=next[k-1]) {
+      if ((++work&65535)===0) yield;
       const to=byPath[k-1];
       if (last[to]===from+1) continue;
       last[to]=from+1;
@@ -230,21 +240,26 @@
     last.fill(0);
     for (let group=0;group<grouped.length;group++) {
       const single=new Set([group]);
-      for (const i of grouped[group]) for (const id of X.layout.pathsOf(i).ids) {
-        const k=byPath[id];
-        if (last[k]===group+1) continue;
-        last[k]=group+1;
-        const r=entries[k];
-        if (!r.groups) r.groups=single;
-        else {
-          if (r.groups.size===1) r.groups=new Set(r.groups);
-          r.groups.add(group);
+      for (const i of grouped[group]) {
+        const {ids}=X.layout.pathsOf(i);
+        if ((work+=ids.length)>=65536) {work=0;yield;}
+        for (let j=0;j<ids.length;j++) {
+          const k=byPath[ids[j]];
+          if (last[k]===group+1) continue;
+          last[k]=group+1;
+          const r=entries[k];
+          if (!r.groups) r.groups=single;
+          else {
+            if (r.groups.size===1) r.groups=new Set(r.groups);
+            r.groups.add(group);
+          }
         }
       }
     }
     // A name can contribute to several phases. Keep the primary color
     // and order by attributed self time, including observed zeroes.
     for (let id=0;id<t.seen.length;id++) if (t.seen[id]) {
+      if ((id&32767)===0) yield;
       const part=X.layout.partOfPath(id);
       if (part<0) continue;
       const r=entries[byPath[id]];
@@ -257,6 +272,7 @@
       }
     }
     for (const r of rows) {
+      if ((++work&16383)===0) yield;
       r.async=r.flowN>0; r.mixed=r.async && r.flowN<r.n;
       r.total/=1000; r.self/=1000;
       if (r.parts) {
@@ -293,7 +309,7 @@
   // Within each flow, count outermost occurrences of the name. Boundaries preserve causal relationships through
   // origin links, and start independent callee graphs; their overlapping durations never divide a parent's width.
   let focusCache = null;
-  function focusTree(name, unit=null) {
+  function* focusSteps(name, unit=null) {
     const key=JSON.stringify([name,unit,X.viewKey(),X.layout.version,X.chunksLoaded()]);
     if (focusCache?.key === key) return focusCache.value;
     const count = (n, dur, self, async, derived) => { n.dur += dur; n.self += self; if (!derived) n.n++; if (async && !derived) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
@@ -310,7 +326,7 @@
     if (nested.length) {
       // Outermost occurrences of a name in a synchronous stack are
       // determined by the path alone. The same sums serve both directions.
-      const {nodes}=nested.length===all ? tree(unit) : build(nested);
+      const {nodes}=yield* (nested.length===all ? treeSteps(unit) : build(nested));
       function add(target,source) {
         target.dur+=source.dur;
         target.self+=source.self;
@@ -319,6 +335,7 @@
       }
       const below=[];
       for (let k=1; k<nodes.length; k++) {
+        if ((k&8191)===0) yield;
         const source=nodes[k];
         if (source.depth<0) continue;
         const parent=below[source.parent];
@@ -338,8 +355,10 @@
         }
       }
     }
+    let work=0;
     for (const i of other) {
       const raw = X.rawSpans(i), nameId = raw.names.indexOf(name);
+      if ((work+=raw.flat.length)>=40960) {work=0;yield;}
       if (nameId < 0) continue;
       const {flat:f,flow,names} = raw, rows = f.length/5;
       const parent = r=>f[r*5+1], nm = r=>names[f[r*5]], part = r=>X.layout.partOfRow(i,r);
@@ -390,5 +409,8 @@
     overview=selection=focusCache=flat=null;
     if (summary?.layout!==X.layout) summary=null;
   });
-  X.profile={tree,focusTree,names,callIndex};
+  X.profile={treeSteps,nameSteps,focusSteps,callIndex,
+    tree:unit=>X.tasks.finish(treeSteps(unit)),
+    focusTree:(name,unit)=>X.tasks.finish(focusSteps(name,unit)),
+    names:()=>X.tasks.finish(nameSteps())};
 })();

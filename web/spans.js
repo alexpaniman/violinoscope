@@ -206,15 +206,14 @@
     return tableCache={key,rows,found,matched,visible,maxSelf,maxTotal,nameWidth,counts};
   }
   let drawRows = null;
+  function* profileSteps() {
+    if (!S.tableTree) return yield* X.profile.nameSteps();
+    yield* X.profile.treeSteps();
+    if (S.sel!==null) yield* X.profile.treeSteps(S.sel);
+  }
   function render() {
-    if (S.view !== 'spans') return;
+    if (S.view !== 'spans' || X.profileLoader.busy) return;
     root.style.top = `${X.contentTop()}px`;
-    if (!X.layout.ready) {
-      const [k, n] = X.layout.progress();
-      body.innerHTML = `<p class="empty">Reading spans: ${k} of ${n} files</p>`;
-      lastKey = null;
-      return;
-    }
     // Line the search up with the full row of view/mode buttons, including when that row wraps.
     root.style.setProperty('--spans-find-width', `${$('controls').querySelector('.row').getBoundingClientRect().width}px`);
     const tree = S.tableTree, q = (S.spansQuery || '').trim().toLowerCase();
@@ -316,5 +315,5 @@
       S.namePath=null;
     }
   });
-  X.spans = { init, render, pick, invalidate() { lastKey = null; } };
+  X.spans = { init, render, pick, profileSteps, invalidate() { lastKey = null; } };
 })();

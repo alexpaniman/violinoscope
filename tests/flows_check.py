@@ -97,14 +97,31 @@ async def delayed_tail(browser, folder, errors):
         ''')
         await page.goto(url)
         await page.wait_for_function('window.releaseTail && TX.chunksLoaded()===1')
+        # A summary across every unit needs the complete index. A unit that
+        # has already arrived can be inspected without waiting for the tail.
+        await page.evaluate("TX.go('spans')")
+        assert '1 of 2 parts' in await page.locator('#profile-loading').inner_text()
+        await page.evaluate("TX.go('profile','flame')")
+        assert await page.evaluate('TX.profileLoader.busy')
+        await page.evaluate('TX.select(0)')
+        await page.wait_for_function('!TX.profileLoader.busy')
+        assert await page.evaluate('TX.flame.profileModel().units') == 1
+        await page.evaluate('TX.select(null)')
+        assert await page.evaluate('TX.profileLoader.busy')
         await page.evaluate("TX.go('timeline','chart')")
+        assert not await page.evaluate('TX.profileLoader.busy')
         await page.click('#timeline-order summary')
         await page.click('[data-timeline=wall]')
         assert await page.evaluate('TX.nav.model().dMax') == 33100
         if zoomed:
             await page.evaluate('TX.nav.set(33020,33080)')
+        else:
+            await page.evaluate("TX.go('profile')")
         await page.evaluate('releaseTail()')
-        await page.wait_for_function('TX.layout.ready && TX.chunksLoaded()===TX.chunkCount')
+        await page.wait_for_function('TX.layout.ready && TX.chunksLoaded()===TX.chunkCount && !TX.profileLoader.busy')
+        if not zoomed:
+            assert await page.evaluate('TX.flame.profileModel().units') == 13
+            await page.evaluate("TX.go('timeline','chart')")
         assert await page.evaluate('[TX.chunkCount, TX.chunkStart(1), TX.chunkStart(2)]') == [2, 12, 13]
         assert await page.evaluate('TX.recordedSpans(12).flat.length') == 10
         assert await page.evaluate('TX.nav.model().dMax') == 38000

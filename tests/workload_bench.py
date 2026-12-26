@@ -23,17 +23,24 @@ from browser_check import ARGS, READY
 
 
 OBSERVE = """
-window.probe = {tasks:[], renderer:'unknown'};
+window.probe = {tasks:[], renderer:'unknown', steps:[]};
 new PerformanceObserver(list=>{
-  for (const task of list.getEntries()) probe.tasks.push(Math.round(task.duration));
+  for (const task of list.getEntries()) {
+    const step=probe.steps.findLast(mark=>mark.at<=task.startTime);
+    probe.tasks.push({step:step?.label || 'startup',ms:Math.round(task.duration)});
+  }
 }).observe({type:'longtask',buffered:true});
+// Long tasks can be reported after the next action. Record step boundaries
+// on the browser clock, including scripted work between real gestures.
+probe.mark=label=>probe.steps.push({label,at:performance.now()});
 const context=HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext=function(mode,...args) {
   const result=context.call(this,mode,...args);
   if (this.id==='v-dots' && result) probe.renderer=mode;
   return result;
 };
-probe.arm=([type,settleOn])=>{
+probe.arm=([type,settleOn,label])=>{
+  probe.mark(label);
   probe.done=new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('Timed out waiting for '+type+' and its render')),30000);
     function start(event) {
@@ -45,7 +52,11 @@ probe.arm=([type,settleOn])=>{
         if (!settleOn) { clearTimeout(timer); resolve({first}); return; }
         function settle() {
           const g=TX.violins.G;
-          const waiting=settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
+          if (settleOn==='profile' && TX.profileLoader?.busy && !document.querySelector('#profile-loading button').hidden) {
+            reject(Error(document.querySelector('#profile-loading').innerText));return;
+          }
+          const waiting=settleOn==='profile' ? TX.profileLoader?.busy :
+            settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
             !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
             requestAnimationFrame(settle);
@@ -96,11 +107,13 @@ async def memory(session):
 async def exercise(page, args):
     measurements = defaultdict(list)
     chosen = []
-    settle = {'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
-              'openSetup': 'setup', 'draftRename': 'setup'}
+    settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
+              'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
+              'applyFilter': 'setup', 'openProfile': 'profile', 'openComparison': 'profile',
+              'openSpans': 'profile'}
 
     async def perform(label, event, action, *params):
-        await page.evaluate('args=>probe.arm(args)', [event, settle.get(label)])
+        await page.evaluate('args=>probe.arm(args)', [event, settle.get(label), label])
         await action(*params)
         elapsed = await page.evaluate('probe.done')
         measurements[label].append(round(elapsed['first'], 2))
@@ -111,6 +124,10 @@ async def exercise(page, args):
         await perform(label, 'click', page.locator(selector).first.click)
 
     async def wheel(label, dx, dy, zoom=False):
+        # Chromium scales injected wheel deltas back to CSS pixels. Keep
+        # the same gesture distance when comparing different densities.
+        dx *= args.density
+        dy *= args.density
         if zoom:
             await page.keyboard.down('Control')
         try:
@@ -120,6 +137,12 @@ async def exercise(page, args):
             if zoom:
                 await page.keyboard.up('Control')
 
+    if args.suggest:
+        button = page.locator('#v-start-main')
+        assert await button.is_visible() and await button.inner_text() == 'Suggest layout'
+        await click('suggestLayout', '#v-start-main')
+        assert await page.locator('#v-start').is_hidden()
+
     points = await page.evaluate(DOTS, args.steps)
     assert len(points) >= 2, 'Use a populated layout with at least two visible dots'
     selected = set()
@@ -128,6 +151,7 @@ async def exercise(page, args):
         await perform('selectDot', 'click', page.mouse.click, x, y)
         selected.add(await page.evaluate('TX.S.sel'))
     assert None not in selected and len(selected) > 1, selected
+    await page.evaluate("probe.mark('clearSelection')")
     await page.keyboard.press('Escape')
     await page.wait_for_function('TX.S.sel===null')
     await page.mouse.move(640, 320)
@@ -137,6 +161,7 @@ async def exercise(page, args):
     before = await page.evaluate(transform)
     await wheel('panPhases', 11, 0)
     assert await page.evaluate(transform) != before, 'The phase view did not pan'
+    await page.evaluate("probe.mark('fitPhases')")
     await page.keyboard.press('f')
     await page.wait_for_function('!TX.violins.zoomed')
 
@@ -184,6 +209,7 @@ async def exercise(page, args):
         await page.keyboard.press('Escape')
 
     await click('openTimeline', '[data-tab=timeline]')
+    await page.evaluate("probe.mark('fitTimeline')")
     await page.keyboard.press('f')
     await page.wait_for_timeout(350)
     await page.mouse.move(740, 412)
@@ -221,6 +247,8 @@ async def exercise(page, args):
 
     await click('openSetup', '#open-setup')
     assert await page.evaluate("TX.S.view==='setup'")
+    if args.extended or args.stress:
+        assert await page.locator('.setup-path-row').count(), 'Use a recording with editable paths'
     if await page.locator('.setup-path-row').count():
         if args.extended and await page.locator('#setup-all').is_visible():
             await click('showAllSetupPaths', '#setup-all')
@@ -236,7 +264,52 @@ async def exercise(page, args):
             assert await page.evaluate('TX.setup.dirty')
             await click('applyRules', '#setup-apply')
             assert await page.evaluate('!TX.setup.busy && !TX.setup.dirty')
-    return dict(measurements), chosen
+    wide = None
+    if args.stress:
+        # Browse an actual virtualized list before applying a filter.
+        await page.locator('#setup-all').click()
+        paths = page.locator('#setup-paths')
+        await paths.hover()
+        await paths.evaluate('el=>el.scrollTop=0')
+        await wheel('scrollSetupPaths', 0, 144)
+        assert await paths.evaluate('el=>el.scrollTop>0')
+        assert 0 < await page.locator('.setup-path-row').count() < 100
+        await page.click('#setup-limits summary')
+        option = '#setup-limits input:enabled:not(:checked)'
+        assert await page.locator(option).count(), 'The stress workload requires two fills'
+        await click('draftFilter', option)
+        assert await page.evaluate('TX.setup.dirty')
+        await click('applyFilter', '#setup-apply')
+        assert await page.evaluate('!TX.setup.dirty && Object.values(TX.alignment.spec).some(s=>s.only)')
+
+        # Generate the same wide layout as performance_check.py. Only the
+        # scrolls are timed here. All wheel input goes through the browser.
+        await page.evaluate("probe.mark('buildWide')")
+        await page.evaluate("""()=>{
+          TX.go('violins');
+          const T=TX.layout;
+          T.fresh();
+          const names=T.candidates(TX.ROOT2).slice(0,75).map(r=>r.id);
+          if (names.length!==75) throw Error('The stress workload requires 75 span names');
+          T.addGroup(names,TX.ROOT2,'Many names');
+        }""")
+        await page.wait_for_function('TX.violins.G.n>=75 && TX.violins.G.pts.length===TX.violins.G.n')
+        await page.keyboard.press('f')
+        await page.wait_for_timeout(350)
+        wide = await page.evaluate("""()=>{
+          const g=TX.violins.G, rail=document.querySelector('#v-scroll');
+          return {columns:g.n,points:g.pts.reduce((sum,c)=>sum+c.x.length,0),
+            travel:rail.scrollWidth-rail.clientWidth};
+        }""")
+        assert wide['travel'] > 0
+        await page.mouse.move(735, 360)
+        step = math.ceil(wide['travel']/args.steps)
+        await wheel('scrollWide', step, 0)
+        wide['end'] = await page.evaluate(transform)
+        assert wide['end'] >= wide['travel']-1, (step, wide)
+        await wheel('scrollWide', -step, 0)
+        assert await page.evaluate(transform) <= 1
+    return dict(measurements), chosen, wide
 
 
 async def run(pw, args, index):
@@ -244,7 +317,7 @@ async def run(pw, args, index):
     browser = await pw.chromium.launch(args=flags[args.renderer])
     try:
         page = await browser.new_page(viewport={'width': 1500, 'height': 900},
-                                      device_scale_factor=1, offline=True)
+                                      device_scale_factor=args.density, offline=True)
         page.set_default_timeout(12000)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -254,21 +327,29 @@ async def run(pw, args, index):
         begin = time.perf_counter()
         await page.goto(args.report.resolve().as_uri(), timeout=180000)
         await page.wait_for_function(READY, timeout=180000)
+        await page.wait_for_function('TX.violins.G.pts.length===TX.violins.G.n')
         await page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
         elapsed = round(1000*(time.perf_counter()-begin), 1)
-        info = await page.evaluate("""()=>({renderer:probe.renderer,units:TX.NU,
-          columns:TX.violins.G.n, index:TX.layout.stats(), roles:TX.S.side})""")
+        info = await page.evaluate("""()=>{
+          let spans=0;
+          for (let k=0;k<TX.chunkCount;k++)
+            for (const tree of TX.recordedChunk(k).trees) spans+=tree.rows.length/5;
+          return {renderer:probe.renderer,units:TX.NU,spans,
+            columns:TX.violins.G.n, index:TX.layout.stats(), roles:TX.S.side};
+        }""")
         await page.wait_for_timeout(300)
-        startup = await page.evaluate('probe.tasks.splice(0)')
+        startup = await page.evaluate('probe.tasks.splice(0).map(t=>t.ms)')
         initial = await memory(session)
         print(f'Run {index} opened in {elapsed} ms, {info["index"]["paths"]} paths', file=sys.stderr, flush=True)
         await page.evaluate('probe.tasks.length=0')
-        results, chosen = await exercise(page, args)
+        results, chosen, wide = await exercise(page, args)
         await page.wait_for_timeout(150)
         assert not errors, errors
+        tasks = await page.evaluate('probe.tasks')
         return dict(browser=browser.version, report=info, openMs=elapsed,
-                    startupTasksMs=startup, interactionTasksMs=await page.evaluate('probe.tasks'),
-                    initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen)
+                    startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks],
+                    longTasks=tasks,
+                    initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide)
     finally:
         await browser.close()
 
@@ -280,7 +361,10 @@ async def main():
     parser.add_argument('--steps', type=int, default=12)
     parser.add_argument('--edits', type=int, default=3)
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
+    parser.add_argument('--suggest', action='store_true', help='Click Suggest layout on a fresh or unmatched recording')
     parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a draft and applied path rule')
+    parser.add_argument('--stress', action='store_true', help='Scroll Setup, apply a path filter, then scroll 75 grouped paths')
+    parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')
     parser.add_argument('--renderer', choices=('default', 'canvas', 'swiftshader'), default='default')
     parser.add_argument('--output', type=Path)
@@ -291,6 +375,8 @@ async def main():
         parser.error('Choose one query to repeat a path')
     if args.runs < 1 or args.steps < 2 or args.edits < 1:
         parser.error('Use at least one run, two steps and one edit')
+    if not math.isfinite(args.density) or args.density <= 0:
+        parser.error('Choose a positive display density')
     async with async_playwright() as pw:
         runs = [await run(pw, args, j+1) for j in range(args.runs)]
     samples = defaultdict(list)
@@ -298,7 +384,8 @@ async def main():
         samples['open'].append(result['openMs'])
         for label, series in result['actionsMs'].items():
             samples[label].extend(series)
-    report = dict(renderer=args.renderer, steps=args.steps, edits=args.edits, query=args.query,
+    report = dict(renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
+                  steps=args.steps, edits=args.edits, query=args.query,
                   repeatPath=args.repeat_path, extended=args.extended,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
     if args.output:

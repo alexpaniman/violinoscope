@@ -96,7 +96,7 @@
   }
   // The graph consumes these indexed nodes directly. Only the current
   // query needs temporary sums, even if a recording has millions of paths.
-  function paths() {
+  function* pathSteps() {
     const c=selection();
     if (pathCache) return pathCache;
     const root=async=>({depth:-1,async,kids:new Map(),part:-1});
@@ -136,11 +136,16 @@
       if (right) {a.right+=time;a.r++;}
       else {a.left+=time;a.l++;}
     }
-    function collect(units,right,single) {
+    let work=0;
+    function* collect(units,right,single) {
       for (const i of units) {
         const u=X.layout.pathsOf(i);
+        if ((work+=u?.ids.length || 1)>=16384) {work=0;yield;}
         if (u?.nestedFlow) {
-          for (let j=0;j<u.ids.length;j++) observe(recorded(u.ids[j]),u.dur[j]/1000,right,single);
+          for (let j=0;j<u.ids.length;j++) {
+            if ((j&16383)===16383) yield;
+            observe(recorded(u.ids[j]),u.dur[j]/1000,right,single);
+          }
           continue;
         }
         // Split asynchronous flows before summing repeated calls per run.
@@ -157,10 +162,12 @@
     for (const [left,right] of groups) {
       used=0;
       const single=left.length+right.length===1;
-      collect(left,false,single);collect(right,true,single);
+      yield* collect(left,false,single);
+      yield* collect(right,true,single);
       // Width includes absent runs as zero. Timing statistics include
       // observed runs only, preserving the difference between absent and 0.
       for (let j=0;j<used;j++) {
+        if ((j&16383)===16383) yield;
         const a=pending[j], n=a.node;
         if (a.l) n.weight+=a.left/(2*left.length*counts[0]);
         if (a.r) n.weight+=a.right/(2*right.length*counts[1]);
@@ -169,10 +176,12 @@
       }
     }
     for (const n of nodes) if (n.depth>=0) {
+      if ((++work&16383)===0) yield;
       n.value=result(n.value,c.independent);
       if (n.derived) {n.value.delta=NaN;n.value.speed=NaN;n.value.derived=true;}
     }
     return pathCache={nodes,roots:[...tracks.values()]};
   }
-  X.comparison = {selection, paths, phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
+  X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
+    phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
 })();

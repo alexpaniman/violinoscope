@@ -33,12 +33,63 @@ def fixture(folder):
     return page.as_uri()
 
 
+async def pending_profile(browser,url,errors):
+    """Force one yield before publishing. Another view or selection owns the next frame."""
+    page=await opened(browser,url,errors)
+    await page.evaluate("""()=>{
+      window.completions=0;
+      window.hold=(view,action)=>{
+        const {batch}=TX.tasks, before=view.profileSteps, schedule=TX.yieldTask;
+        // The small fixture would finish in one batch on most machines.
+        TX.tasks.batch=steps=>steps.next();
+        TX.yieldTask=()=>new Promise(resolve=>window.release=resolve);
+        view.profileSteps=function*(...args){
+          yield;
+          yield* before(...args);
+          completions++;
+        };
+        try {action();}
+        finally {
+          TX.tasks.batch=batch;
+          TX.yieldTask=schedule;
+          view.profileSteps=before;
+        }
+      };
+      hold(TX.flame,()=>TX.go('profile','flame'));
+    }""")
+    assert await page.is_visible('#profile-loading')
+    assert await page.is_hidden('#overview')
+    await page.click('[data-tab=spans]')
+    await page.evaluate('release()')
+    await page.wait_for_selector('#spans tr[data-name]')
+    assert await page.evaluate("completions===0 && TX.S.view==='spans' && !TX.profileLoader.busy")
+    await page.evaluate("hold(TX.flame,()=>TX.go('profile','flame'))")
+    await page.evaluate('TX.select(2)')
+    await page.evaluate('release()')
+    await page.wait_for_function('!TX.profileLoader.busy')
+    assert await page.evaluate("completions===0 && TX.flame.profileModel().unit===2")
+    assert await page.is_visible('#overview')
+    await page.evaluate("""()=>{
+      const {profileSteps}=TX.spans;
+      TX.spans.profileSteps=function*(){throw Error('test interruption');};
+      TX.go('spans');
+      TX.spans.profileSteps=profileSteps;
+    }""")
+    assert 'test interruption' in await page.inner_text('#profile-loading')
+    await page.click('#profile-loading button')
+    await page.wait_for_selector('#spans tr[data-name]')
+    assert await page.is_hidden('#profile-loading')
+    assert await page.evaluate("!document.querySelector('#spans').inert")
+    await page.close()
+
+
 async def main():
     errors = []
     with tempfile.TemporaryDirectory(prefix='violinoscope-navigation-') as tmp:
         url = fixture(Path(tmp))
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
+            await pending_profile(browser,url,errors)
             page = await opened(browser,url,errors,init='''
               window.chartText=[];window.overviewPaints=0;
               const fill=CanvasRenderingContext2D.prototype.fillText,clear=CanvasRenderingContext2D.prototype.clearRect;

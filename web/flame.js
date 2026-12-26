@@ -9,7 +9,7 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const { chartTree, phaseStrip, sampleIndex, sampleRows } = X.flameGeometry;
+  const { chartSteps, phaseStrip, sampleIndex, sampleRows } = X.flameGeometry;
   X.flameWindow = {
     zoom(d0, d1, fraction, factor, extent) {
       const span = d1 - d0, at = d0 + fraction * span, size = X.clamp(span * factor, 1e-6, extent * 1.2);
@@ -26,21 +26,12 @@
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
   const profileKey = () => (S.tab === 'profile' && S.prof === 'compare') ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
-  let scrollY = 0, dirty = 0, hot = null, spanHi = null, mergeTimer = 0, pendingFocus = null;
+  let scrollY = 0, dirty = 0, hot = null, spanHi = null, pendingFocus = null;
 
   function init() {
     root = $('flame');
     canvas = $('flame-canvas');
     ctx = canvas.getContext('2d');
-    // The merged graph has its own time axis. Refresh it at most four
-    // times per second while chunks arrive. Timeline follows X.nav.
-    X.on('chunk', () => {
-      if (mergeTimer || S.view!=='flame' || S.flame!=='heavy') return;
-      mergeTimer=setTimeout(()=>{
-        mergeTimer=0;
-        if (S.view==='flame' && S.flame==='heavy') {X.nav.draw();request();}
-      },250);
-    });
     X.on('window', opts => {
       if (opts.focus) pendingFocus = opts.focus;
       else if (opts.unit !== undefined) pendingFocus = {unit:opts.unit, row:0};
@@ -147,20 +138,22 @@
     }
     yield* sp.asyncRows;
   }
+  const profileUnit=()=>S.prof!=='compare' && S.sel!==null && X.unitVisible(data.units[S.sel]) && X.hasSpans(S.sel)
+    ? S.sel : null;
   // Every profile uses the same layout for its synchronous tree and
   // separate tracks. Only the source and duration metric differ.
-  function mergeHeavy() {
+  function* mergeHeavy() {
     const comparison=S.tab==='profile' && S.prof==='compare';
     let tree, total, info;
     if (comparison) {
       const c=X.comparison.selection(), count=c.independent ? c.groups.length : c.pairs.length;
-      tree=X.comparison.paths();
+      tree=yield* X.comparison.pathSteps();
       total=0;
       for (const k of tree.nodes[0].kids.values()) total+=tree.nodes[k].weight || 0;
       info={comparison:c,unit:null,units:count,all:count};
     } else {
-      const unit=S.sel!==null && X.unitVisible(data.units[S.sel]) && (focused() || X.hasSpans(S.sel)) ? S.sel : null;
-      const source=focused() ? X.profile.focusTree(S.profileRoot,unit) : X.profile.tree(unit);
+      const unit=profileUnit();
+      const source=yield* (focused() ? X.profile.focusSteps(S.profileRoot,unit) : X.profile.treeSteps(unit));
       tree=focused() ? source[S.prof] : source;
       total=focused() ? tree.dur : tree.nodes[0].dur;
       const {nodes}=tree;
@@ -171,21 +164,26 @@
     const {nodes,roots}=tree;
     total ||= 1;
     const weight=comparison ? k=>nodes[k].weight || 0 : info.dur;
-    const chart=k=>chartTree(nodes,k,weight,1/total);
-    const sync=chart(0), tracks=roots.map(chart);
+    const chart=k=>chartSteps(nodes,k,weight,1/total);
+    const sync=yield* chart(0), tracks=[];
+    for (const root of roots) tracks.push(yield* chart(root));
     return {...info,nodes,sync,tracks,total,sel:S.sel,extent:tracks.reduce((width,t)=>Math.max(width,t.width),1)};
   }
-  function profileModel() {
-    const key=JSON.stringify([X.viewKey(),profileKey(),S.sel,X.chunksLoaded()]);
+  const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),profileKey(),S.sel,profileUnit()]);
+  function* profileSteps(key) {
     if (profile?.key===key) return profile;
     cancelAnimationFrame(anim);
     hot=null;
-    profile=mergeHeavy();
+    profile=yield* mergeHeavy();
     profile.key=key;
     heavyWin={d0:0,d1:profile.extent};
     heavyBack=[];
     scrollY=0;
     return profile;
+  }
+  function profileModel() {
+    const key=sourceKey();
+    return profile?.key===key ? profile : X.tasks.finish(profileSteps(key));
   }
 
   // Quantize only the tint, to the resolution of an 8-bit channel. The
@@ -305,7 +303,7 @@
   }
 
   function paint() {
-    if (S.view!=='flame') return;
+    if (S.view!=='flame' || X.profileLoader.busy) return;
     if (S.flame==='time') timeModel();
     else profileModel();
     const T = X.T;
@@ -918,6 +916,7 @@
     if (v !== scrollY) { scrollY = v; request(); }
   }
   function key(e) {
+    if (X.profileLoader.busy) return false;
     if (S.flame==='time' ? !timeline : !profile) return false;
     const k = e.key.toLowerCase();
     if (k === 'w') zoomAt(W / 2, 0.8);
@@ -932,6 +931,7 @@
   // ---------------------------------------------------------------------------------------------------------
 
   function render() {
+    if (X.profileLoader.busy) return;
     W = root.clientWidth; H = root.clientHeight;
     if (!W || !H) return;
     canvas.setAttribute('aria-label', (S.tab === 'profile' && S.prof === 'compare') ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
@@ -944,10 +944,10 @@
     init, render, move, down, up, dbl, wheel, key,
     cancel() { drag=null; clicks.length=0; },
     back() {
-      if (S.flame !== 'heavy' || !heavyBack.length) return false;
+      if (X.profileLoader.busy || S.flame !== 'heavy' || !heavyBack.length) return false;
       setWindow(...heavyBack.pop(),true,false);return true;
     },
-    profileModel,
+    profileModel, profileSteps, profileUnit, sourceKey,
     leave() { X.hideTip(); },
     // The window follows a selection through X.nav; left heavy merges again with it under the rest.
     selectionChanged(keepWindow) {
