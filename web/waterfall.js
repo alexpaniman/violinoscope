@@ -79,8 +79,13 @@
     if (counts[i]) return counts[i];
     const raw=X.recordedSpans(i);
     if (!raw) return null;
-    const depth=trees.get(i)?.depth || depths(raw), totals=[];
-    for (let r=0;r<depth.length;r++) totals[depth[r]]=(totals[depth[r]] || 0)+1;
+    const depth=trees.get(i)?.depth || depths(raw);
+    // Flow depths restart at each asynchronous root. Its rows may add
+    // levels beyond the deepest main call in the recorded waterfall.
+    let max=raw.flow.mainDepth;
+    for (const r of raw.flow.asyncRows) max=Math.max(max,depth[r]);
+    const totals=new Uint32Array(max+1);
+    for (let r=0;r<depth.length;r++) totals[depth[r]]++;
     for (let d=1;d<totals.length;d++) totals[d]+=totals[d-1];
     return counts[i]=totals;
   }
