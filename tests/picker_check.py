@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import random
 import re
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 from browser_check import ARGS, opened
 from flame_check import fixture, ROOT
+from synth import Trace
 
 
 def comparison(folder):
@@ -228,12 +230,53 @@ async def check_graph(page,menu):
     await page.keyboard.press('Escape')
 
 
+async def first_actions(browser,folder,errors):
+    """A flat recording needs suggestions even below the usual significance threshold."""
+    inputs=[]
+    for i,side in enumerate('AB'):
+        source=folder/f'flat-{side}.jsonl'
+        sample=Trace(random.Random(55+i),i)
+        root=sample.span('Flat','',0,5000000)
+        for n in range(5000):
+            sample.span(f'{side} task {n:04d}',root,1000*n,1000*(n+1))
+        source.write_text(''.join(json.dumps(s)+'\n' for s in sample.spans))
+        inputs.append(f'{side}={source}')
+    report=folder/'flat.html'
+    subprocess.run([sys.executable,ROOT/'violinoscope.py',*inputs,'--group-by','dataset',
+                    '--left','A','--right','B','-o',report],check=True,capture_output=True)
+    page=await opened(browser,report.as_uri(),errors)
+    await page.click('#v-start-main')
+    names=await page.evaluate('TX.layout.state().main.children.map(n=>n.span)')
+    assert names==[f'{side} task {n:04d}' for side in 'AB' for n in range(3)],names
+    assert await page.is_hidden('#v-start')
+    await page.close()
+
+    sample=Trace(random.Random(58),1)
+    root=sample.span('Separate','',0,1000000)
+    sample.span('Flush',root,900000,1500000,{'span.flow':'async'})
+    source=folder/'separate.jsonl'
+    source.write_text(''.join(json.dumps(s)+'\n' for s in sample.spans))
+    report=folder/'separate.html'
+    subprocess.run([sys.executable,ROOT/'violinoscope.py',source,'-o',report],check=True,capture_output=True)
+    page=await opened(browser,report.as_uri(),errors)
+    assert await page.inner_text('#v-start-main')=='Choose projections'
+    await page.click('#v-start-main')
+    row=page.locator('#v-add .tree-row').filter(has=page.get_by_text('Flush',exact=True))
+    await row.locator('input').check()
+    await page.click('#v-add [data-do=add]')
+    assert await page.evaluate('TX.layout.state().projections[0].span')=='Flush'
+    assert await page.evaluate('TX.layout.msOf(TX.layout.state().projections[0].id)[0]')==.6
+    assert await page.is_hidden('#v-start')
+    await page.close()
+
+
 async def main():
     with tempfile.TemporaryDirectory(prefix='violinoscope-picker-') as tmp:
         url = comparison(Path(tmp))
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
             errors = []
+            await first_actions(browser,Path(tmp),errors)
             page = await opened(browser, url, errors)
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()

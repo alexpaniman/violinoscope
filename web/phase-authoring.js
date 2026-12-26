@@ -20,7 +20,7 @@
     const cohort = X.comparison.selection();
     const sides = [0, 1].map((side) => querySamples(cohort.groups, side));
     // An outline-only view still has recorded paths to explore and summarize.
-    const hasFill = X.sideNames('left') || X.sideNames('right');
+    const hasFill = sides.some(side=>side.length);
     const reference = hasFill
       ? sides
       : [querySamples(X.comparison.align(X.comparison.byQuery(X.allInView()), X.comparison.byQuery([])).groups, 0), []];
@@ -322,17 +322,23 @@
     }
     function suggestedLayout() {
       const state = suggest(root, paths, units, reference);
+      if (!state.main.children.length) return state;
       // A higher selector can own a shared name on a second recorded path.
       // Keep only phases with actual attributed time in the selected cohorts.
       const trial = new V.Tree(root, paths, state),
         plan = trial.plan(routes),
         used = new Set();
-      const selected = sideWeights(true);
-      for (let p = 0; p < patterns.length; p++) {
-        if (!selected.some((side) => side.duration[p] > 0)) continue;
+      const visited=new Uint8Array(patterns.length);
+      const inspect=(p,us)=>{
+        if (us<=0 || visited[p]) return;
+        visited[p]=1;
         const r=patterns.resolve(plan,p);
-        if (r<0) continue;
+        if (r<0) return;
         for (const id of plan.ancestors.get(plan.owners[r]) || []) used.add(id);
+      };
+      for (const side of reference) for (const {i} of side) {
+        eachDuration(units[i],true,inspect);
+        if (used.size===plan.ancestors.size) return state;
       }
       function prune(n) {
         n.children = n.children.filter((child) => used.has(child.id));
@@ -384,8 +390,11 @@
   // Score recorded paths on each filled side before choosing a small set of splits.
   function suggest(root, paths, units, sides) {
     if (!sides.some((s) => s.length)) throw Error('Select a dataset to suggest a layout');
+    // Path IDs are contiguous. Accumulate scores without allocating an
+    // object per path, or a new array for every sibling comparison.
+    const scores=new Float64Array(paths.length);
     const profiles = sides.map((samples) => {
-      const stats = new Map();
+      const time=new Float64Array(paths.length), large=new Float64Array(paths.length);
       let total = 0,
         cumulative = 0;
       const durations = samples.map(({ i, weight }) => ({ us: units[i].L, weight })).sort((a, b) => a.us - b.us);
@@ -397,63 +406,64 @@
           const us = u.mainUs[k];
           if (!us) continue;
           const id = u.ids[k];
-          if (!stats.has(id)) stats.set(id, { time: 0, peak: 0, large: 0 });
-          const s = stats.get(id),
-            share = us / u.L;
-          s.time += us * weight;
-          if (u.L >= slow) s.peak = Math.max(s.peak, share);
+          const share = us / u.L;
+          time[id] += us * weight;
+          if (u.L >= slow) scores[id]=Math.max(scores[id],share*.32);
           // A large share in at least half of the observations indicates a large median.
-          if (share >= 0.08) s.large += weight;
+          if (share >= 0.08) large[id] += weight;
         }
       }
-      return { stats, total };
+      if (total>0) for (let id=0;id<time.length;id++)
+        scores[id]=Math.max(scores[id],time[id]/total,large[id]>=.5 ? .1 : 0);
+      return { time, total };
     });
     const rootPath = paths.find((p) => p.parent < 0 && p.name === root);
-    const budget = 22,
-      scores = new Map();
-    function score(id) {
-      if (scores.has(id)) return scores.get(id);
-      const time = profiles.map((p) => p.stats.get(id)?.time || 0);
-      const scale = Math.max(...profiles.map((p) => p.total), 1);
-      const change = Math.abs(time[1] - time[0]);
-      let value = 0;
-      if (sides.every((side) => side.length) && change >= scale * 0.005) {
-        const totalChange = Math.abs(profiles[1].total - profiles[0].total);
-        value = Math.max(change / scale, (0.1 * change) / Math.max(scale * 0.01, totalChange));
+    const budget = 22;
+    if (sides.every(side=>side.length)) {
+      const [left,right]=profiles, scale=Math.max(left.total,right.total,1);
+      const delta=Math.max(scale*.01,Math.abs(right.total-left.total));
+      for (let id=0;id<scores.length;id++) {
+        const change=Math.abs(right.time[id]-left.time[id]);
+        if (change>=scale*.005)
+          scores[id]=Math.max(scores[id],change/scale,.1*change/delta);
       }
-      for (const profile of profiles) {
-        const s = profile.stats.get(id);
-        if (s) value = Math.max(value, s.time / profile.total, s.peak * 0.32, s.large >= 0.5 ? 0.1 : 0);
-      }
-      scores.set(id, value);
-      return value;
     }
+    const rank=(a,b)=>scores[b]-scores[a] || compare(paths[a].name,paths[b].name);
     function split(path, top) {
       // Step through wrappers which contain almost the entire parent.
       let base = path;
       while (true) {
-        const children = base.kids
-          .filter((k) => score(k) >= 0.025 && paths[k].name !== root)
-          .sort((a, b) => score(b) - score(a) || compare(paths[a].name, paths[b].name));
+        const children = base.kids.filter(k=>scores[k]>=.025 && paths[k].name!==root);
+        // A flat trace can have thousands of short calls and no single
+        // standout. Give both sides space even when all scores tie.
+        if (top && !children.length) {
+          const picked=new Set();
+          for (const {time} of profiles) {
+            const measured=base.kids.filter(k=>time[k]>0 && paths[k].name!==root);
+            for (const k of X.rows.ordered(measured,rank).slice(0,3)) picked.add(k);
+          }
+          const rest=base.kids.filter(k=>scores[k]>0 && paths[k].name!==root && !picked.has(k));
+          return [...picked,...X.rows.ordered(rest,rank).slice(0,6-picked.size)].sort(rank);
+        }
         if (
           !top &&
           children.length === 1 &&
           profiles.every((p) => {
-            const parent = p.stats.get(base.id)?.time || 0;
-            return !parent || (p.stats.get(children[0])?.time || 0) >= 0.95 * parent;
+            const parent = p.time[base.id];
+            return !parent || p.time[children[0]] >= 0.95 * parent;
           })
         ) {
           base = paths[children[0]];
           continue;
         }
-        return children.slice(0, 6);
+        return X.rows.ordered(children,rank).slice(0,6);
       }
     }
     const main = { id: root, span: root, open: true, children: [] };
     const pending = [{ path: rootPath, node: main, chain: [root], depth: 0 }];
     let count = 0;
     while (pending.length && count < budget) {
-      pending.sort((a, b) => score(b.path.id) - score(a.path.id) || compare(a.node.id, b.node.id));
+      pending.sort((a, b) => scores[b.path.id] - scores[a.path.id] || compare(a.node.id, b.node.id));
       const { path, node, chain, depth } = pending.shift();
       if (depth === 4) continue;
       for (const k of split(path, depth === 0)) {

@@ -53,7 +53,7 @@
   function suggest() {
     try {
       const layout=X.layout.author.suggest();
-      if(!layout.main.children.length) {X.toast('No recorded phases in this selection');return;}
+      if(!layout.main.children.length) {X.toast('No child time in this selection. Use the dashed + for separate spans.');return;}
       let name='Suggested layout', n=2;
       while(library.some(d=>d.name===name))name='Suggested layout '+n++;
       const doc={id:newId(),unit:X.UNIT,name,layout,view:X.readView()};

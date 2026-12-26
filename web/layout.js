@@ -677,6 +677,7 @@
     dependency,
     hasName: name => routesByName.has(name),
     get pathCount() { return paths.length; },
+    get hasMainChildren() { return paths[0].kids.some(id=>!paths[id].independent); },
     nameIndex:index.nameIndex,
     path: (p) => paths[p],
     pathsOf: (i) => units[i],

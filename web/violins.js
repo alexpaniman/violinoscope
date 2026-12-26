@@ -128,6 +128,10 @@
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
         'Show hidden phases',()=>X.edit.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
         'Layouts',()=>$('layouts').click());
+    } else if (!X.layout.hasMainChildren) {
+      show('Measure separate work','These spans run on separate tracks. Add a projection to measure them alongside the main span.',
+        'Choose projections',()=>X.edit.openAdd(X.ROOT2,main.getBoundingClientRect()),
+        'Open '+X.timeViewTitle,()=>X.go('timeline','chart'));
     } else {
       show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
         'Suggest layout',X.layouts.suggest,'Choose spans',()=>add(more));
@@ -385,7 +389,7 @@
     // The second tree's +: small and dashed, at the side, clear of the + at the end of the root's line.
     {
       const sx = Math.max(END + SIDE - 12, ...p.cols.map((_, c) => more[c] ? plusX(c) + 20 : xOf(c) + 20)), sy = nodeY(0);
-      o.push(`<g class="hit add" data-add="${X.ROOT2}"><title>Projections: violins beside the tree that take nothing from it, any spans, merged as you like; or drop a name here</title>`
+      o.push(`<g class="hit add" data-add="${X.ROOT2}"><title>Add a projection or drop a name here. Projections measure spans separately and leave phase totals unchanged.</title>`
         + `<rect x="${n1(sx - 10)}" y="${n1(sy - 10)}" width="20" height="20" fill="transparent"/>`
         + `<circle cx="${n1(sx)}" cy="${n1(sy)}" r="5" fill="none" stroke="${T.line}" stroke-dasharray="2 2"/>`
         + `<path d="M${n1(sx - 2.3)} ${n1(sy)}h4.6M${n1(sx)} ${n1(sy - 2.3)}v4.6" stroke="${T.muted}" stroke-width="1.2" stroke-linecap="round"/></g>`);
