@@ -8,6 +8,22 @@ for (const name of ['tasks','rows','flows','render','gl','flame-geometry'])
 const R=window.ExplorerRender;
 const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
 {
+  // One high-fanout caller must yield before traversal reaches child 1.
+  // Equal weights and equal tie breakers preserve recorded order across runs.
+  const kids=Array.from({length:70001},(_,i)=>i+1), weight=i=>i*17%43;
+  const nodes=[{kids,depth:-1},...kids.map(()=>({depth:0}))];
+  const compare=(a,b)=>a%7-b%7;
+  const expected=kids.filter(weight).sort((a,b)=>weight(b)-weight(a) || compare(a,b));
+  let visits=0;
+  const steps=X.flameGeometry.chartSteps(nodes,0,i=>{visits++;return weight(i);},1,compare);
+  assert.equal(steps.next().done,false);
+  assert.ok(visits>0 && visits<kids.length);
+  const {rects,width}=X.tasks.finish(steps);
+  assert.deepEqual(Array.from(rects,r=>r.k),expected);
+  assert.equal(width,expected.reduce((sum,k)=>sum+weight(k),0));
+  for (let j=1;j<rects.length;j++) assert.equal(rects[j-1].x1,rects[j].x0);
+}
+{
   const place=X.flameGeometry.laneAllocator(), ends=[];
   // Compare to first-fit in display order, including ties and zeroes.
   for (let i=0;i<20000;i++) {

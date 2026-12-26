@@ -86,13 +86,22 @@
       },
     };
   }
-  // Takes ownership of a typed array and returns the sorted buffer, which
-  // can be different. Both the native runs and the merging are stable.
+  // Takes ownership of span IDs or chart bars and returns the sorted array,
+  // which can be different. Both native runs and the merging are stable.
   function* sortSteps(ids,compare) {
     const n=ids.length, size=8192;
     if (n<=size) return ids.sort(compare);
+    const typed=ArrayBuffer.isView(ids);
+    function copy(from,to,start,end,k) {
+      if (typed) to.set(from.subarray(start,end),k);
+      else for (let i=start;i<end;i++) to[k++]=from[i];
+    }
     for (let i=0;i<n;i+=size) {
-      ids.subarray(i,i+size).sort(compare);
+      if (typed) ids.subarray(i,i+size).sort(compare);
+      else {
+        const run=ids.slice(i,i+size).sort(compare);
+        copy(run,ids,0,run.length,i);
+      }
       yield;
     }
     let dest=new ids.constructor(n);
@@ -100,15 +109,15 @@
       for (let start=0;start<n;start+=2*step) {
         const mid=Math.min(n,start+step), end=Math.min(n,mid+step);
         if (mid===end || compare(ids[mid-1],ids[mid])<=0) {
-          dest.set(ids.subarray(start,end),start);
+          copy(ids,dest,start,end,start);
         } else {
           let a=start,b=mid,k=start;
           while (a<mid && b<end) {
             dest[k++]=compare(ids[a],ids[b])<=0 ? ids[a++] : ids[b++];
-            if (!(k&65535)) yield;
+            if (!(k&16383)) yield;
           }
-          if (a<mid) dest.set(ids.subarray(a,mid),k);
-          if (b<end) dest.set(ids.subarray(b,end),k);
+          if (a<mid) copy(ids,dest,a,mid,k);
+          if (b<end) copy(ids,dest,b,end,k);
         }
         yield;
       }

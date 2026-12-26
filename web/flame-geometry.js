@@ -190,23 +190,30 @@
         scales.push(depth>=0 && value>w ? sc*(w/value) : sc);
         continue;
       }
-      const children=[];
+      let children=[];
       let sum=0;
+      // One caller can have hundreds of thousands of distinct children.
+      // Bound the work inside that caller as well as between parents.
       for (const k of node.kids.values()) {
+        if (!(++visited&8191)) yield;
         const value=weight(k);
         if (value>0) {children.push(bar(k,value));sum+=value;}
       }
-      if (children.length>1) children.sort(order);
+      if (children.length>1) children=yield* window.TX.rows.sortSteps(children,order);
       // Overlapping children share the width of their parent. Pin the
       // final edge to the parent's end to avoid gaps from rounding.
       const inner=depth>=0 && sum>w ? sc*(w/sum) : sc;
       let x=x0;
       for (const child of children) {
+        if (!(++visited&16383)) yield;
         child.x0=x;
         child.x1=x=Math.min(x1,x+child.w*inner);
       }
       if (children.length && depth>=0 && sum>=w) children.at(-1).x1=x1;
-      for (let j=children.length-1;j>=0;j--) {stack.push(children[j]);scales.push(inner);}
+      for (let j=children.length-1;j>=0;j--) {
+        if (!(++visited&16383)) yield;
+        stack.push(children[j]);scales.push(inner);
+      }
     }
     return {rects,levels,maxDepth:levels.length-1,width};
   }
