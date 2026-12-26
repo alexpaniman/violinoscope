@@ -88,6 +88,24 @@ async def main():
             assert await page.evaluate(visible)==[.0001]
             await page.click('#range-all')
             assert await page.evaluate(visible)==[0,.0001,.0002,.01,10]
+            # The left stop represents a measured zero, even on a log axis.
+            svg=await page.locator('#range-svg').bounding_box()
+            await page.mouse.move(svg['x']+7.5,svg['y']+60)
+            assert 'At 0 ms' in await page.locator('#tip').inner_text()
+            # An exact duration collapses both handles. Either edge must
+            # remain draggable, including the zero-only filter.
+            for ms,delta,other in [(0,90,.0001),(.0001,90,.0002),(.0001,-90,0)]:
+                await page.evaluate('ms=>TX.setRange([ms,ms])', ms)
+                assert await page.evaluate(visible)==[ms]
+                handles=page.locator('#range-svg rect[height="18"]')
+                box=await handles.nth(1 if delta>0 else 0).bounding_box()
+                x,y=box['x']+box['width']/2,box['y']+box['height']/2
+                await page.mouse.move(x+(1 if delta>0 else -1),y)
+                await page.mouse.down()
+                await page.mouse.move(x+delta,y,steps=4)
+                await page.mouse.up()
+                shown=await page.evaluate(visible)
+                assert ms in shown and other in shown, (ms,delta,shown)
             assert not errors, errors
             screenshot=path/'report.png'
             _, snapshot=await inspect(browser, path/'report.html', screenshot=screenshot)

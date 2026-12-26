@@ -130,14 +130,16 @@
     const AXY = DOM0 + DOMH + 13, Ht = AXY + 4;
     const out = [];
     const r = drag ? drag.range : S.range;
-    const xa = xOfL(clamp(r ? Math.log10(r[0]) : rc.lo, rc.lo, rc.hi)), xb = xOfL(clamp(r ? Math.log10(r[1]) : rc.hi, rc.lo, rc.hi));
+    const xa = xOfL(r?.[0] ? clamp(rc.log(r[0]),rc.lo,rc.hi) : rc.lo);
+    const xb = xOfL(r ? clamp(rc.log(r[1]),rc.lo,rc.hi) : rc.hi);
     const peak = Math.log1p(Math.max(...rc.counts));
     let inside = '', outside = '';
     for (let b = 0; b < rc.NB; b++) {
       if (!rc.counts[b]) continue;
       const h = Math.max(1.5, Math.log1p(rc.counts[b]) / peak * HIST), x0 = PAD + b / rc.NB * w, bw = w / rc.NB;
       const d = `M${n1(x0 + 0.5)} ${n1(HIST)}v${n1(-h)}h${n1(Math.max(1, bw - 1))}v${n1(h)}Z`;
-      if (x0 + bw / 2 >= xa && x0 + bw / 2 <= xb) inside += d; else outside += d;
+      const selected=rc.zero && b===rc.bin(rc.stop) ? !r || r[0]===0 : x0+bw/2>=xa && x0+bw/2<=xb;
+      if (selected) inside += d; else outside += d;
     }
     out.push(`<path d="${outside}" fill="${T.faint}" fill-opacity="0.45"/><path d="${inside}" fill="${T.ink}" fill-opacity="0.7"/>`);
     // With a what-if, its compile times as an outline over the measured ones, on the same buckets.
@@ -190,7 +192,7 @@
     svg.setAttribute('viewBox', `0 0 ${W} ${Ht}`);
     svg.setAttribute('height', Ht);
     svg.innerHTML = out.join('');
-    Object.assign(rc, { W, PAD, w, xOfL, DOM0, DOMH });
+    Object.assign(rc, { W, PAD, w, xa, xb, DOM0, DOMH });
     const shown=r || rc.bounds;
     if (document.activeElement !== $('range-lo')) $('range-lo').value = String(r ? shown[0] : X.round3(shown[0]));
     if (document.activeElement !== $('range-hi')) $('range-hi').value = String(r ? shown[1] : X.round3(shown[1]));
@@ -258,7 +260,7 @@
     yield;
     const mean = X.partSeries(xs, groups.map(g => g.sum), grid, P);
     yield;
-    return { grid, mean, wide, support, breakdown };
+    return { grid, mean, wide, support, breakdown, value:rc.value };
   }
   // Label each band in its own branch of the layout. Keep the full partition for hover details.
   function* coarsen(dom,limit) {
@@ -391,7 +393,7 @@
     const rows = details.map((d) => `<div class="part-detail"><span>${esc(d.label)}</span><b>${esc(X.fmtPct(d.value))}</b></div>`);
     if (count > limit) rows.push(`<div class="part-detail k"><span>${count - limit} smaller contributions</span><b>${esc(X.fmtPct(Math.max(0, sum-details.reduce((a, d) => a + d.value, 0))))}</b></div>`);
     return `<div class="t1">${esc(part.label)} · ${esc(X.fmtPct(dom.mean[j][k]))} of ${esc(X.UNIT)} time</div>`
-      + `<div class="k">At ${esc(X.fmtMs(10 ** dom.grid[j]))}${X.proj() ? ', if the what-if held' : ''}</div>`
+      + `<div class="k">At ${esc(X.fmtMs(dom.value(dom.grid[j])))}${X.proj() ? ', if the what-if held' : ''}</div>`
       + `<div class="k">${esc(near)}</div>`
       + (part.path.length > 1 ? `<div class="part-path k">${esc(part.path.join(' › '))}</div>` : '')
       + `<div class="part-explanation">${esc(explanation)} Percentages are of ${esc(X.UNIT)} time.</div>${rows.join('')}`;
@@ -431,11 +433,14 @@
     svg.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary || e.button!==0) return;
       const at = cardPointer(e);
-      if (!at || at.x < RC.PAD || at.x > RC.PAD + RC.w) return;
-      const rc=RC, r=S.range || rc.bounds;
-      const xa = rc.xOfL(clamp(Math.log10(r[0]),rc.lo,rc.hi)), xb = rc.xOfL(clamp(Math.log10(r[1]),rc.lo,rc.hi));
-      drag = { which: Math.abs(at.x - xa) <= 9 ? 'a' : Math.abs(at.x - xb) <= 9 ? 'b' : 'new', start: at.l, moved: false, range: r.slice(),
-        id:e.pointerId };
+      if (!at) return;
+      const r=S.range || RC.bounds;
+      const left=Math.abs(at.x-RC.xa), right=Math.abs(at.x-RC.xb), near=Math.min(left,right)<=9;
+      if (!near && (at.x<RC.PAD || at.x>RC.PAD+RC.w)) return;
+      // When both handles coincide, anchor the exact selected duration.
+      // The direction of motion chooses which end to extend.
+      const which=near && r[0]!==r[1] ? (left<right ? 'a' : 'b') : 'new';
+      drag={which,start:near ? r[0] : RC.value(at.l),moved:false,range:r.slice(),id:e.pointerId};
       svg.setPointerCapture(e.pointerId);
       X.hideTip();
       cross.hidden = true;
@@ -474,7 +479,7 @@
       const v=RC.value(at.l);
       if (drag.which === 'a') drag.range[0] = Math.min(v, drag.range[1]);
       else if (drag.which === 'b') drag.range[1] = Math.max(v, drag.range[0]);
-      else drag.range = [RC.value(Math.min(drag.start,at.l)),RC.value(Math.max(drag.start,at.l))];
+      else drag.range = [Math.min(drag.start,v),Math.max(drag.start,v)];
       renderCard();
     });
     svg.addEventListener('pointerup', (e) => {
