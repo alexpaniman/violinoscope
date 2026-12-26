@@ -273,6 +273,23 @@ async def scale_cases(browser, folder, errors):
     await p.set_viewport_size({'width': 1030, 'height': 605})
     await p.click('#open-setup')
     assert await p.evaluate('TX.chunkCount > 1 && TX.setup.model().nodes.length > 3000')
+    # Even a series of instant dictionary changes must return to the
+    # browser once the shared budget is exhausted between two parts.
+    assert await p.evaluate("""async()=>{
+      const {recordedChunk,yieldTask,layout}=TX, request=new AbortController();
+      const parts=[];
+      let now=0;
+      try {
+        performance.now=()=>now;
+        TX.recordedChunk=k=>{parts.push(k);now+=20;return recordedChunk(k);};
+        TX.yieldTask=async()=>{if (parts.length) request.abort();};
+        const stopped=await TX.alignment.apply({},null,request.signal)
+          .then(()=>false,e=>e.name==='AbortError');
+        return stopped && parts.length===1 && parts[0]===0 && TX.layout===layout;
+      } finally {
+        delete performance.now;TX.recordedChunk=recordedChunk;TX.yieldTask=yieldTask;
+      }
+    }""")
     await p.evaluate("TX.setRange([0,4])")
     assert 'hides one side' in await p.inner_text('#setup-selected')
     assert await p.inner_text('#setup-datasets')=='Clear time range'

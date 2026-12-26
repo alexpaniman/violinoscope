@@ -12,26 +12,26 @@
 
   // Loading builds the active index incrementally. A rules edit builds a
   // separate index without changing any observable view until commit().
-  function* indexUnits(chunk,first,last) {
+  function* indexSteps(k,chunk) {
+    const first = X.chunkStart(k), last = X.chunkStart(k+1);
+    if (!Array.isArray(chunk?.trees) || chunk.trees.length !== last-first || !Array.isArray(chunk.names))
+      throw Error('Invalid span data in part ' + (k+1));
     for (let i=first;i<last;i++) {
       if (i!==first) yield;
       if (!units[i]) yield* index.addSteps(i,chunk.trees[i-first],chunk.names,reuse);
     }
-  }
-  async function indexChunk(k, chunk, {publish,check}={}) {
-    const first = X.chunkStart(k), last = X.chunkStart(k+1);
-    if (!Array.isArray(chunk?.trees) || chunk.trees.length !== last-first || !Array.isArray(chunk.names))
-      throw Error('Invalid span data in part ' + (k+1));
-    const steps=indexUnits(chunk,first,last), result=X.tasks.batch(steps);
-    if (!result.done) await X.tasks.prepare(steps,check,result);
-    // The chunk loader coalesces concurrent requests for the same part.
-    // Publish a complete part before any view can read its raw spans.
-    publish?.();
     if (indexed<X.NU) {
       indexed+=last-first;
       if (indexed===X.NU) {reuse=null;index.finish();}
     }
-    if (!history && indexed===X.NU && !ready) {
+  }
+  async function indexChunk(k,chunk,publish) {
+    const steps=indexSteps(k,chunk), result=X.tasks.batch(steps);
+    if (!result.done) await X.tasks.prepare(steps,null,result);
+    // The chunk loader coalesces concurrent requests for the same part.
+    // Publish a complete part before any view can read its raw spans.
+    publish?.();
+    if (indexed===X.NU && !ready) {
       starting ||= X.tasks.prepare(start());
       try { await starting; } finally { starting=null; }
     }
@@ -523,7 +523,6 @@
       const renamed=index.relabel(aliases);
       return renamed && install({past,future,index:renamed});
     },
-    commit,
     get author() {
       // apply() invalidates the plan and previews. Only changing the
       // compared units or replacing this index invalidates raw timings.
@@ -719,6 +718,8 @@
     redo: () => stepHistory(future,past),
     check,
   };
-  if (!history) X.layout = layout;
-  return layout;
+  // A staged rebuild only accepts recording parts. Its views, edits and
+  // history become accessible together when commit() publishes the layout.
+  if (history) return {indexSteps,commit};
+  X.layout=layout;
 })();

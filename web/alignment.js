@@ -95,7 +95,7 @@
       cache.set(k,result);
       return result;
     }
-    return {spec,prepareChunk:(k,recorded,check)=>X.tasks.prepare(prepare(k,recorded),check),
+    return {spec,prepare,
       changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
       get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
   }
@@ -135,24 +135,30 @@
       const named=aliases && X.layout.rebuild(aliases);
       const next=named || X.layout.rebuild();
       if (named) fresh.useDictionary(aliases);
-      let nextUpdate=performance.now()+200;
-      for (let k=0;k<X.chunkCount;k++) {
-        const chunk=await fresh.prepareChunk(k,X.recordedChunk(k),check);
-        if (!named) {
-          if (X.chunkCount===1) progress?.('Indexing updated paths…');
-          await next.indexChunk(k,chunk,{check});
-        }
-        if (progress && performance.now()>=nextUpdate) {
-          progress('Updating paths · '+Math.round((k+1)*100/X.chunkCount)+'%');
-          nextUpdate=performance.now()+250;
+      // Share one task budget across parts. Awaiting a resolved promise
+      // per small part can otherwise starve input for the entire recording.
+      function* update() {
+        let nextUpdate=performance.now()+200;
+        for (let k=0;k<X.chunkCount;k++) {
+          if (k) yield;
+          const chunk=yield* fresh.prepare(k,X.recordedChunk(k));
+          if (!named) {
+            if (X.chunkCount===1) progress?.('Indexing updated paths…');
+            yield* next.indexSteps(k,chunk);
+          }
+          if (progress && performance.now()>=nextUpdate) {
+            progress('Updating paths · '+Math.round((k+1)*100/X.chunkCount)+'%');
+            nextUpdate=performance.now()+250;
+          }
         }
       }
+      await X.tasks.prepare(update(),check);
       progress?.('Updating phase measurements…');
       await next.commit(()=>{active=fresh;},check);
       try {localStorage.setItem(key,JSON.stringify({base:initial,rules:config}));}
       catch (_) {X.toast('Download the report to keep these matches.');}
     } finally {applying=false;}
   }
-  X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>active.prepareChunk(k,c),
+  X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>X.tasks.prepare(active.prepare(k,c)),
     review,scope,presence,apply,datasets,isGrouped,get spec(){return active.spec;}};
 })();
