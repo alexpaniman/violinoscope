@@ -1,0 +1,19 @@
+{
+  "format": "violinoscope-layout",
+  "version": 5,
+  "name": "Checkout stages",
+  "unit": "Checkout",
+  "view": {"mode": "ms"},
+  "tree": {
+    "id": "Checkout",
+    "span": "Checkout",
+    "open": true,
+    "children": [
+      {"id": "cart", "span": "Read cart"},
+      {"id": "prices", "span": "Load prices"},
+      {"id": "fraud", "span": "Fraud check"},
+      {"id": "pay", "span": "Pay by card"},
+      {"id": "receipt", "span": "Send receipt"}
+    ]
+  }
+}

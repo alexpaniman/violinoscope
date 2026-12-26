@@ -62,6 +62,8 @@ Click a dataset heading to sort by its time. Select a row to see the full path a
 
 Check the preview and **Review changes** before choosing **Apply rules**. Phases, Flame graph and Spans use the new paths. Timeline keeps the original calls. [Matching guide and examples](docs/reports.md#match-span-paths)
 
+[Try a checkout comparison](docs/reports.md#try-the-checkout-comparison). Six paths differ between versions. Two edits reveal which new step made checkout slower.
+
 [![Setup showing the Clang path comparison, unmatched paths by duration and path editor](docs/clang-setup.png)](docs/clang-setup.png)
 
 ## Save and share

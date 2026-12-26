@@ -42,6 +42,43 @@ def fixture(folder):
     return target.as_uri()
 
 
+async def checkout_example(browser, folder, errors):
+    """Keep the walkthrough in docs/reports.md executable."""
+    report=folder/'checkout.html'
+    subprocess.run([sys.executable, ROOT/'examples/setup/checkout.py', '-o', report],
+                   check=True, capture_output=True)
+    page=await opened(browser, report.as_uri(), errors)
+    assert await page.evaluate("TX.S.mode==='ms' && TX.report.groups().map(g=>TX.groupName(g.id)).join(',')==='Before,After'")
+    await page.click('#open-setup')
+    assert await page.inner_text('#setup-unmatched')=='Unmatched 6'
+    payment_count="TX.layout.availability('pay').reduce((n,v)=>n+v,0)"
+    assert await page.evaluate(payment_count)==48
+    paths=page.locator('.setup-path-label')
+    await paths.get_by_text('Catalog client',exact=True).click()
+    await page.click('#setup-skip')
+    assert await page.inner_text('#setup-unmatched')=='Unmatched 3'
+    await paths.get_by_text('Card payment',exact=True).click()
+    await page.fill('#setup-name','Pay by card')
+    assert await page.inner_text('#setup-rename')=='Merge'
+    await page.click('#setup-rename')
+    assert await page.inner_text('#setup-unmatched')=='Unmatched 1'
+    assert await page.evaluate(payment_count)==48
+    await page.click('#setup-pending')
+    await page.click('#setup-apply')
+    await page.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    assert await page.evaluate(payment_count)==96
+    assert await page.evaluate("""() => {
+      const {units}=TX.data, before=new Map(), pay=TX.layout.msOf('pay'), fraud=TX.layout.msOf('fraud');
+      units.forEach((u,i)=>{if(TX.S.side[u.g]==='left')before.set(u.l,i);});
+      return units.every((u,i)=>{
+        if (TX.S.side[u.g]==='left') return !fraud[i];
+        const j=before.get(u.l);
+        return pay[i]===pay[j] && fraud[i]>0 && u.ms-units[j].ms===fraud[i];
+      });
+    }""")
+    await page.close()
+
+
 async def rename_cases(browser, folder, errors):
     """A shared name can reuse clocks, but not change another occurrence or side."""
     page=await opened(browser,(folder/'report.html').as_uri(),errors)
@@ -1058,6 +1095,7 @@ async def run():
             }""")
             assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
             await rename_cases(browser, folder, errors)
+            await checkout_example(browser, folder, errors)
             await interrupted_search(browser, folder, errors)
             await missing_layout(browser, folder, errors)
             await download_cases(browser, folder, errors)

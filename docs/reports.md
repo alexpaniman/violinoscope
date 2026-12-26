@@ -156,6 +156,23 @@ A unique path opens directly. When a name appears under several callers, pick a 
 
 Timeline keeps the original calls, links and clocks. Removing a rule and applying again restores its recorded path.
 
+### Try the checkout comparison
+
+Generate a small, offline report from the project root. The [example](../examples/setup/checkout.py) replays 48 synthetic orders before and after a checkout change, using the same [phase layout](../examples/setup/checkout.layout.json).
+
+```sh
+python3 examples/setup/checkout.py -o out-checkout.html
+```
+
+Open `out-checkout.html`. **Pay by card** appears to have disappeared from After. Checkout took longer. Use **Setup** to separate instrumentation changes from new work.
+
+1. In **Unmatched 6**, choose **Catalog client**. This new wrapper covers exactly the same interval as **Load prices**. Choose **Skip span** to promote its child. Both versions now put **Load prices** directly under Checkout. Three unmatched paths remain.
+2. Select **Card payment**. In the name field, replace it with `Pay by card`. Choose **Merge**. Both names describe the same operation in these recordings.
+3. Leave **Fraud check** unmatched. Choose **Review changes** and then **Apply rules**.
+4. Return to **Phases → Time**. The two sides of **Pay by card** now agree. Only After has **Fraud check**. It adds 10–25 ms per order, with a median of 16 ms, and accounts for the entire increase. Select an After dot and open **Timeline** to find the original **Catalog client** and **Card payment** calls.
+
+To repeat the exercise, remove both entries under **Path rules** in Setup and apply again.
+
 ### Choose an edit
 
 | When | Action |
