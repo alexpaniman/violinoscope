@@ -19,6 +19,7 @@
   };
   const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade,barText}=P;
   const LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
+  const INDEX_ROWS=2048, WIDE_ROWS=262144;
 
   let root, canvas, ctx, W = 0, H = 0;
   let timeline=null, profile=null;
@@ -65,8 +66,8 @@
       const [start,end]=X.spanExtent(i), count=X.spanCount(i);
       // Prepare dense units in this window before the first paint. Very
       // large threads also need prefix ends ready for a jump or pan.
-      if (count>=262144 || (count>=2048 && d+start<=right && d+end>=left))
-        large.push([line,line.units.length,count>=262144]);
+      if (count>=WIDE_ROWS || (count>=INDEX_ROWS && d+start<=right && d+end>=left))
+        large.push([line,line.units.length,count>=WIDE_ROWS]);
       lineOf[i]=k+1;
       line.units.push(i); line.d0.push(d); line.d1.push(e);
       line.spanStart.push(d+start); line.spanEnd.push(d+end);
@@ -520,7 +521,11 @@
     // At low zoom look up only visible samples. Keep every outline when a
     // name is selected, even if another event fills the same pixel.
     let rows;
-    if (S.name===null && flow.root.length>Math.max(96,4*(last-first)*(stop-start))) {
+    // Scanning a short stack costs less than building thousands of indexes
+    // on the first zoom. Keep chronological tick selection on unordered input.
+    const count=flow.root.length;
+    if (S.name===null && (count>=INDEX_ROWS || flow.timeOrder) &&
+        count>Math.max(96,4*(last-first)*(stop-start))) {
       sp.index ||= timeIndex(flat,flow);
       if (sp.index.disjoint) rows=sampleRows(sp.index,flat,origin,pxPerUs,first,last,start,stop);
     }
