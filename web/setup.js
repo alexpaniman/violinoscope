@@ -77,6 +77,8 @@
   }
   const note=message=>{$('setup-hint').textContent=message;};
   const leaf=()=>selection.at(-1);
+  // Both a chain and a drop need a destination with a different presence.
+  const canMatch=()=>review.paired && review.unmatched>0;
   const snapshot=()=>({config:draft,path:leaf()?.path,win,roles});
   function stage(next,path,message) {
     if (busy || !M.compare(draft,next).edits.length) return;
@@ -147,7 +149,7 @@
     if (!n || busy) return;
     X.setupPicker.close();$('setup-custom').hidden=true;
     if (n.depth===0) {if (add) return;selection=[];}
-    else if ((add || extend) && selection.length) {
+    else if (canMatch() && (add || extend) && selection.length) {
       const chain=M.chain(selection[0],n);
       if (!chain.length) {note('Choose an ancestor or descendant of the selected span.');return;}
       selection=chain;
@@ -158,7 +160,8 @@
   }
   function translate(to) {
     const n=leaf();if (!n || busy) return;
-    stage(M.move(draft,review,n,to),to,to?'':'Children moved to '+caption(n.parent.path)+'.');
+    const message=to ? '' : n.kids ? 'Children moved to '+caption(n.parent.path)+'.' : 'Span skipped in the preview.';
+    stage(M.move(draft,review,n,to),to,message);
   }
   function merge(n) {
     if (M.canMerge(selection,n)) translate(n.path);
@@ -192,6 +195,20 @@
     warning.hidden=!existing;
     warning.textContent=existing ? 'This name already exists here. Merging combines the paths and their children.' : '';
   }
+  function instructions(filteredSide,canChoose) {
+    if (filteredSide) return ['The time range hides one side of the comparison.'];
+    if (!graph.chart.rects.length) return [X.S.range ? 'The current duration filter hides all paths.' :
+      'No dataset is assigned to the left or right side.'];
+    if (!graph.items.length) return [Object.keys(draft).length ?
+      'No child spans remain in this preview. Review the rules below to restore paths.' :
+      'Only the unit itself was recorded. There are no child paths to edit.'];
+    if (!review.paired) return ['Select a path to rename it, change its location or skip a wrapper.',
+      canChoose ? 'Choose a left and a right dataset to compare paths.' : ''];
+    if (!canMatch()) return ['Every path is shared. Select a path to rename it or skip a wrapper on both sides.'];
+    return ['Select a bar or row to match renamed calls or skip a wrapper. Leave genuine differences unmatched.',
+      matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
+        'Drag a bar onto another color to merge. Shift-click to select a chain.'];
+  }
   function controls() {
     const n=leaf(), readonly=busy || !n, selected=$('setup-selected'), help=$('setup-help');
     const canChoose=X.data.groups.length>1;
@@ -211,21 +228,11 @@
       help.textContent=extend ? 'Select an ancestor or descendant in the chart to move the end of the chain.' :
         selection.length>1 ? 'Merge moves the last span and its children. The parent spans stay in place.' :
         n.kids ? 'Skip moves children up one level.' :
-        'Skip leaves this span out of the analysis. '+X.recordingHint;
+        'Skip leaves this span out of the analysis.';
     } else {
-      selected.textContent=filteredSide ? 'The time range hides one side of the comparison.' :
-        !graph.items.length && graph.chart.rects.length ?
-          (Object.keys(draft).length ? 'No child spans remain in this preview. Review the rules below to restore paths.' :
-            'Only the unit itself was recorded. There are no child paths to edit.') :
-        review.paired ?
-        (review.unmatched ? 'Unmatched paths appear on one side. Select a bar or row to merge equivalent paths or skip a wrapper. Matching is optional.' :
-          'Every path is shared. Select a path to rename it or skip a wrapper on both sides.') :
-        graph.chart.rects.length ? 'Select a path to rename it, change its location or skip a wrapper.' :
-        X.S.range ? 'The current duration filter hides all paths.' : 'No dataset is assigned to the left or right side.';
-      help.textContent=!graph.items.length || filteredSide ? '' : review.paired ?
-        (matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
-          'Drag a bar onto another color to merge. Shift-click to select a chain.') :
-        canChoose ? 'Choose a left and a right dataset to compare paths.' : '';
+      const [guide,hint='']=instructions(filteredSide,canChoose);
+      selected.textContent=guide;
+      help.textContent=hint;
       if (graph.items.length && missing.length && !filteredSide) {
         const count=missing.length;
         help.textContent=(count===1 ? 'One layout name is' : X.fmtInt(count)+' layout names are')+
@@ -249,9 +256,8 @@
     }
     help.hidden=!help.textContent;
     $('setup-extend').textContent=extend?'Pick other end':'Select chain';
-    $('setup-extend').hidden=!review.paired;
-    $('setup-destination').hidden=!review.paired;
-    $('setup-move').hidden=review.paired;
+    $('setup-extend').hidden=$('setup-destination').hidden=!canMatch();
+    $('setup-move').hidden=canMatch();
     $('setup-use-name').hidden=!missing.length;
     $('setup-actions').hidden=!n;
     const name=$('setup-name');
@@ -397,7 +403,7 @@
       suppressClick=false;
       const n=chart.at(e);
       tap=e.pointerType==='touch' ? n : null;
-      if (review.paired && !busy && !drag && e.isPrimary && e.button===0 && n?.depth>0) drag={n,x:e.clientX,y:e.clientY,id:e.pointerId};
+      if (canMatch() && !busy && !drag && e.isPrimary && e.button===0 && n?.depth>0) drag={n,x:e.clientX,y:e.clientY,id:e.pointerId};
     };
     box.onpointermove=e=>{
       if (!drag || drag.id!==e.pointerId) return;

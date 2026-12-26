@@ -209,6 +209,12 @@
   #setup-hint:not(:empty) { max-height:2.5em; }
 }
 @media (max-height:490px) and (min-width:801px) {
-  #setup.view { overflow:auto; grid-template-rows:145px minmax(114px,1fr) auto; }
-  .setup-footer { position:sticky; bottom:0; z-index:2; padding-bottom:6px; }
+  #setup.view { overflow:auto; grid-template-rows:minmax(124px,52%) minmax(0,1fr) auto; }
+  #setup-jump-rules { display:inline-block; }
+  .setup-browse { margin-top:6px; padding-top:5px; }
+  .setup-columns { margin-top:0; min-height:23px; }
+  .setup-selection { padding-bottom:8px; }
+  .setup-rules-head { margin-top:6px; }
+  .setup-footer { position:sticky; bottom:0; z-index:2; padding-top:6px; }
+  .setup-footer .setup-buttons { padding-top:6px; }
 }

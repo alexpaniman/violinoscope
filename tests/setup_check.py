@@ -213,6 +213,15 @@ async def grouped_cases(browser, folder, errors):
     p=await opened(browser,saved.as_uri(),errors)
     assert await p.evaluate('TX.layout.pathCount')==2
     await p.click('#open-setup')
+    assert 'Every path is shared' in await p.inner_text('#setup-selected')
+    assert await p.is_hidden('#setup-help')
+    await p.locator('.setup-path-row').first.click()
+    assert await p.is_hidden('#setup-destination')
+    assert await p.is_hidden('#setup-extend')
+    assert await p.is_visible('#setup-move')
+    await p.click('#setup-skip')
+    assert await p.inner_text('#setup-hint')=='Span skipped in the preview.'
+    await p.click('#setup-undo')
     await p.click('#setup-limits summary')
     await p.uncheck('#setup-limits input')
     await p.click('#setup-apply')
@@ -328,6 +337,10 @@ async def scale_cases(browser, folder, errors):
           const r=el.getBoundingClientRect();
           return r.bottom<=innerHeight && r.top>=0 && document.elementFromPoint(r.x+5,r.y+5)===el;
         }"""), (width,height)
+        if (width,height)==(844,390):
+            assert await p.locator('#setup').evaluate('el=>el.scrollHeight<=el.clientHeight+1')
+            await p.click('#setup-jump-rules')
+            assert await p.evaluate("document.activeElement.id==='setup-rules-title'")
     await p.close()
 
 
