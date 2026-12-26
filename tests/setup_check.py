@@ -201,6 +201,14 @@ async def grouped_cases(browser, folder, errors):
     await p.click('#open-setup')
     assert await p.locator('.setup-key b').all_text_contents()==['Stable','Preview']
     assert (await p.locator('#setup-columns > span').all_text_contents())[1:]==['Stable','Preview']
+    first=p.locator('.setup-path-row').first
+    await p.click('#setup-columns [data-sort=right]')
+    assert 'Preview work' in await first.inner_text()
+    await p.press('#setup-columns [data-sort=right]', 'Enter')
+    assert 'Child' in await first.inner_text() and await first.get_attribute('data-fill')=='2'
+    await p.click('#setup-columns [data-sort=left]')
+    assert 'Stable work' in await first.inner_text()
+    assert not await p.evaluate('TX.setup.dirty')
     await p.fill('#setup-find','Request / Common')
     assert await p.inner_text('.setup-sources')=='Applies to all groups in Build'
     await p.click('#setup-limits summary')

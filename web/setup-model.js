@@ -83,7 +83,15 @@
     return {hits,exact};
   }
   const inside=(path,ancestor)=>path.length>=ancestor.length && ancestor.every((name,i)=>name===path[i]);
-  const byDuration=(a,b)=>b.weight-a.weight || a.index-b.index;
+  // Keep a recorded zero ahead of a missing observation in either order.
+  function durationOrder(side,ascending) {
+    const sign=ascending ? 1 : -1;
+    if (side==='total') return (a,b)=>sign*((a.left+a.right)-(b.left+b.right)) || a.index-b.index;
+    const mask=side==='left' ? 1 : 2;
+    return (a,b)=>Number(!!(b.mask&mask))-Number(!!(a.mask&mask)) ||
+      sign*(a[side]-b[side]) || a.index-b.index;
+  }
+  const byDuration=durationOrder('total',false);
   function* graph(review,suggest) {
     const {nodes,find,counts}=review,items=[];
     // Keep an entry for a zero-duration observation. Ignore paths that
@@ -241,5 +249,5 @@
     if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,destinations,move,strict,configFor,put,compare};
+  X.setupModel={graph,byDuration,durationOrder,display,caption,parsePath,matching,search,presence,chain,canMerge,destinations,move,strict,configFor,put,compare};
 })();

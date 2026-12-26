@@ -57,6 +57,13 @@
 .setup-columns { min-height:30px; border-bottom:1px solid var(--edge); color:var(--muted); font-size:11.5px; margin-top:4px; }
 .setup-columns>span,.setup-path-label>* { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .setup-columns>span:first-child,.setup-path-label { text-align:left; }
+.setup-columns button { display:inline-flex; max-width:100%; align-items:center; vertical-align:middle; color:inherit;
+  padding:4px 0; border:0; background:none; }
+.setup-columns button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.setup-columns button::after { content:attr(data-direction); margin-left:3px; }
+.setup-columns button[aria-pressed=true],.setup-columns button:hover { color:var(--ink); }
+.setup-columns button:hover span { text-decoration:underline; text-underline-offset:2px; }
+.setup-columns button:focus-visible { outline-offset:-1px; }
 .setup-browse:not([data-sides="both"]) :is(.setup-columns,.setup-path-row) { grid-template-columns:minmax(0,1fr) clamp(72px,16%,154px); }
 .setup-browse[data-sides="left"] :is(.setup-columns,.setup-path-row)>span:last-child,
 .setup-browse[data-sides="right"] :is(.setup-columns,.setup-path-row)>span:nth-child(2) { display:none; }
@@ -193,8 +200,8 @@
   .setup-browse .setup-heading { flex-wrap:wrap; }
   #setup-find { flex:1 1 116px; }
   .setup-columns,.setup-path-row { padding-inline:3px; column-gap:4px; font-size:11.5px; }
-  .setup-columns>span:first-child { font-size:0; }
-  .setup-columns>span:first-child::before { content:"Total duration ↓"; font-size:11px; }
+  .setup-results { display:none; }
+  .setup-columns button { min-height:28px; font-size:11px; }
   .setup-path-label { display:block; position:relative; padding-left:13px; }
   .setup-path-label::before { position:absolute; left:0; top:4px; height:7px; width:7px; }
   .setup-path-label span,.setup-path-label small { display:block; max-width:100%; margin-left:0; }

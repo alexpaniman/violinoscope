@@ -6,6 +6,15 @@ const X={UNIT:'Request'}, window={TX:X};
 for (const name of ['tasks','path-matching','alignment-review','setup-model','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 const {compile,project}=window.ViolinMatching, M=X.setupModel;
+{
+  const paths=[{mask:2,left:0,right:4},{mask:1,left:0,right:0},{mask:3,left:3,right:0},{mask:3,left:7,right:9}];
+  paths.forEach((p,index)=>p.index=index);
+  const ordered=(side,ascending)=>paths.slice().sort(M.durationOrder(side,ascending)).map(p=>p.index);
+  assert.deepEqual(ordered('total',false),[3,0,2,1]);
+  assert.deepEqual(ordered('left',true),[1,2,3,0]);
+  assert.deepEqual(ordered('left',false),[3,2,1,0]);
+  assert.deepEqual(ordered('right',true),[2,0,3,1]);
+}
 const names=['Request','Wrapper','Parse','SQL','Old','Zero','Leaf'];
 const trees=[
   [0,-1,0,100,0, 1,0,3,95,0, 2,1,1,15,0, 2,1,20,10,0, 5,0,100,0,0],

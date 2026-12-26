@@ -4,10 +4,12 @@
   'use strict';
   const X=window.TX, {$,esc,clamp}=X, {display,presence}=X.setupModel;
   const panel=$('setup-paths'), input=$('setup-find'), all=$('setup-all'), unmatched=$('setup-unmatched');
+  const columns=$('setup-columns');
   const body=document.createElement('div');
   panel.appendChild(body);
   const height=36;
   let model, choose, items=[], results=[], only, searchOnly=false, selected=null, cursor=0, rendered;
+  let sort='total', ascending=false;
   const rail=()=>X.rows.rail(results.length,height,panel.clientHeight);
   const time=(n,i)=>n.mask & (1<<i) ? X.fmtUs((i ? n.right : n.left)/1000) : '–';
   const label=n=>n.label ??= display(n.path);
@@ -21,9 +23,10 @@
     for (let i=first;i<end;i++) {
       const n=visible[i-first], parent=X.setupModel.caption(n.path.slice(0,-1));
       const title=label(n)+' · '+presence[n.mask]+' · '+n.datasets.map(X.groupName).join(', ');
+      const values=[0,1].filter(k=>n.mask&(1<<k)).map(k=>time(n,k)).join(' / ');
       rows.push('<button type="button" class="setup-path-row" data-i="'+i+'" data-fill="'+n.mask+
         '" aria-pressed="'+(selected===n)+'" tabindex="'+(i===cursor ? 0 : -1)+'" style="top:'+(top+(i-first)*height)+'px" title="'+esc(title)+
-        '" aria-label="'+esc(title)+'"><span class="setup-path-label"><span>'+esc(n.name)+'</span><small dir="rtl"><bdi>'+esc(parent)+'</bdi></small></span>'+
+        '" aria-label="'+esc(title+' · '+values)+'"><span class="setup-path-label"><span>'+esc(n.name)+'</span><small dir="rtl"><bdi>'+esc(parent)+'</bdi></small></span>'+
         '<span>'+time(n,0)+'</span><span>'+time(n,1)+'</span></button>');
     }
     body.innerHTML=rows.join('') || '<p>'+(input.value.trim() ? 'No path matches this search.' : 'No unmatched paths in this comparison.')+'</p>';
@@ -36,7 +39,7 @@
     const narrow=value ? searchOnly : only;
     const {hits,exact}=value ? X.setupModel.search(model,value) : {};
     const filtered=!hits && !narrow ? items.slice() : items.filter(n=>(!narrow || n.mask!==3) && (!hits || hits[n.index]));
-    results=X.rows.ordered(filtered,X.setupModel.byDuration);
+    results=X.rows.ordered(filtered,X.setupModel.durationOrder(sort,ascending));
     const match=exact ? results.indexOf(exact) : -1;
     cursor=Math.max(0,match);
     const track=rail();
@@ -53,7 +56,25 @@
     else only=onlyUnmatched;
     filter(false);
   }
-  function reset() {input.value='';only=undefined;}
+  function reset() {input.value='';only=undefined;sort='total';ascending=false;}
+  function sortLabels() {
+    for (const button of columns.querySelectorAll('button')) {
+      const active=button.dataset.sort===sort, label=button.dataset.label;
+      const next=active && !ascending ? 'shortest' : 'longest';
+      button.setAttribute('aria-pressed',String(active));
+      button.dataset.direction=active ? ascending ? '↑' : '↓' : '';
+      button.title='Sort by '+label+', '+next+' first. Durations include child calls.';
+      button.setAttribute('aria-label',active ? label+', '+(ascending?'shortest':'longest')+' first' : 'Sort by '+label);
+    }
+  }
+  columns.onclick=e=>{
+    const button=e.target.closest('[data-sort]');
+    if (!button) return;
+    ascending=sort===button.dataset.sort && !ascending;
+    sort=button.dataset.sort;
+    sortLabels();
+    filter(false);
+  };
   function release() {
     model=rendered=selected=null;
     items=results=[];
@@ -81,8 +102,14 @@
     key.toggleAttribute('data-large',items.length>=10000);
     $('setup-title').textContent=review.paired?'Match span paths':'Edit span paths';
     $('setup-paths').parentElement.dataset.sides=names[0] ? names[1] ? 'both' : 'left' : 'right';
-    $('setup-columns').innerHTML='<span>Paths <span id="setup-count"></span> · Total duration ↓</span>'+
-      names.map((name,i)=>'<span title="'+esc(name)+'">'+esc(name ? titles[i] : '–')+'</span>').join('');
+    if (!review.paired) sort='total';
+    const heading=(field,text,label)=>'<button type="button" data-sort="'+field+'" data-label="'+esc(label)+
+      '" aria-controls="setup-paths"><span>'+esc(text)+'</span></button>';
+    columns.innerHTML='<span><span class="setup-results">Paths <span id="setup-count"></span> · </span>'+
+      heading('total','Total duration','Total duration')+'</span>'+
+      names.map((name,i)=>'<span>'+(review.paired ? heading(i?'right':'left',titles[i],name+' duration') :
+        esc(name || '–'))+'</span>').join('');
+    sortLabels();
     $('setup-filters').hidden=!review.paired;
     unmatched.textContent='Unmatched '+X.fmtInt(review.unmatched);
     all.textContent='All paths '+X.fmtInt(items.length);
