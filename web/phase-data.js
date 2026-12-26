@@ -160,9 +160,9 @@
   };
 
   const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
-  const prepareKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
-  X.prepare = (mode, linear) => {
-    const key = prepareKey(mode, linear);
+  X.distributionKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
+  X.prepareSteps = function* (mode, linear) {
+    const key = X.distributionKey(mode, linear);
     if (prepared.has(key)) return prepared.get(key);
     const view = X.unitsInView(true), vk = X.viewKey();
     const cols = X.columnsFor();
@@ -181,8 +181,8 @@
     const spec = {
       columns: cols, value, scale, left: view.left, right: view.right, markers, cache: colCache, colKey: keyOf('m'),
     };
-    const model = R.prepareViolins(spec);
-    const simulated = scenario ? R.prepareViolins({...spec, value:scenario, markers:[], points:false, colKey:keyOf('scenario')}) : null;
+    const model = yield* R.distributionSteps(spec);
+    const simulated = scenario ? yield* R.distributionSteps({...spec, value:scenario, markers:[], points:false, colKey:keyOf('scenario')}) : null;
     const outlines = [];
     for (const [id, units] of view.outlines) {
       const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
@@ -202,6 +202,7 @@
         return {measured, simulated:different ? changed : null};
       });
       outlines.push({id, columns});
+      yield;
     }
     const strips=cols.map(col=>strip(col,vk));
     const P = {key, cols, scale, model, simulated, outlines, strips, view, vk, mode};
@@ -209,6 +210,7 @@
     prepared.set(key, P);
     return P;
   };
+  X.prepare=(mode,linear)=>X.tasks.finish(X.prepareSteps(mode,linear));
   let measuredLayout;
   X.forgetPrepared = () => {
     prepared.clear();

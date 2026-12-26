@@ -149,7 +149,7 @@
     return h;
   }
 
-  function prepareViolins(spec) {
+  function* distributionSteps(spec) {
     const model={cols:[]};
     for (let c=0; c<spec.columns.length; c++) {
       const key=spec.cache && spec.colKey ? spec.colKey(c) : null;
@@ -171,6 +171,7 @@
         if (spec.cache.size>=160) spec.cache.delete(spec.cache.keys().next().value);
         spec.cache.set(key,col);
       }
+      yield;
     }
     return model;
   }
@@ -268,5 +269,5 @@
     return end;
   }
 
-  window.ExplorerRender = { HALF, BINS, kde, quantile, prepareViolins, dotSteps, sameSamples, outlineSamples, subtreeEnd };
+  window.ExplorerRender = { HALF, BINS, kde, quantile, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
 })();

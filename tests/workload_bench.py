@@ -104,11 +104,11 @@ probe.arm=([type,settleOn,label])=>{
         if (!settleOn) { clearTimeout(timer); resolve({first}); return; }
         function settle() {
           const g=TX.violins.G;
-          if (settleOn==='profile' && TX.profileLoader?.busy && !document.querySelector('#profile-loading button').hidden) {
-            reject(Error(document.querySelector('#profile-loading').innerText));return;
+          if (settleOn==='view' && TX.viewLoader?.busy && !document.querySelector('#view-loading button').hidden) {
+            reject(Error(document.querySelector('#view-loading').innerText));return;
           }
           const waiting=settleOn==='duration' ? TX.range.preparing :
-            settleOn==='profile' ? TX.profileLoader?.busy :
+            settleOn==='view' ? TX.viewLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
             TX.edit.adding || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
@@ -164,8 +164,8 @@ async def exercise(page, args):
     settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
-              'applyFilter': 'setup', 'openProfile': 'profile', 'openComparison': 'profile',
-              'openSpans': 'profile', 'openDuration': 'duration'}
+              'applyFilter': 'setup', 'openProfile': 'view', 'openComparison': 'view',
+              'openTimeline': 'view', 'openSpans': 'view', 'openDuration': 'duration'}
 
     async def perform(label, event, action, *params):
         await page.evaluate('args=>probe.arm(args)', [event, settle.get(label), label])
@@ -415,7 +415,6 @@ async def run(pw, args, index):
         begin = time.perf_counter()
         await page.goto(args.report.resolve().as_uri(), timeout=180000)
         await page.wait_for_function(READY, timeout=180000)
-        await page.wait_for_function('TX.violins.G.pts.length===TX.violins.G.n')
         await page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
         elapsed = round(1000*(time.perf_counter()-begin), 1)
         frames = await page.evaluate('()=>{cancelAnimationFrame(probe.frame);return probe.startupFrames}')

@@ -18,7 +18,7 @@ async def sample(page, preset, args):
     }""", [preset, view, highlight])
     # A cold merged graph can take several frames to finish. While its
     # overlay is visible wheel events would measure the loading screen.
-    await page.wait_for_function('!TX.profileLoader?.busy', timeout=180000)
+    await page.wait_for_function('!(TX.viewLoader ?? TX.profileLoader)?.busy', timeout=180000)
     await page.evaluate("""async () => {
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);

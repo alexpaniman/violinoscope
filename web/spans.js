@@ -212,7 +212,7 @@
     if (S.sel!==null) yield* X.profile.treeSteps(S.sel);
   }
   function render() {
-    if (S.view !== 'spans' || X.profileLoader.busy) return;
+    if (S.view !== 'spans' || X.viewLoader.busy) return;
     root.style.top = `${X.contentTop()}px`;
     // Line the search up with the full row of view/mode buttons, including when that row wraps.
     root.style.setProperty('--spans-find-width', `${$('controls').querySelector('.row').getBoundingClientRect().width}px`);

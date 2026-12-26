@@ -53,12 +53,13 @@
     const nav=X.nav.model();
     if (nav===timeline?.nav) return timeline;
     if (nav.viewKey!==timeline?.nav.viewKey) scrollY=0;
-    const units=nav.units;
+    const units=nav.units, large=[];
     const lane=S.timeline==='unit' ? ()=>0 : X.flameGeometry.laneAllocator();
     const lines = [], lineOf = new Uint32Array(X.NU), trackDepths = Array.from({length:X.TRACKS.length}, () => []);
     for (const i of units) {
       const d = nav.start[i], e = d + data.units[i].ms, k=lane(d,e);
       const line=lines[k] ||= {units:[],raw:[],d0:[],d1:[],spanStart:[],spanEnd:[],disjoint:[],reach:[],depth:ROWS};
+      if (X.spanCount(i)>=262144) large.push([line,line.units.length]);
       lineOf[i]=k+1;
       line.units.push(i); line.d0.push(d); line.d1.push(e);
       const [start, end] = X.spanExtent(i);
@@ -84,7 +85,24 @@
           (line.enter[j+1] ?? Infinity)>=line.spanEnd[j];
       }
     }
-    return timeline={nav,lines,lineOf,trackDepths,heading,height};
+    return timeline={nav,lines,lineOf,trackDepths,heading,height,large};
+  }
+
+  // A single thread can occupy the whole recording. Build its row index
+  // cooperatively before painting. Reordering units leaves it unchanged.
+  const largeIndices=new WeakMap();
+  function* timelineSteps() {
+    const {large}=timeModel();
+    for (const [line,j] of large) {
+      const sp=X.recordedSpans(line.units[j]);
+      if (!largeIndices.has(sp.tree)) {
+        const index=yield* X.flameGeometry.timeIndexSteps(sp.flat,sp.flow,true);
+        largeIndices.set(sp.tree,index);
+      }
+      sp.index=largeIndices.get(sp.tree);
+      line.raw[j]=sp;
+    }
+    large.length=0;
   }
 
   const profileUnit=()=>S.prof!=='compare' && S.sel!==null && X.unitVisible(data.units[S.sel]) && X.hasSpans(S.sel)
@@ -252,7 +270,7 @@
   }
 
   function paint() {
-    if (S.view!=='flame' || X.profileLoader.busy) return;
+    if (S.view!=='flame' || X.viewLoader.busy) return;
     if (S.flame==='time') timeModel();
     else profileModel();
     const T = X.T;
@@ -903,7 +921,7 @@
     if (v !== scrollY) { scrollY = v; request(); }
   }
   function key(e) {
-    if (X.profileLoader.busy) return false;
+    if (X.viewLoader.busy) return false;
     if (S.flame==='time' ? !timeline : !profile) return false;
     const k = e.key.toLowerCase();
     if (k === 'w') zoomAt(W / 2, 0.8);
@@ -918,7 +936,7 @@
   // ---------------------------------------------------------------------------------------------------------
 
   function render() {
-    if (X.profileLoader.busy) return;
+    if (X.viewLoader.busy) return;
     W = root.clientWidth; H = root.clientHeight;
     if (!W || !H) return;
     canvas.setAttribute('aria-label', (S.tab === 'profile' && S.prof === 'compare') ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
@@ -931,10 +949,10 @@
     init, render, move, down, up, dbl, wheel, key,
     cancel() { drag=null; clicks.length=0; },
     back() {
-      if (X.profileLoader.busy || S.flame !== 'heavy' || !heavyBack.length) return false;
+      if (X.viewLoader.busy || S.flame !== 'heavy' || !heavyBack.length) return false;
       setWindow(...heavyBack.pop(),true,false);return true;
     },
-    profileModel, profileSteps, profileUnit, sourceKey,
+    profileModel, profileSteps, timelineSteps, profileUnit, sourceKey,
     leave() { X.hideTip(); },
     // The window follows a selection through X.nav; left heavy merges again with it under the rest.
     selectionChanged(keepWindow) {

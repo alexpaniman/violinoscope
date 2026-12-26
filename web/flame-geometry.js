@@ -32,36 +32,51 @@
 
   // Both timeline painters need the same chronological row numbers per depth.
   // The input is parent-first and is usually already ordered by time.
-  function timeIndex(flat,flow) {
+  function* timeIndexSteps(flat,flow,wide=false) {
     const {root,depth,mainDepth}=flow;
-    const offsets=new Uint32Array(mainDepth+2), ends=new Float64Array(mainDepth+1).fill(-Infinity);
-    const widths=new Float64Array(mainDepth+1);
-    let disjoint=true;
-    for (let r=0;r<root.length;r++) if (!root[r]) {
-      const d=depth[r], a=flat[r*5+2];
-      if (a<ends[d]) disjoint=false;
-      widths[d]=Math.max(widths[d],flat[r*5+3]);
-      ends[d]=a+flat[r*5+3];
-      offsets[d]++;
+    const offsets=new Uint32Array(mainDepth+2);
+    for (let r=0;r<root.length;r++) {
+      if (r && !(r&65535)) yield;
+      if (!root[r]) offsets[depth[r]+1]++;
     }
     for (let d=1;d<offsets.length;d++) offsets[d]+=offsets[d-1];
     const Rows=root.length<=65536 ? Uint16Array : Uint32Array;
-    const rows=new Rows(offsets.at(-1));
-    for (let r=root.length-1;r>=0;r--) if (!root[r]) rows[--offsets[depth[r]]]=r;
+    const rows=new Rows(offsets.at(-1)), widths=new Float64Array(mainDepth+1);
+    const ends=new Float64Array(mainDepth+1).fill(-Infinity);
+    const reach=wide && flow.ordered ? new flow.lo.constructor(rows.length) : null;
+    let disjoint=true;
+    // Keep the large recording scan sequential, including prefix ends
+    // for a wide, ordered unit. Each offset advances to its bucket's end.
+    for (let r=0;r<root.length;r++) {
+      if (r && !(r&65535)) yield;
+      if (root[r]) continue;
+      const d=depth[r], start=flat[r*5+2], dur=flat[r*5+3], k=offsets[d]++;
+      rows[k]=r;
+      if (start<ends[d]) disjoint=false;
+      widths[d]=Math.max(widths[d],dur);
+      ends[d]=Math.max(ends[d],start+dur);
+      if (reach) reach[k]=ends[d];
+    }
+    offsets.copyWithin(1,0);
+    offsets[0]=0;
     if (!disjoint && !flow.ordered) {
       for (let d=0;d<=mainDepth;d++) rows.subarray(offsets[d],offsets[d+1]).sort(
         (a,b)=>flat[a*5+2]-flat[b*5+2] || a-b);
     }
-    return {rows,offsets,disjoint,widths};
+    const index={rows,offsets,disjoint,widths,reach};
+    if (wide && !reach) index.reach=yield* prefixEnds(index,flat,flow.lo.constructor);
+    return index;
   }
+  const timeIndex=(flat,flow,wide)=>window.TX.tasks.finish(timeIndexSteps(flat,flow,wide));
 
   // Only a wide or selected unit needs prefix ends. Overlapping siblings
   // may start offscreen and still reach the visible clock range.
-  function prefixEnds({rows,offsets},flat,Time) {
+  function* prefixEnds({rows,offsets},flat,Time) {
     const reach=new Time(rows.length);
     for (let d=0;d+1<offsets.length;d++) {
       let end=-Infinity;
       for (let k=offsets[d];k<offsets[d+1];k++) {
+        if (k && !(k&65535)) yield;
         const j=rows[k]*5;
         reach[k]=end=Math.max(end,flat[j+2]+flat[j+3]);
       }
@@ -94,9 +109,9 @@
     return lo;
   }
   function* visibleRows(sp,a,scale,first,last,left,right,density,offset) {
-    const {flat,flow}=sp, index=sp.index ||= timeIndex(flat,flow);
+    const {flat,flow}=sp, index=sp.index ||= timeIndex(flat,flow,true);
     const {rows,offsets}=index;
-    const reach=index.reach ||= prefixEnds(index,flat,flow.lo.constructor);
+    const reach=index.reach ||= window.TX.tasks.finish(prefixEnds(index,flat,flow.lo.constructor));
     const lo=(left-a)*1000/scale, hi=(right-a)*1000/scale;
     for (let d=first;d<last && d+1<offsets.length;d++) {
       const end=offsets[d+1];
@@ -308,5 +323,5 @@
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,timeIndex,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
 })();

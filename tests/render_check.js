@@ -6,6 +6,7 @@ const X={chartContext:canvas=>canvas.getContext('2d'),
 for (const name of ['tasks','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
+const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
 {
   const place=X.flameGeometry.laneAllocator(), ends=[];
   // Compare to first-fit in display order, including ties and zeroes.
@@ -31,7 +32,7 @@ const R=window.ExplorerRender;
   const right=[1,3,5], markers=[{units:[7,9],key:'mark'}];
   const values=new Map([[0,0],[4,2],[8,1],[99998,1.5],[1,3],[5,4],[9,0]]);
   const spec={columns:['root','sparse'],left,right,markers,value:i=>values.get(i)??NaN,scale:{fwd:x=>x,lo:0,hi:5}};
-  const model=R.prepareViolins(spec), h=model.cols[1].halves.left;
+  const model=prepare(spec), h=model.cols[1].halves.left;
   assert.equal(h.count,4);
   assert.equal(h.median,1.25);
   assert.equal(h.u.length,4);
@@ -51,11 +52,11 @@ const R=window.ExplorerRender;
   assert.deepEqual([...pts[1].unit],ids);
   ids.forEach((id,i)=>assert.equal(pts[1].indexOf(id),i));
   assert.equal(pts[1].y.at(-1),200);
-  assert.equal(R.sameSamples(model,R.prepareViolins(spec)),true);
+  assert.equal(R.sameSamples(model,prepare(spec)),true);
   values.delete(4); values.set(6,2);
-  assert.equal(R.sameSamples(model,R.prepareViolins(spec)),false);
-  assert.equal(R.prepareViolins({...spec,points:false}).cols[0].halves.left.w,undefined);
-  const flat=R.prepareViolins({...spec,left:[0,2,4,6],value:()=>1});
+  assert.equal(R.sameSamples(model,prepare(spec)),false);
+  assert.equal(prepare({...spec,points:false}).cols[0].halves.left.w,undefined);
+  const flat=prepare({...spec,left:[0,2,4,6],value:()=>1});
   const dots=X.tasks.finish(R.dotSteps(flat,options)).pts[1];
   assert.equal(new Set(dots.x).size,8);
   assert.ok(dots.y.every(y=>y===160));
@@ -69,7 +70,7 @@ const R=window.ExplorerRender;
   for (const n of [65,511,512,1025,55849]) for (const sign of [1,-1]) {
     const left=Array.from({length:n},(_,i)=>i);
     const values=left.map(i=>i%101===99 ? NaN : i%3===0 ? i%19 : sign*((i*23)%541)*1.5**(i%8-4));
-    const model=R.prepareViolins({columns:['A'],left,right:[],scale:{fwd:x=>x},value:i=>values[i]});
+    const model=prepare({columns:['A'],left,right:[],scale:{fwd:x=>x},value:i=>values[i]});
     const h=model.cols[0].halves.left;
     const samples=left.filter(i=>Number.isFinite(values[i]));
     const sorted=samples.map((_,i)=>i).sort((a,b)=>values[samples[a]]-values[samples[b]]);

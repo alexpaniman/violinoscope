@@ -38,35 +38,36 @@ async def pending_profile(browser,url,errors):
     page=await opened(browser,url,errors)
     await page.evaluate("""()=>{
       window.completions=0;
-      window.hold=(view,action)=>{
-        const {batch}=TX.tasks, before=view.profileSteps, schedule=TX.yieldTask;
+      window.hold=(view,action,method='profileSteps')=>{
+        const {batch}=TX.tasks, before=view[method], schedule=TX.yieldTask;
         // The small fixture would finish in one batch on most machines.
         TX.tasks.batch=steps=>steps.next();
         TX.yieldTask=()=>new Promise(resolve=>window.release=resolve);
-        view.profileSteps=function*(...args){
+        view[method]=function*(...args){
           yield;
-          yield* before(...args);
+          const result=yield* before(...args);
           completions++;
+          return result;
         };
         try {action();}
         finally {
           TX.tasks.batch=batch;
           TX.yieldTask=schedule;
-          view.profileSteps=before;
+          view[method]=before;
         }
       };
       hold(TX.flame,()=>TX.go('profile','flame'));
     }""")
-    assert await page.is_visible('#profile-loading')
+    assert await page.is_visible('#view-loading')
     assert await page.is_hidden('#overview')
     await page.click('[data-tab=spans]')
     await page.evaluate('release()')
     await page.wait_for_selector('#spans tr[data-name]')
-    assert await page.evaluate("completions===0 && TX.S.view==='spans' && !TX.profileLoader.busy")
+    assert await page.evaluate("completions===0 && TX.S.view==='spans' && !TX.viewLoader.busy")
     await page.evaluate("hold(TX.flame,()=>TX.go('profile','flame'))")
     await page.evaluate('TX.select(2)')
     await page.evaluate('release()')
-    await page.wait_for_function('!TX.profileLoader.busy')
+    await page.wait_for_function('!TX.viewLoader.busy')
     assert await page.evaluate("completions===0 && TX.flame.profileModel().unit===2")
     assert await page.is_visible('#overview')
     await page.evaluate("""()=>{
@@ -75,11 +76,19 @@ async def pending_profile(browser,url,errors):
       TX.go('spans');
       TX.spans.profileSteps=profileSteps;
     }""")
-    assert 'test interruption' in await page.inner_text('#profile-loading')
-    await page.click('#profile-loading button')
+    assert 'test interruption' in await page.inner_text('#view-loading')
+    await page.click('#view-loading button')
     await page.wait_for_selector('#spans tr[data-name]')
-    assert await page.is_hidden('#profile-loading')
+    assert await page.is_hidden('#view-loading')
     assert await page.evaluate("!document.querySelector('#spans').inert")
+    await page.evaluate("hold(TX.flame,()=>TX.go('timeline','chart'),'timelineSteps')")
+    assert await page.is_visible('#view-loading')
+    await page.click('[data-tl=waterfall]')
+    await page.evaluate('release()')
+    await page.wait_for_selector('.tl-row')
+    assert await page.evaluate("completions===0 && TX.S.view==='timeline' && !TX.viewLoader.busy")
+    await page.click('[data-tl=chart]')
+    await page.wait_for_function("!TX.viewLoader.busy && !document.querySelector('#flame').inert")
     await page.close()
 
 

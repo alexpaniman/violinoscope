@@ -148,6 +148,7 @@
   }
 
   function render(opts) {
+    if (X.viewLoader.busy) return;
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
     const header=X.contentTop(), TOP=header+(H-header<490 ? FACTOR_SPACE : 43);

@@ -18,7 +18,7 @@ STEPS = [
     ('spans-tree', "document.querySelector('[data-tree=true]').click()"),
     ('spans-flame', "TX.go('profile', 'flame')"),
 ]
-READY = 'window.TX && TX.layout.ready && TX.violins.G'
+READY = 'window.TX && TX.layout.ready && TX.violins.G && TX.violins.G.pts.length===TX.violins.G.n'
 TWO = '~two'
 COLS = 'TX.violins.G.p.cols.map((c) => c.id)'
 

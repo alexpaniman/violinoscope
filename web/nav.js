@@ -180,7 +180,7 @@
 
   function place() {
     const el = $('overview');
-    el.hidden = !shown() || X.profileLoader.busy;
+    el.hidden = !shown() || X.viewLoader.busy;
     if (el.hidden) return;
     const c = $('controls');
     el.style.top = `${c.offsetTop + c.offsetHeight + 12}px`;
@@ -190,7 +190,7 @@
 
   let strip = null, marker, before, after, frame;
   function draw() {
-    if (!shown() || X.profileLoader.busy) return;
+    if (!shown() || X.viewLoader.busy) return;
     const T = X.T, w = canvas.parentElement.clientWidth, h = stripHeight(), vv = window.visualViewport;
     if (!w) return;
     const scale=(window.devicePixelRatio || 1)*(vv ? clamp(vv.scale,1,4) : 1);

@@ -34,8 +34,8 @@ async def main():
         timings = await page.evaluate('''async(stress)=>{
           const T=TX.layout,original=T.state(),out={},time=async(name,f)=>{
             const start=performance.now();f();out[name+'Model']=performance.now()-start;
-            while(TX.profileLoader?.busy) {
-              if (!document.querySelector('#profile-loading button').hidden || performance.now()-start>30000)
+            while(TX.viewLoader?.busy) {
+              if (!document.querySelector('#view-loading button').hidden || performance.now()-start>30000)
                 throw Error(name+' failed to prepare');
               await new Promise(requestAnimationFrame);
             }

@@ -1,10 +1,10 @@
-// Cold profile and Spans builds share one active request. Only the visible
+// Cold view builds share one active request. Only the visible
 // view may resume after a yield. A completed intermediate (such as the
 // merged call tree) can still serve another view with the same data.
 (function () {
   'use strict';
   const X=window.TX, {$,S}=X;
-  const panel=$('profile-loading'), message=panel.firstElementChild, retry=panel.lastElementChild;
+  const panel=$('view-loading'), message=panel.firstElementChild, retry=panel.lastElementChild;
   let active;
 
   function reset() {
@@ -45,29 +45,46 @@
     catch (error) { failed(job,error);return; }
     if (active===job) {reset();X.render();}
   }
+  function request() {
+    if (S.view==='violins' && X.layout.ready && !X.violins.G) return {
+      key:X.distributionKey(S.mode,S.linear), steps:()=>X.prepareSteps(S.mode,S.linear),
+      label:'Building violins…'
+    };
+    if (S.view==='flame' && S.flame==='time') return {
+      key:X.nav.model(),steps:()=>X.flame.timelineSteps(),label:'Preparing the time chart…'
+    };
+    if (S.view!=='flame' && S.view!=='spans') return;
+    if (waiting()) return {key:null};
+    if (S.view==='spans') return {
+      key:JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.tableTree && S.sel]),
+      steps:()=>X.spans.profileSteps(), label:'Summarizing spans…'
+    };
+    const key=X.flame.sourceKey();
+    return {key, steps:()=>X.flame.profileSteps(key),
+      label:S.prof==='compare' ? 'Comparing call paths…' : 'Building flame graph…'};
+  }
   function refresh() {
-    const flame=S.view==='flame' && S.flame==='heavy';
-    if (!flame && S.view!=='spans') {reset();return;}
+    const job=request();
+    if (!job) {reset();return;}
     const view=$(S.view);
-    if (waiting()) {
+    const {key,label}=job;
+    if (key===null) {
       if (active?.view!==view || active.key!==null) begin(view,null);
       progress();
       return;
     }
-    const key=flame ? X.flame.sourceKey() :
-      JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.tableTree && S.sel]);
     if (active?.view===view && active.key===key) return;
     reset();
-    const steps=flame ? X.flame.profileSteps(key) : X.spans.profileSteps();
+    const steps=job.steps();
     let first;
     try { first=X.tasks.batch(steps); }
     catch (error) { first={error}; }
     if (first.done) return;
     begin(view,key);
     if (first.error) {failed(active,first.error);return;}
-    message.textContent=flame ? S.prof==='compare' ? 'Comparing call paths…' : 'Building flame graph…' : 'Summarizing spans…';
+    message.textContent=label;
     resume(active,steps,first);
   }
   retry.onclick=()=>{reset();X.render();};
-  X.profileLoader={refresh,get busy(){return !!active;}};
+  X.viewLoader={refresh,get busy(){return !!active;}};
 })();
