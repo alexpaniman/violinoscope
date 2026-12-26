@@ -68,6 +68,10 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.evaluate('TX.S.tab')=='timeline'
             assert await page.locator('#tl-modes').get_attribute('aria-label')=='Samples'
             assert await page.locator('#timeline-order summary').get_attribute('aria-label')=='Samples options'
+            await page.click('#help')
+            assert await page.inner_text('#keys details[open] summary')=='Flame graph and Samples'
+            assert 'Timeline' not in await page.locator('#keys').inner_text()
+            await page.keyboard.press('Escape')
             await page.click('#timeline-order summary')
             assert await page.locator('#time-arrangement').is_hidden()
             assert await page.locator('[data-slab-color=through]').is_visible()

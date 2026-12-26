@@ -1,5 +1,5 @@
 // The page: the control rows, the filters (the legend and the compile-time range), selection, what-if, finding a
-// compilation by pasting its id, the keyboard sheet, and routing of the pointer and keys to the view on screen.
+// compilation by pasting its id, and routing of the pointer and keys to the view on screen.
 //
 // Three things, each with one meaning everywhere. The filters choose which compilations every view shows. The time
 // views share where in time they look (X.nav). The selected compilation is only ever highlighted, never shown
@@ -213,31 +213,6 @@
     return true;
   }
 
-  function keysHtml() {
-    const failed = (data.failures || []).length;
-    const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join(' ');
-    const rows = [
-      [k('1', '2'), 'Phases: share of time or milliseconds'], [k('L'), 'Phases: linear scale or not'],
-      [`Pinch, ${k('Ctrl')}+wheel`, 'Zoom: Phases, Timeline and flame graph'], ['Drag, wheel', 'Phases zoomed in: pan'],
-      [k('Esc'), 'Timeline: back to where it was before the last jump in'],
-      [`${k('W')} ${k('S')} · ${k('A')} ${k('D')}`, 'Flame chart and flame graph: zoom · pan'],
-      [k('F'), 'All of it again; or double-click empty space'], ['Double-click', 'A span: fit it'],
-      [`${k('Shift')}+click names`, 'Phases: pick violins to move, group or delete'], [k('Delete'), 'Phases: remove the violins picked'],
-      ['Drag a name', 'Phases: onto another violin, merge them; to the edge of a sibling, move it'],
-      ['Double-click a name', 'Phases: rename it'],
-      ['Paste', `A trace id or fingerprint: select its ${esc(X.UNIT)} span`], [k('Esc'), 'Close, then clear the selection'], [k('?'), 'This sheet'],
-    ];
-    const runs = X.RUNS.map((r, j) => `<tr><td>${X.fmtInt(r.units)}</td><td>${esc(X.runTitle(j))}</td></tr>`).join('');
-    return `<h3>${esc(meta.title || X.UNIT)}</h3><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`
-      + `<h4>Runs, in the order the time views show them</h4><table class="runs">${runs}</table>`
-      + `<p>${esc(X.nUnits(data.units.length))}, built ${esc(meta.generated || '')}${failed ? `; ${X.fmtInt(failed)} more failed and are left out` : ''}.</p>`;
-  }
-  function toggleKeys(open) {
-    const pop = $('keys');
-    if (open) pop.innerHTML = keysHtml();
-    pop.hidden = !open;
-  }
-
   // ---------------------------------------------------------------------------------------------------------
   // Wiring.
 
@@ -334,8 +309,8 @@
     }, { passive: false });
 
     document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('dialog')) return;
       if (!e.target.closest('#timeline-order')) orderMenu.open=false;
-      if (!$('keys').hidden && !e.target.closest('#keys')) toggleKeys(false);
       if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) X.range.close();
       if (S.card !== null && !e.target.closest('#card-pop, #v-add') && !e.target.closest('[data-col]')) X.panel.closeCard();
       if (!e.target.closest('#v-factor-menu, [data-pill]')) X.violins.closeMenu();
@@ -343,13 +318,13 @@
     });
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
+      if (document.querySelector('dialog:modal')) return;
       if (e.target.closest && e.target.closest('input, textarea')) return;
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {
       if (document.querySelector('dialog:modal') || e.defaultPrevented) return;
       if (e.key==='Escape' && cancelGesture()) {e.preventDefault();return;}
-      if (e.key==='Escape' && !$('keys').hidden) { toggleKeys(false); return; }
       if (S.view==='setup' && X.setup.key(e)) return;
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -370,7 +345,7 @@
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '?') { toggleKeys($('keys').hidden); return; }
+      if (e.key === '?') { e.preventDefault(); cancelGesture(); X.showHelp(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && S.view === 'violins' && X.picked.size) { X.edit.removePicked(); e.preventDefault(); return; }
       if (S.view === 'flame' && X.flame.key(e)) { e.preventDefault(); return; }
       if (S.view === 'timeline' && (e.key === 'f' || e.key === 'F')) { X.nav.fitAll(); e.preventDefault(); return; }

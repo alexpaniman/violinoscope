@@ -141,6 +141,28 @@ async def main():
             }""")
             await page.set_viewport_size({'width':320,'height':568})
             await page.wait_for_function("TX.violins.G.W===320")
+            await page.click('#help')
+            assert await page.evaluate("document.activeElement.id==='keys-close'")
+            assert await page.inner_text('#keys details[open] summary')=='Phases'
+            await page.evaluate("""()=>{
+              window.savedRuns=TX.RUNS;
+              TX.RUNS=Array.from({length:51},(_,i)=>({...savedRuns[0],label:'Run '+i+' '+('x'.repeat(90))}));
+            }""")
+            await page.click('#keys-report summary')
+            await page.wait_for_selector('#keys-runs li')
+            assert await page.locator('#keys-runs li').count()==25
+            assert await page.locator('#keys-body').evaluate('el=>el.scrollWidth===el.clientWidth')
+            await page.click('#keys-next')
+            await page.click('#keys-next')
+            assert await page.locator('#keys-runs li').count()==1
+            assert 'Run 50' in await page.inner_text('#keys-runs')
+            assert await page.is_disabled('#keys-next')
+            await page.click('#keys-prev')
+            assert 'Run 25' in await page.inner_text('#keys-runs')
+            await page.evaluate("TX.RUNS=savedRuns")
+            await page.keyboard.press('?')
+            assert await page.is_hidden('#keys')
+            assert await page.evaluate("document.activeElement.id==='help'")
             for button in ['#v-start-more','#v-start-main']:
                 assert await page.locator(button).evaluate("""b=>{
                   const box=b.getBoundingClientRect();

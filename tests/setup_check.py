@@ -480,8 +480,11 @@ async def run():
             assert await p.input_value('#setup-name')=='Old'
             await p.keyboard.press('?')
             assert await p.locator('#keys').is_visible()
+            assert await p.inner_text('#keys details[open] summary')=='Setup'
+            await p.keyboard.press('Delete')
             await p.keyboard.press('Escape')
             assert await p.locator('#keys').is_hidden()
+            assert not await p.evaluate('TX.setup.dirty')
             assert await slab('Request / Old').get_attribute('aria-pressed')=='true'
             await slab('Request / Wrapper').click()
             await p.click('#setup-extend')
