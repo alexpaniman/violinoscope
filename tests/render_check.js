@@ -40,7 +40,7 @@ const R=window.ExplorerRender;
   assert.ok(Number.isNaN(h.v[1]));
   const options={half:20,dot:3,diamond:10,bare:c=>!c,xOf:c=>50+50*c,yOfU:u=>200-40*u,bottom:200,
     scale:spec.scale,rgb:{left:[10,20,30],right:[40,50,60],mark:[70,80,90]}};
-  const {pos,rgba,size,pts}=R.dotCloud(model,options);
+  const {pos,rgba,size,pts}=X.tasks.finish(R.dotSteps(model,options));
   assert.equal(pos.length,2*2*7);
   assert.equal(size.at(-1),-10);
   assert.equal(pts[0].indexOf(0),-1);
@@ -56,7 +56,7 @@ const R=window.ExplorerRender;
   assert.equal(R.sameSamples(model,R.prepareViolins(spec)),false);
   assert.equal(R.prepareViolins({...spec,points:false}).cols[0].halves.left.w,undefined);
   const flat=R.prepareViolins({...spec,left:[0,2,4,6],value:()=>1});
-  const dots=R.dotCloud(flat,options).pts[1];
+  const dots=X.tasks.finish(R.dotSteps(flat,options)).pts[1];
   assert.equal(new Set(dots.x).size,8);
   assert.ok(dots.y.every(y=>y===160));
   assert.ok(dots.x.slice(0,4).every(x=>x<100 && x>=84));

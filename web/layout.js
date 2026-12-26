@@ -284,7 +284,13 @@
     families = X.phaseFamilies([...tree.state.main.children,...tree.state.projections],impact);
     for (const c of cols) c.family = familyOf(c.id);
     const partition = [...cols.slice(0,N1).map(c => c.label), 'Under no violin'];
-    const measuredColumns = cols.map(c=>nodeData(c.id));
+    const measuredColumns = [];
+    for (const c of cols) {
+      measuredColumns.push(nodeData(c.id));
+      // Prepare cold presence masks one column at a time while the new
+      // layout is still private. Rendering can then read them directly.
+      if (!ready) {availability(c.id);yield;}
+    }
     // The plan already knows every route's owner. Only configured nodes
     // need a second mapping to the closest visible ancestor. Parents come
     // first. "Rest" colors exclusive time, never an entire recorded call.

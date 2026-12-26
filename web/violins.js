@@ -23,9 +23,9 @@
     X.tasks.finish(pendingDots);
     pendingDots = null;
   }
-  async function paintDots(job) {
+  async function paintDots(job,first) {
     if (pendingDots!==job) return;
-    await X.tasks.prepare(job,()=>pendingDots!==job);
+    await X.tasks.prepare(job,()=>pendingDots!==job,first);
     if (pendingDots!==job) return;
     pendingDots=null;
     drawHover();
@@ -270,12 +270,13 @@
     }
     u.push('</g>');
 
+    let placed=false;
     function* drawDots() {
       const changed=yield* X.prepareStrips(p);
-      if (changed && deferDots) drawHeat();
+      if (changed && placed) drawHeat();
       const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
       for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
-      const {pos,rgba,size,pts,runs}=R.dotCloud(p.model,{
+      const {pos,rgba,size,pts,runs}=yield* R.dotSteps(p.model,{
         half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
       });
       dotView=view(W,H);
@@ -419,16 +420,24 @@
     const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
       G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
       G.layoutVersion===X.layout.version && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
-    const deferDots=G && (!!pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
+    const cold=!G, deferDots=!!G && (!!pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     G = { W, H, header, theme:T, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:reuse ? G.pts : [], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
     if (!reuse) {
       const job=pendingDots=drawDots();
-      if (deferDots) {
+      if (cold) {
+        const first=X.tasks.batch(job);
+        if (first.done) pendingDots=null;
+        else {
+          $('v-dots').hidden=true;
+          paintDots(job,first);
+        }
+      } else if (deferDots) {
         $('v-dots').hidden = true;
         requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
       } else finishDots();
     }
     placeLayers();
+    placed=true;
     drawHeat();
     drawHover();
   }

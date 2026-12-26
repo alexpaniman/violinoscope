@@ -210,7 +210,7 @@
     };
   }
 
-  function dotCloud(model,{half,dot,diamond,bare,xOf,yOfU,bottom,scale,rgb}) {
+  function* dotSteps(model,{half,dot,diamond,bare,xOf,yOfU,bottom,scale,rgb}) {
     // Limit coverage to about half of the violin. Missing values must not
     // make rare events harder to see.
     function opacity(h) {
@@ -253,6 +253,7 @@
       if (k>start && !hidden)
         runs.push({start,end:k,left:center-half,right:center+half,radius:Math.max(dot,diamond)/2});
       pts.push(hits);
+      yield;
     }
     return {pos,rgba,size,pts,runs};
   }
@@ -267,5 +268,5 @@
     return end;
   }
 
-  window.ExplorerRender = { HALF, BINS, kde, quantile, prepareViolins, dotCloud, sameSamples, outlineSamples, subtreeEnd };
+  window.ExplorerRender = { HALF, BINS, kde, quantile, prepareViolins, dotSteps, sameSamples, outlineSamples, subtreeEnd };
 })();
