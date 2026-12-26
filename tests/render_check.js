@@ -6,6 +6,20 @@ for (const name of ['render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
 {
+  const place=X.flameGeometry.laneAllocator(), ends=[];
+  // Compare to first-fit in display order, including ties and zeroes.
+  for (let i=0;i<20000;i++) {
+    const start=Math.floor(i/8), end=start+(i*109)%83;
+    const free=ends.findIndex(t=>t<=start);
+    const lane=free<0 ? ends.length : free;
+    assert.equal(place(start,end),lane);
+    ends[lane]=end;
+  }
+  const simultaneous=X.flameGeometry.laneAllocator();
+  for (let i=0;i<100000;i++) assert.equal(simultaneous(0,100000-i),i);
+  for (let i=1;i<=100000;i++) assert.equal(simultaneous(i,100001),100000-i);
+}
+{
   const extreme=new Float64Array(2000000);
   extreme[123]=1;
   const density=R.kde(extreme);

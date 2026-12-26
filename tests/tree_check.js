@@ -206,6 +206,22 @@ test('nested stacks with self time at every level share ancestors with overlappi
   assert.equal(T.stats().mainSlices,2*n+1+5);
   T.check();
 });
+test('one independent call leaves the rest of a deep stack compact',()=>{
+  const n=16000, rows=[0,-1,0,10*n,0];
+  for (let i=1;i<=n;i++) rows.push(i===n ? 2 : 1,i-1,i,10*n-2*i,0);
+  // The job overlaps one part of the stack and ends before the root.
+  rows.push(3,0,n+1,n,1);
+  const {T,X}=fixture({names:['Compile','Frame','Leaf','Job'],rows});
+  const [frame,gap]=T.add([pick('Frame'),pick('@uncovered')],T.rootKey());
+  const [leaf]=T.add([pick('Leaf')],frame);
+  const [job]=T.add([pick('Job')],X.ROOT2);
+  near(T.msOf(frame)[0],(10*n-2)/1000);
+  near(T.msOf(gap)[0],.002);
+  near(T.msOf(leaf)[0],8*n/1000);
+  near(T.msOf(job)[0],n/1000);
+  near(T.project(new Map([[leaf,.5]])).total[0],6*n/1000);
+  T.check();
+});
 test('repeated overlapping calls retain counts without duplicating interval owners', () => {
   const n=20000, trees=[0,1].map(flag=>{
     const rows=[0,-1,0,2*n,0];

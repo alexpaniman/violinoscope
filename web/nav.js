@@ -8,13 +8,17 @@
   const STRIP = 40, MIN_WINDOW_MS = 1e-4;
 
   let M = null, canvas, anim = 0, drawn = 0;
-  // Where the time views were before each jump in.
-  const back = [];
+  // Only the time views need display coordinates. Before first opening
+  // them, remember jumps as unit IDs, including the ones Back can visit.
+  const back = [], jumps = [], historyLimit=40;
+  const viewId=()=>X.viewKey()+'|'+S.timeline;
+  let jumpView;
 
   X.nav = {};
   let chosenOrder=false, orderView;
   X.nav.savedOrder = () => chosenOrder ? S.timeline : X.meta.timeline || S.timeline;
   X.nav.syncOrder = () => {
+    if (jumps.length && jumpView!==viewId()) jumps.length=0;
     if (chosenOrder || X.meta.timeline !== 'auto' || X.meta.sampled_cpu) return;
     const key=X.viewKey();
     if (key===orderView) return;
@@ -32,15 +36,18 @@
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
   // A new set starts on all of it, or on the selected compilation.
   const model = X.nav.model = () => {
-    const viewKey = `${X.viewKey()}|${S.timeline}`, key = `${viewKey}|${X.chunksLoaded()}`;
+    const viewKey = viewId(), key = `${viewKey}|${X.chunksLoaded()}`;
     if (M && M.key === key) return M;
-    const units = X.allInView().slice().sort((a, b) => X.runOf(a) - X.runOf(b) || data.units[a].at - data.units[b].at);
-    const fold = X.timeFold(units), pos = new Map(), start = new Float64Array(data.units.length).fill(NaN);
+    // Newly loaded tails can change bounds and folds, never recording order.
+    const same=M?.viewKey===viewKey;
+    const units = same ? M.units : X.allInView().slice().sort((a, b) => X.runOf(a) - X.runOf(b) || data.units[a].at - data.units[b].at);
+    const fold = X.timeFold(units), pos = same ? M.pos : new Map();
+    const start = fold.start || new Float64Array(data.units.length).fill(NaN);
     let dMin = Infinity, dMax = -Infinity, run = null, nextRun = 0;
     units.forEach((i, k) => {
       if (!run || run.run !== X.runOf(i)) run = fold.runs[nextRun++];
-      const d = start[i] = fold.start ? fold.start[i] : run.toD(data.units[i].at);
-      pos.set(i, k);
+      const d = fold.start ? start[i] : (start[i] = run.toD(data.units[i].at));
+      if (!same) pos.set(i, k);
       const [lo, hi] = X.spanExtent(i);
       dMin = Math.min(dMin, d + lo);
       dMax = Math.max(dMax, d + hi);
@@ -50,7 +57,7 @@
     cancelAnimationFrame(anim);
     const previous = M;
     M = { key, viewKey, units, pos, start, runs: fold.runs, gaps: fold.gaps, breaks: fold.breaks, boundaries:fold.boundaries, dMin, dMax };
-    if (previous && previous.viewKey === viewKey) {
+    if (same) {
       // Newly loaded tails can change both the bounds and folded gaps. Keep a zoom on the same real times;
       // a view showing everything follows the expanded bounds instead.
       const remap = (w) => w.map((d) => {
@@ -68,8 +75,14 @@
       for (let k = 0; k < back.length; k++) back[k] = remap(back[k]);
     } else {
       back.length = 0;
-      S.tw = S.sel !== null && pos.has(S.sel) ? extent(S.sel) : null;
+      S.tw = null;
+      if (jumpView===viewKey) for (const i of jumps) if (pos.has(i)) {
+        if (S.tw) back.push(S.tw);
+        S.tw=extent(i);
+      }
+      if (!S.tw && pos.has(S.sel)) S.tw=extent(S.sel);
     }
+    jumps.length=0;
     return M;
   };
 
@@ -109,7 +122,7 @@
     const from = S.tw;
     if (opts && opts.push && from && (Math.abs(from[0] - to[0]) > span * 1e-3 || Math.abs(from[1] - to[1]) > span * 1e-3)) {
       back.push(from.slice());
-      if (back.length > 40) back.shift();
+      if (back.length > historyLimit) back.shift();
     }
     if (!(opts && opts.animate) || !from) { S.tw = to; changed(opts); return; }
     const start = performance.now();
@@ -128,7 +141,17 @@
     if (!drawn) drawn = requestAnimationFrame(() => { drawn = 0; draw(); });
   }
 
-  X.nav.showUnit = (i) => { model(); if (M.pos.has(i)) { const [a, b] = extent(i); X.nav.set(a, b, { animate: true, unit: i, push: true }); } };
+  X.nav.showUnit = (i) => {
+    const key=viewId();
+    if (!timeView() && M?.viewKey!==key) {
+      if (jumpView!==key) jumps.length=0;
+      jumpView=key;
+      jumps.push(i);
+      if (jumps.length>historyLimit+1) jumps.shift();
+      return;
+    }
+    if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
+  };
   X.nav.fitAll = () => { const [a, b] = all(); X.nav.set(a, b, { animate: true, push: true }); };
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
@@ -241,6 +264,6 @@
     };
     canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
     $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
-    X.on('chunk', () => { if (shown()) { model(); changed(); } });
+    X.on('chunk', () => { if (timeView()) { model(); changed(); } });
   };
 })();

@@ -8,7 +8,8 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   X.RUNS = meta.runs && meta.runs.length ? meta.runs : [{ id: '', label: '', at: 0, units: data.units.length }];
   const runIndex = new Map(X.RUNS.map((r, k) => [r.id, k]));
-  X.runOf = (i) => runIndex.get(data.units[i].ds) || 0;
+  const runsByUnit=Uint32Array.from(data.units,u=>runIndex.get(u.ds) ?? 0);
+  X.runOf = (i) => runsByUnit[i];
   // Its input's name, when it started and its label: "Build · 26 Oct 17:19 · run 2".
   X.runTitle = (k) => {
     const r = X.RUNS[k], t = new Date((meta.epoch_ms || 0) + r.at);

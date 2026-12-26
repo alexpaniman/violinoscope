@@ -1,6 +1,35 @@
 // Frame positions shared by the timeline, profiles and path editors.
 (function () {
   'use strict';
+  // Give each unit the first lane whose previous unit has ended. A
+  // subtree stores its earliest end, so the search stays logarithmic
+  // when thousands of concurrent units share the same wall clock.
+  function laneAllocator() {
+    let size=1, ends=new Float64Array(2).fill(-Infinity);
+    return (start,end)=>{
+      if (ends[1]>start) {
+        const next=new Float64Array(4*size).fill(-Infinity);
+        next.set(ends.subarray(size),size*2);
+        size*=2;
+        for (let k=size-1;k>0;k--) next[k]=Math.min(next[k*2],next[k*2+1]);
+        ends=next;
+      }
+      let k=1;
+      while (k<size) {
+        k*=2;
+        if (ends[k]>start) k++;
+      }
+      const lane=k-size;
+      ends[k]=end;
+      for (k>>=1;k;k>>=1) {
+        const first=Math.min(ends[k*2],ends[k*2+1]);
+        if (first===ends[k]) break;
+        ends[k]=first;
+      }
+      return lane;
+    };
+  }
+
   // A narrow compilation can represent thousands of spans in one pixel.
   // Store row numbers by depth only for units that benefit from sampling.
   // If siblings overlap or arrive out of order, use the general painter.
@@ -209,5 +238,5 @@
     }
   }
 
-  window.TX.flameGeometry = {sampleIndex,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,sampleIndex,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
 })();

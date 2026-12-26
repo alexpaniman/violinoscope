@@ -176,9 +176,7 @@
   };
   // A selection the filters leave out is cleared.
   X.dropHiddenSelection = () => {
-    if (S.sel === null) return;
-    const u = data.units[S.sel];
-    if (!X.included(u.g) || (S.range && (u.ms < S.range[0] || u.ms > S.range[1]))) X.select(null);
+    if (S.sel!==null && !X.unitVisible(data.units[S.sel])) X.select(null);
   };
 
   // What is changed, so it is plain the page is showing a what-if; the dashed outlines show the projected values. A factor on a
@@ -210,7 +208,7 @@
     const i = data.units.findIndex((u) => (u.t && u.t.toLowerCase() === q) || (u.fp && u.fp.toLowerCase().startsWith(q)));
     if (i < 0) { X.toast(`No ${X.UNIT} span has that trace id or fingerprint`); return true; }
     const u = data.units[i];
-    if (!X.included(u.g) || (S.range && (u.ms < S.range[0] || u.ms > S.range[1]))) { X.toast(`${u.l} is left out by the filters`); return true; }
+    if (!X.unitVisible(u)) { X.toast(`${u.l} is left out by the filters`); return true; }
     X.select(i);
     return true;
   }

@@ -51,7 +51,31 @@ async def preset(page, index):
 
 
 async def transitions(page):
+    # Selecting dots and opening a merged profile must not build the
+    # Timeline's clock or lane geometry. Keep both jumps for later.
+    state = await page.evaluate("""() => {
+      const fold=TX.timeFold, depth=TX.mainDepthOf;
+      let clocks=0,lanes=0;
+      TX.timeFold=units=>{clocks++;return fold(units)};
+      TX.mainDepthOf=unit=>{lanes++;return depth(unit)};
+      const first=TX.data.units.findIndex(u=>u.ms===100);
+      const last=TX.data.units.findIndex(u=>u.ms===160);
+      TX.select(first);TX.select(last);
+      TX.go('profile','flame');
+      const unit=TX.flame.profileModel().unit;
+      TX.flame.setHeavyWindow(.1,.5,false);
+      TX.mainDepthOf=depth;TX.timeFold=fold;
+      TX.go('timeline','chart');
+      const selected=TX.nav.win().slice(), back=TX.nav.back();
+      return {clocks,lanes,first,last,unit,selected,back};
+    }""")
+    assert state['clocks'] == state['lanes'] == 0 and state['unit'] == state['last'], state
+    lo, hi = state['selected']
+    assert 160 <= hi-lo <= 175 and state['back'], state
+    await page.wait_for_function('TX.nav.win()[1]-TX.nav.win()[0] < 110')
     await page.click('[data-tab=profile]')
+    assert await page.evaluate('TX.flame.heavyWindow()') == [.1,.5]
+    await page.evaluate('TX.select(null)')
     await preset(page, 1)
     assert await page.locator('[data-prof=compare]').get_attribute('aria-pressed') == 'true'
     await page.click('[data-prof=flame]')

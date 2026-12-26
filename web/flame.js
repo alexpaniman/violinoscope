@@ -21,7 +21,7 @@
   const LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
 
   let root, canvas, ctx, W = 0, H = 0;
-  let M = null;              // the model: the line, time folding, merged trees
+  let timeline=null, profile=null;
   let win = null;            // the stretch on screen, in display units: the shared one by time, heavyWin in left heavy
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
@@ -32,13 +32,14 @@
     root = $('flame');
     canvas = $('flame-canvas');
     ctx = canvas.getContext('2d');
-    // Spans arriving: the merged chart takes them in, at most every quarter second while it is on screen.
+    // The merged graph has its own time axis. Refresh it at most four
+    // times per second while chunks arrive. Timeline follows X.nav.
     X.on('chunk', () => {
-      if (!M) return;
-      const merge = () => { if (M) M.heavy = null; };
-      if (S.view === 'flame' && S.flame === 'heavy') { clearTimeout(mergeTimer); mergeTimer = setTimeout(() => { merge(); request(); }, 250); return; }
-      merge();
-      if (S.view === 'flame') request();
+      if (mergeTimer || S.view!=='flame' || S.flame!=='heavy') return;
+      mergeTimer=setTimeout(()=>{
+        mergeTimer=0;
+        if (S.view==='flame' && S.flame==='heavy') {X.nav.draw();request();}
+      },250);
     });
     X.on('window', opts => {
       if (opts.focus) pendingFocus = opts.focus;
@@ -55,29 +56,34 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------
-  // The model.
-
-  function build() {
-    const nav = X.nav.model(), units = nav.units;
-    // The line: compilations one after another. Two that really overlap would get a second line.
-    const lines = [], pos = new Map(), trackDepths = Array.from({length:X.TRACKS.length}, () => []);
+  // Timeline geometry depends only on the visible recordings and clock.
+  // Selecting a profile or changing its focus never computes these lanes.
+  function timeModel() {
+    const nav=X.nav.model();
+    if (nav===timeline?.nav) return timeline;
+    if (nav.viewKey!==timeline?.nav.viewKey) scrollY=0;
+    const units=nav.units;
+    const lane=S.timeline==='unit' ? ()=>0 : X.flameGeometry.laneAllocator();
+    const lines = [], lineOf = new Uint32Array(X.NU), trackDepths = Array.from({length:X.TRACKS.length}, () => []);
     for (const i of units) {
-      const d = nav.start[i], e = d + data.units[i].ms;
-      let line = S.timeline === 'unit' ? lines[0] : lines.find((l) => l.end <= d);
-      if (!line) { line = { units: [], raw:[], d0: [], d1: [], spanStart: [], spanEnd: [], disjoint: [], reach: [], end: -Infinity, depth:ROWS }; lines.push(line); line.number = lines.length; }
-      pos.set(i, { line, j: line.units.length });
+      const d = nav.start[i], e = d + data.units[i].ms, k=lane(d,e);
+      const line=lines[k] ||= {units:[],raw:[],d0:[],d1:[],spanStart:[],spanEnd:[],disjoint:[],reach:[],depth:ROWS};
+      lineOf[i]=k+1;
       line.units.push(i); line.d0.push(d); line.d1.push(e);
       const [start, end] = X.spanExtent(i);
       line.spanStart.push(d+start); line.spanEnd.push(d+end);
       line.disjoint.push(X.hasSpans(i));
       line.reach.push(Math.max(line.reach.at(-1) ?? -Infinity, d + end));
-      line.end = e;
       line.depth = Math.max(line.depth, X.mainDepthOf(i)+1);
       if (X.TRACKS.length) X.trackDepthsOf(i)?.forEach((lanes, k) => lanes.forEach((depth, lane) => {
         trackDepths[k][lane] = Math.max(trackDepths[k][lane] || 0, depth);
       }));
     }
+    const heading=lines.length>1 ? TRACK_HEAD : 0;
+    let height=0;
     for (const line of lines) {
+      line.offset=height+heading;
+      height=line.offset+line.depth*ROWH+4;
       line.enter = new Float64Array(line.units.length);
       for (let j = line.units.length - 1; j >= 0; j--) {
         line.enter[j] = Math.min(line.enter[j+1] ?? Infinity, line.spanStart[j]);
@@ -87,18 +93,7 @@
           (line.enter[j+1] ?? Infinity)>=line.spanEnd[j];
       }
     }
-    M = { key: `${nav.key}|${profileKey()}`, nav, units, lines, pos, trackDepths, heavy: null };
-    return M;
-  }
-
-  function model() {
-    const nav = X.nav.model();
-    if (!M || M.key !== `${nav.key}|${profileKey()}`) {
-      cancelAnimationFrame(anim);
-      if (!M || M.nav.viewKey !== nav.viewKey) scrollY = 0;
-      build(); heavyBack = [];
-    }
-    return M;
+    return timeline={nav,lines,lineOf,trackDepths,heading,height};
   }
 
   const chartCache = new Map();
@@ -152,47 +147,45 @@
     }
     yield* sp.asyncRows;
   }
-  // Left heavy, as in speedscope: spans with the same path merged, heaviest first, on an axis of their summed time:
-  // over what is selected, a compilation, or else every compilation in view. As in the flame chart, the compiler's
-  // spans make one chart and each asynchronous track another, so the time spent beside the compiler shows in full:
-  // spans that overlap add up. Everything in view is merged once; a selection only merges its own spans.
-  // dur, self and n read a node's total time, self time and count for the current selection.
+  // Every profile uses the same layout for its synchronous tree and
+  // separate tracks. Only the source and duration metric differ.
   function mergeHeavy() {
-    if ((S.tab === 'profile' && S.prof === 'compare')) {
-      const c=X.comparison.selection(), {nodes,roots}=X.comparison.paths();
-      const weight=k=>nodes[k].weight || 0;
-      const total=[...nodes[0].kids.values()].reduce((sum,k)=>sum+weight(k),0) || 1;
-      const chart=k=>chartTree(nodes,k,weight,1/total), sync=chart(0), tracks=roots.map(chart);
-      const moved=!M.heavy || M.heavy.sel!==S.sel;
-      const count=c.independent ? c.groups.length : c.pairs.length;
-      M.heavy={nodes,sync,tracks,total,comparison:c,sel:S.sel,unit:null,units:count,all:count,
-        extent:tracks.reduce((width,t)=>Math.max(width,t.width),1)};
-      if(moved)heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
-      return;
+    const comparison=S.tab==='profile' && S.prof==='compare';
+    let tree, total, info;
+    if (comparison) {
+      const c=X.comparison.selection(), count=c.independent ? c.groups.length : c.pairs.length;
+      tree=X.comparison.paths();
+      total=0;
+      for (const k of tree.nodes[0].kids.values()) total+=tree.nodes[k].weight || 0;
+      info={comparison:c,unit:null,units:count,all:count};
+    } else {
+      const unit=S.sel!==null && X.unitVisible(data.units[S.sel]) && (focused() || X.hasSpans(S.sel)) ? S.sel : null;
+      const source=focused() ? X.profile.focusTree(S.profileRoot,unit) : X.profile.tree(unit);
+      tree=focused() ? source[S.prof] : source;
+      total=focused() ? tree.dur : tree.nodes[0].dur;
+      const {nodes}=tree;
+      info={unit,units:source.loaded,all:source.all,dur:k=>nodes[k].dur,self:k=>nodes[k].self,
+        inner:k=>nodes[k].dur-nodes[k].self,n:k=>nodes[k].n};
+      if (focused()) Object.assign(info,{focus:S.profileRoot,direction:S.prof,origins:source.origins});
     }
-    if (focused()) {
-      const moved = !M.heavy || M.heavy.sel !== S.sel;
-      const one = S.sel !== null && M.pos.has(S.sel),
-        source = X.profile.focusTree(S.profileRoot,one ? S.sel : null),
-        tree=source[S.prof], {nodes,roots}=tree;
-      const total = tree.dur || 1, dur = k=>nodes[k].dur,
-        chart = root=>chartTree(nodes,root,dur,1/total), sync=chart(0), tracks=roots.map(chart);
-      M.heavy = {nodes,sync,tracks,total,units:source.loaded,all:source.all,unit:one?S.sel:null,sel:S.sel,
-        focus:S.profileRoot,direction:S.prof,origins:source.origins,
-        extent:tracks.reduce((width,t)=>Math.max(width,t.width),1),dur,self:k=>nodes[k].self,inner:k=>dur(k)-nodes[k].self,n:k=>nodes[k].n};
-      if (moved) heavyWin = {d0:0,d1:M.heavy.extent,key:M.key};
-      return;
-    }
-    const moved = !M.heavy || M.heavy.sel !== S.sel;
-    const unit = S.sel!==null && M.pos.has(S.sel) && X.hasSpans(S.sel) ? S.sel : null;
-    const {nodes,roots,loaded,all} = X.profile.tree(unit);
-    const total = nodes[0].dur || 1, dur = k=>nodes[k].dur;
-    const chart = root=>chartTree(nodes,root,dur,1/total);
+    const {nodes,roots}=tree;
+    total ||= 1;
+    const weight=comparison ? k=>nodes[k].weight || 0 : info.dur;
+    const chart=k=>chartTree(nodes,k,weight,1/total);
     const sync=chart(0), tracks=roots.map(chart);
-    M.heavy={nodes,sync,tracks,total,sel:S.sel,unit,units:loaded,all,
-      extent:tracks.reduce((width,t)=>Math.max(width,t.width),1), dur, self:k=>nodes[k].self,
-      inner:k=>dur(k)-nodes[k].self, n:k=>nodes[k].n};
-    if (moved) heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
+    return {...info,nodes,sync,tracks,total,sel:S.sel,extent:tracks.reduce((width,t)=>Math.max(width,t.width),1)};
+  }
+  function profileModel() {
+    const key=JSON.stringify([X.viewKey(),profileKey(),S.sel,X.chunksLoaded()]);
+    if (profile?.key===key) return profile;
+    cancelAnimationFrame(anim);
+    hot=null;
+    profile=mergeHeavy();
+    profile.key=key;
+    heavyWin={d0:0,d1:profile.extent};
+    heavyBack=[];
+    scrollY=0;
+    return profile;
   }
 
   // Quantize only the tint, to the resolution of an 8-bit channel. The
@@ -213,9 +206,7 @@
 
   // The overview strip in left heavy: the merged chart in miniature.
   function drawMini(c, w, h, T) {
-    model();
-    if (!M.heavy || M.heavy.sel !== S.sel) mergeHeavy();
-    const hv=M.heavy;
+    const hv=profileModel();
     const strip=!hv.comparison && S.slabColors.profile==='through' ? phaseStrip(hv.sync,hv) : null;
     P.mini(c,w,h,hv.sync,hv.extent,heavyColor,T,strip);
   }
@@ -229,9 +220,7 @@
     else X.nav.fitAll();
   }
   function heavyExtent() {
-    model();
-    if (!M.heavy || M.heavy.sel !== S.sel) mergeHeavy();
-    return M.heavy.extent;
+    return profileModel().extent;
   }
 
   // By time the shared stretch moves, and both views follow; left heavy has its own.
@@ -240,14 +229,14 @@
     if (S.flame === 'time') { X.nav.set(d0, d1, { animate, push: animate }); return; }
     cancelAnimationFrame(anim);
     if (remember && (d0 !== heavyWin.d0 || d1 !== heavyWin.d1)) { heavyBack.push([heavyWin.d0, heavyWin.d1]); if (heavyBack.length > 100) heavyBack.shift(); }
-    if (!animate) { heavyWin = { d0, d1, key: heavyWin.key }; request(); X.nav.draw(); return; }
+    if (!animate) { heavyWin = { d0, d1 }; request(); X.nav.draw(); return; }
     const a = { ...heavyWin }, start = performance.now();
     const step = (now) => {
       const k = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - k, 3);
       // Glide in log space for the width, so zooming feels even.
       const wa = a.d1 - a.d0, wb = d1 - d0, w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
       const ca = (a.d0 + a.d1) / 2, cb = (d0 + d1) / 2, c = ca + (cb - ca) * e;
-      heavyWin = { d0: c - w / 2, d1: c + w / 2, key: a.key };
+      heavyWin = { d0: c - w / 2, d1: c + w / 2 };
       paint();
       X.nav.draw();
       if (k < 1) anim = requestAnimationFrame(step);
@@ -286,16 +275,11 @@
 
   let geometry;
   function layout(top = X.contentTop()+AXIS) {
-    if (geometry?.model===M && geometry.top===top && geometry.height===H && geometry.scroll===scrollY) return geometry;
+    if (geometry?.model===timeline && geometry.top===top && geometry.height===H && geometry.scroll===scrollY) return geometry;
 
-    let y = top + 6 - scrollY;
-    // Zoom changes only the horizontal scale. Lane positions and depths belong to the filtered recording.
-    const lines = M.lines.map((line) => {
-      const depth = line.depth;
-      const heading = M.lines.length > 1 ? TRACK_HEAD : 0;
-      const l = {line, y0:y+heading, depth, heading}; y += heading+depth*ROWH+4; return l;
-    });
-    const depths = M.trackDepths, n = depths.map((lanes) => Array.from({length:lanes.length}, (_, k) => lanes[k] || 1).reduce((a, b) => a + b, 0));
+    const origin=top+6-scrollY;
+    let y=origin+timeline.height;
+    const depths = timeline.trackDepths, n = depths.map((lanes) => Array.from({length:lanes.length}, (_, k) => lanes[k] || 1).reduce((a, b) => a + b, 0));
     const total = n.reduce((a, b) => a + b, 0);
     let lanes = null;
     if (total) {
@@ -317,16 +301,16 @@
       lanes = { head, h, tracks, total };
       y = ty;
     }
-    return geometry={model:M,top,height:H,scroll:scrollY,bottom:y+scrollY+12,lines,lanes};
+    return geometry={model:timeline,top,height:H,scroll:scrollY,bottom:y+scrollY+12,origin,lanes};
   }
 
   function paint() {
-    if (S.view !== 'flame' || !M) return;
-    if (S.flame==='time' && M.nav!==X.nav.model()) model();
+    if (S.view!=='flame') return;
+    if (S.flame==='time') timeModel();
+    else profileModel();
     const T = X.T;
     ctx.setTransform(...X.toView(X.fitCanvas(canvas, W, H, X.layerView(root, W, H))));
     ctx.clearRect(0, 0, W, H);
-    if (S.flame === 'heavy' && (!M.heavy || M.heavy.sel !== S.sel)) mergeHeavy();
     sync();
     const x0 = LEFT, x1 = W - RIGHT, span = win.d1 - win.d0, scale = (x1 - x0) / span;
     const X_ = (d) => x0 + (d - win.d0) * scale;
@@ -342,18 +326,18 @@
     else {
       let L = layout(top);
       if (pendingFocus) {
-        const {unit, row} = pendingFocus, line = M.pos.get(unit)?.line;
-        const l = L.lines.find(l => l.line === line), sp = l && chartSpans(unit);
+        const {unit, row} = pendingFocus;
+        const line=timeline.lines[timeline.lineOf[unit]-1], sp=line && chartSpans(unit);
         if (sp && row < sp.flat.length / 5) {
           const fr = sp.flow.root[row];
-          let y = l.y0 + sp.flow.depth[row] * ROWH;
+          let y = L.origin+line.offset+sp.flow.depth[row]*ROWH;
           if (fr > 0) {
             const track = X.trackIndex.get(sp.names[sp.flat[fr * 5]]), lane = sp.flat[fr * 5 + 4] >>> 10;
             const tr = L.lanes?.tracks[track];
             if (tr) y = tr.y0 + (tr.offsets[lane] + sp.flow.depth[row]) * L.lanes.h;
           }
           if (!pendingFocus.reveal || y < L.top || y + ROWH > H) {
-            scrollY = clamp(scrollY + y - (L.top + 6 + l.heading), 0, Math.max(0, L.bottom - H));
+            scrollY = clamp(scrollY + y - (L.top + 6 + timeline.heading), 0, Math.max(0, L.bottom - H));
           }
         }
         pendingFocus = null;
@@ -376,7 +360,7 @@
     ctx.fillStyle=T.bg;ctx.fillRect(0,top-AXIS,W,AXIS);
     P.axisLine(ctx,LEFT,W-RIGHT,top,T);
     if (S.flame === 'heavy') {
-      const h=M.heavy;
+      const h=profile;
       P.durationTicks(ctx,h.total,win.d0,win.d1,LEFT,W-RIGHT,top,W-4);
       // While spans still come in, over everything in view: said at the right, over the ticks it would cross.
       if (h && h.unit === null && h.units < h.all) {
@@ -389,8 +373,8 @@
       return;
     }
     // Each run's title where it starts, or held at the left while it is in view, and the clock's ticks around them.
-    const labels = X.runLabels(M.nav, win.d0, win.d1, W - LEFT - RIGHT);
-    for (const { d, label } of X.clockTicks(M.nav, win.d0, win.d1, W - LEFT - RIGHT, labels)) {
+    const labels = X.runLabels(timeline.nav, win.d0, win.d1, W - LEFT - RIGHT);
+    for (const { d, label } of X.clockTicks(timeline.nav, win.d0, win.d1, W - LEFT - RIGHT, labels)) {
       const x = X_(d);
       ctx.fillRect(Math.round(x), top - 5, 1, 5);
       tickLabel(label, x, top - 8);
@@ -399,13 +383,13 @@
     ctx.fillStyle = T.ink;
     for (const l of labels) ctx.fillText(l.text, LEFT + l.x, top - 8);
     // A folded idle stretch is only a break in the axis; where one run ends and the next begins, a line through it.
-    for (const g of M.nav.gaps) {
+    for (const g of timeline.nav.gaps) {
       const x = X_((g.d0 + g.d1) / 2);
       if (x < LEFT || x > W - RIGHT) continue;
       breakMark(x, top - 0.5, T);
     }
     ctx.fillStyle = T.line;
-    for (const d of M.nav.breaks) {
+    for (const d of timeline.nav.breaks) {
       const x = Math.round(X_(d));
       if (x >= LEFT && x <= W - RIGHT) ctx.fillRect(x, top - AXIS + 4, 1, AXIS - 4);
     }
@@ -427,7 +411,7 @@
     for (const d of X.nav.unitBreaks(win.d0, win.d1, xR-xL)) ctx.fillRect(Math.round(X_(d)), L.top, 1, H-L.top);
     // Where one run ends and the next begins, a line from the axis down.
     ctx.fillStyle = T.line;
-    for (const d of M.nav.breaks) {
+    for (const d of timeline.nav.breaks) {
       const x = Math.round(X_(d));
       if (x >= xL && x <= xR) ctx.fillRect(x, L.top, 1, H - L.top);
     }
@@ -443,14 +427,24 @@
     }
     ctx.font = `500 11px ${X.SANS}`;
     flows = null;
-    for (const l of L.lines) {
-      if (l.heading && l.y0 >= L.top && l.y0 - l.heading < H) {
+    // Independent tracks draw below the main lanes. While those tracks
+    // are visible, their calls can come from any lane in the recording.
+    const {lines,heading}=timeline, asyncVisible=L.lanes && L.lanes.head<H;
+    let first=0, end=lines.length;
+    if (!asyncVisible) while (first<end) {
+      const mid=(first+end)>>>1, line=lines[mid];
+      if (L.origin+line.offset+line.depth*ROWH<L.top) first=mid+1; else end=mid;
+    }
+    for (let k=first;k<lines.length;k++) {
+      const line=lines[k], y0=L.origin+line.offset;
+      if (!asyncVisible && y0-heading>H) break;
+      if (heading && y0>=L.top && y0-heading<H) {
         ctx.fillStyle = T.muted;
         ctx.font = `400 10.5px ${X.SANS}`;
-        ctx.fillText(`Concurrent lane ${l.line.number}`, xL, l.y0 - 4);
+        ctx.fillText(`Concurrent lane ${k+1}`, xL, y0-4);
         ctx.font = `500 11px ${X.SANS}`;
       }
-      if (L.lanes || (l.y0 <= H && l.y0 + l.depth * ROWH >= L.top)) paintLine(l, L.lanes, X_, scale, T, xL, xR, L.top);
+      if (asyncVisible || y0<=H) paintLine({line,y0,depth:line.depth}, L.lanes, X_, scale, T, xL, xR, L.top);
     }
     paintFlows(T);
   }
@@ -746,10 +740,10 @@
   }
 
   function paintHeavy(top, T) {
-    if (M.heavy.comparison && !M.heavy.units) {
+    if (profile.comparison && !profile.units) {
       ctx.fillStyle=T.muted;ctx.fillText('No matching queries in this selection.',LEFT,top+18);return;
     }
-    heavyBlock(M.heavy.sync, M.heavy.tracks, top + 8 - scrollY, T);
+    heavyBlock(profile.sync, profile.tracks, top + 8 - scrollY, T);
   }
 
   // The compiler's chart and, below a rule, each asynchronous track's, in the flame chart's order; returns where
@@ -773,7 +767,7 @@
   }
 
   function heavyRows(chart, y0, T) {
-    const xL=LEFT, xR=W-RIGHT, h=M.heavy;
+    const xL=LEFT, xR=W-RIGHT, h=profile;
     const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
     hot.profiles.push({chart,y0,xL,unit:(win.d1-win.d0)/(xR-xL),start:win.d0});
     P.rows(ctx,chart,{d0:win.d0,d1:win.d1,xL,xR,y0,top:X.contentTop()+AXIS,bottom:H}, {
@@ -808,7 +802,7 @@
 
   function tipFor(b) {
     if (b.heavy) {
-      const node = b.heavy.node, k = b.heavy.k, h = M.heavy, root = node.depth === 0 && !node.async;
+      const node = b.heavy.node, k = b.heavy.k, h = profile, root = node.depth === 0 && !node.async;
       if(h.comparison) {
         const {format,speed}=X.comparison,v=node.value;
         const direction = v.speed>1 ? 'Right faster' : v.speed<1 ? 'Right slower' : v.speed===1 ? 'Same time' : 'No comparable time';
@@ -896,11 +890,10 @@
     zoomToSpan(b.i, Math.max(0, b.r), true);
   }
   function zoomToSpan(unit, row, reveal = false) {
-    model();
-    if (S.flame !== 'time' || !M.pos.has(unit)) return;
+    if (S.flame!=='time' || !timeModel().lineOf[unit]) return;
     const raw = X.recordedSpans(unit);
     if (!raw || row < 0 || row >= raw.flat.length / 5) return;
-    const a = M.nav.start[unit] + raw.flat[row * 5 + 2] / 1000, duration = raw.flat[row * 5 + 3] / 1000;
+    const a = timeline.nav.start[unit] + raw.flat[row * 5 + 2] / 1000, duration = raw.flat[row * 5 + 3] / 1000;
     spanHi = {unit, row};
     X.nav.set(a - duration * .05, a + duration * 1.05, {animate:true, push:true, focus:{unit, row, reveal}});
   }
@@ -914,7 +907,7 @@
     return true;
   }
   function heavyBottom() {
-    const h=M.heavy;
+    const h=profile;
     return X.contentTop()+AXIS+8+(h.sync.maxDepth+1)*ROWH+12+
       h.tracks.filter(t=>t.rects.length).reduce((sum,t)=>sum+(t.maxDepth+1)*ROWH+4,0);
   }
@@ -925,7 +918,7 @@
     if (v !== scrollY) { scrollY = v; request(); }
   }
   function key(e) {
-    if (!M) return false;
+    if (S.flame==='time' ? !timeline : !profile) return false;
     const k = e.key.toLowerCase();
     if (k === 'w') zoomAt(W / 2, 0.8);
     else if (k === 's') zoomAt(W / 2, 1.25);
@@ -942,17 +935,9 @@
     W = root.clientWidth; H = root.clientHeight;
     if (!W || !H) return;
     canvas.setAttribute('aria-label', (S.tab === 'profile' && S.prof === 'compare') ? 'Comparison flame graph' : focused() ? `${S.prof === 'callers' ? 'Callers' : 'Callees'} of ${S.profileRoot}` : S.flame === 'heavy' ? 'Flame graph' : 'Flame chart');
-    model();
-    if (S.flame === 'heavy' && M.heavy && M.heavy.sel !== S.sel) M.heavy = null;
-    fitHeavy();
+    if (S.flame==='time') timeModel();
+    else profileModel();
     request();
-  }
-  // Left heavy shows the merged chart where it was left, or all of it once the filters change what it merges.
-  function fitHeavy() {
-    if (S.flame !== 'heavy' || !M || heavyWin.key === M.key) return;
-    heavyWin = { d0: 0, d1: heavyExtent(), key: M.key };
-    heavyBack = []; scrollY = 0;
-    X.nav.draw();
   }
 
   X.flame = {
@@ -962,27 +947,27 @@
       if (S.flame !== 'heavy' || !heavyBack.length) return false;
       setWindow(...heavyBack.pop(),true,false);return true;
     },
-    profileModel() { model();if(!M.heavy || M.heavy.sel!==S.sel)mergeHeavy();return M.heavy; },
+    profileModel,
     leave() { X.hideTip(); },
     // The window follows a selection through X.nav; left heavy merges again with it under the rest.
     selectionChanged(keepWindow) {
       spanHi = null;
       if (!keepWindow && S.sel !== null) pendingFocus = {unit:S.sel, row:0};
-      if (S.flame === 'heavy') { scrollY = 0; heavyBack = []; }
-      if (M) M.heavy = null;
+      if (S.flame==='heavy') hot=null;
+      profile=null;
       if (S.view === 'flame') request();
     },
-    modeChanged() { scrollY = 0; fitHeavy(); request(); },
+    modeChanged() { cancelAnimationFrame(anim); hot=null; scrollY=0; },
     // For the overview strip in left heavy.
     drawMini, heavyExtent,
     heavyWindow() { return [heavyWin.d0, heavyWin.d1]; },
     setHeavyWindow(d0, d1, animate) { setWindow(d0, d1, animate); },
     highlightSpan(unit, row) { spanHi = unit === null ? null : { unit, row }; request(); },
     zoomToSpan,
-    invalidate() { M = null; },
     // Spans count toward other columns now: their colours, merged again.
     layoutChanged() {
-      if (M) { M.heavy=null; }
+      profile=null;
+      if (S.flame==='heavy') hot=null;
       if (S.view === 'flame') request();
     },
   };

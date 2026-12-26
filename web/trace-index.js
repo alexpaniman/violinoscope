@@ -79,6 +79,16 @@
       }
       return variantIds.get(key);
     }
+    // The top identifies an entire live main-flow chain. The virtual gap
+    // is a child of the unit and represents a lone root.
+    function stackPattern(route,gap) {
+      if (nestedPatterns[route]===undefined) {
+        const {path,parent}=routes[route];
+        paths[path].selfPattern=nestedPatterns[route]=patterns.length;
+        patterns.push(parent<0 ? gap : route);
+      }
+      return nestedPatterns[route];
+    }
     // For ordinary preordered calls there is exactly one active ancestor
     // chain. Emit its intervals directly, without sorting endpoints or
     // constructing per-occurrence event objects. A root alone is a gap.
@@ -87,15 +97,7 @@
       let at = 0, top = 0;
       function until(end) {
         if (end <= at) return;
-        const route = rowRoute[top];
-        if (nestedPatterns[route] === undefined) {
-          // The top identifies the entire live chain. Gap is itself a
-          // child of the unit, so this also represents a lone root.
-          nestedPatterns[route] = patterns.length;
-          patterns.push(top===0 ? gap : route);
-          paths[routes[route].path].selfPattern = nestedPatterns[route];
-        }
-        const p=nestedPatterns[route];
+        const p=stackPattern(rowRoute[top],gap);
         if (out.length && out[out.length-1]===p) out[out.length-2]=end;
         else out.push(at,end,p);
         at = end;
@@ -143,26 +145,39 @@
         const x = pathKey(path(a)), y = pathKey(path(b));
         return x<y ? -1 : x>y ? 1 : a-b;
       }
-      let at = events[0]?.[0], end, lastMain, lastProjection;
+      const chain=(r,a,b)=>r>=0 && flow.main[r] && flow.lo[r]<=a && flow.hi[r]>=b &&
+        paths[path(r)].depth+1===winners.size;
+      let at = events[0]?.[0], end, lastMain, lastProjection, top=-1;
       for (const [t,event] of events) {
         if (t > at && winners.size) {
-          const ordered = [...winners.values()].sort(priority);
-          const uncovered = winners.size===1 && active[0];
-          const selected = uncovered ? [gap] : [];
-          const all = uncovered ? [gap] : [];
-          for (const r of ordered) {
-            if (flow.main[r] && flow.lo[r]<=at && flow.hi[r]>=t) {
-              selected.push(rowRoute[r]);
-              if (!sameFlows) all.push(rowRoute[r]);
-            } else {
-              const absent = [];
-              for (let p=rows[5*r+1]; p>=0; p=rows[5*p+1]) if (!active[p]) absent.push(rowRoute[p]);
-              all.push(occurrence(rowRoute[r],absent));
+          // A single irregular call must not expand every ordinary stack
+          // in this unit. A clipped main interval proves every ancestor
+          // is active. Each depth has a distinct winner, so this chain
+          // accounts for all winners exactly when their counts agree.
+          let p,q,ordered;
+          if (!chain(top,at,t)) {
+            ordered=[...winners.values()].sort(priority);
+            top=ordered[0];
+          }
+          if (!ordered || chain(top,at,t)) {
+            p=q=stackPattern(rowRoute[top],gap);
+          } else {
+            const selected=[], all=[];
+            for (const r of ordered) {
+              if (flow.main[r] && flow.lo[r]<=at && flow.hi[r]>=t) {
+                selected.push(rowRoute[r]);
+                if (!sameFlows) all.push(rowRoute[r]);
+              } else {
+                const absent = [];
+                for (let k=rows[5*r+1]; k>=0; k=rows[5*k+1]) if (!active[k]) absent.push(rowRoute[k]);
+                all.push(occurrence(rowRoute[r],absent));
+              }
             }
+            p=selected.length ? pattern(selected) : -1;
+            q=sameFlows ? p : pattern(all);
           }
           // Coalesce both clocks together. What-if relies on simultaneous
           // intervals sharing endpoints wherever the unit is present.
-          const p=selected.length ? pattern(selected) : -1, q=sameFlows ? p : pattern(all);
           if (at===end && p===lastMain && q===lastProjection) {
             if (p>=0) main[main.length-2]=t;
             if (!sameFlows) projection[projection.length-2]=t;
@@ -175,6 +190,10 @@
         if (event < 0) {
           const r=~event, id=group(r);
           active[r]=0;
+          if (r===top) {
+            top=rows[5*r+1];
+            if (!active[top]) top=-1;
+          }
           if (winners.get(id)===r) {
             let next=previous[r];
             while (next>=0 && !active[next]) next=previous[next];
@@ -184,6 +203,7 @@
         } else {
           const id=group(event);
           active[event]=1;
+          if (top<0 || paths[path(event)].depth>=paths[path(top)].depth) top=event;
           previous[event]=winners.get(id) ?? -1;
           winners.set(id,event);
         }
