@@ -66,7 +66,7 @@
         X.toast('Applying the path rules…');
         if (!await X.setup.apply()) {
           X.go('setup');
-          X.toast('Could not apply the rules. Check Setup before downloading.');
+          X.toast('Download stopped. Review your draft in Setup.');
           return;
         }
       }

@@ -498,6 +498,26 @@ async def run():
             assert await p.is_hidden('#setup-impact')
             await p.keyboard.press('Control+Shift+z')
             assert await p.is_enabled('#setup-apply')
+            for key in ('button', 'Escape'):
+                await p.evaluate("""()=>{
+                  const old=TX.yieldTask;
+                  window.priorLayout=TX.layout;
+                  TX.yieldTask=()=>new Promise(resolve=>{
+                    TX.yieldTask=old;window.resumeApply=resolve;
+                  });
+                }""")
+                await p.click('#setup-apply')
+                assert await p.is_visible('#setup-stop')
+                if key=='button':
+                    await p.click('#setup-stop')
+                else:
+                    await p.keyboard.press(key)
+                await p.evaluate('resumeApply()')
+                await p.wait_for_function('!TX.setup.busy')
+                assert await p.evaluate('TX.layout===priorLayout && TX.setup.dirty && !Object.keys(TX.alignment.spec).length')
+                assert await p.is_hidden('#setup-stop')
+                assert await p.is_enabled('#setup-apply')
+                assert 'draft' in await p.inner_text('#setup-hint')
             await p.click('#setup-discard')
             assert await p.is_disabled('#setup-apply')
             await p.click('#setup-fit')
@@ -812,6 +832,13 @@ async def run():
               const L=TX.layout, old=TX.alignment.spec;
               const config={A:{rules:[{from:['Request','Old'],to:['Request','Renamed']}]}};
               const i=TX.data.units.findIndex(u=>u.ds==='A');
+              // Abort after the private index is complete, at the last
+              // point before the new measurements could be published.
+              const request=new AbortController();
+              const stopped=await TX.alignment.apply(config,message=>{
+                if (message.includes('measurements')) request.abort();
+              },request.signal).then(()=>false,e=>e.name==='AbortError');
+              const canceled=stopped && TX.layout===L && TX.alignment.spec===old;
               L.fresh();
               const [id]=L.add(['~pick:Old'],L.rootKey());
               const distribution=()=>TX.prepare('share',false).model.cols[1].halves.left.v[0];
@@ -829,7 +856,7 @@ async def run():
               const failure=await TX.alignment.apply({A:{rules:[{from:['Request','Old'],to:['Request','Conflict']}]}})
                 .then(()=>false,()=>true);
               const intact=TX.layout===next && TX.alignment.spec===config && TX.rawSpans(i).names.includes('Renamed');
-              return {stable,busy,kept,undone,before,missing:!Number.isFinite(after),failure,intact};
+              return {canceled,stable,busy,kept,undone,before,missing:!Number.isFinite(after),failure,intact};
             }""")
             assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
             await rename_cases(browser, folder, errors)

@@ -22,6 +22,7 @@
       [key('Delete'),'Skip the selected span in the chart'],
       ['Double-click','Zoom to a path'],
       ['Apply rules','Update analysis views. '+X.recordingHint],
+      [key('Esc'),'Cancel applying rules and keep your draft'],
     ]],
     ['profile','Flame graph and '+X.timeViewTitle,[
       [key('W')+' / '+key('S'),'Zoom in or out on the flame view'],

@@ -18,12 +18,12 @@
       if (!units[i]) yield* index.addSteps(i,chunk.trees[i-first],chunk.names,reuse);
     }
   }
-  async function indexChunk(k, chunk, publish) {
+  async function indexChunk(k, chunk, {publish,check}={}) {
     const first = X.chunkStart(k), last = X.chunkStart(k+1);
     if (!Array.isArray(chunk?.trees) || chunk.trees.length !== last-first || !Array.isArray(chunk.names))
       throw Error('Invalid span data in part ' + (k+1));
     const steps=indexUnits(chunk,first,last), result=X.tasks.batch(steps);
-    if (!result.done) await X.tasks.prepare(steps,null,result);
+    if (!result.done) await X.tasks.prepare(steps,check,result);
     // The chunk loader coalesces concurrent requests for the same part.
     // Publish a complete part before any view can read its raw spans.
     publish?.();
@@ -357,7 +357,7 @@
     ready = true;
     apply(prepared);
   }
-  async function commit(publish) {
+  async function commit(publish,check) {
     if (!history || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
     // Users may continue editing during preparation. Recheck the revision
     // before publishing, so a late edit or undo cannot be overwritten.
@@ -365,7 +365,8 @@
     for (;;) {
       const current=X.layout.version;
       tree=new V.Tree(rootKey(),paths,X.layout.state());
-      prepared=await X.tasks.prepare(prepare());
+      prepared=await X.tasks.prepare(prepare(),check);
+      check?.();
       if (X.layout.version===current) break;
     }
     version = X.layout.version;

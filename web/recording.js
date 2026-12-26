@@ -44,7 +44,7 @@
       if (!c) throw Error('No span data was found.');
       const projected = await X.alignment.prepareChunk(k,c);
       try {
-        await X.layout.indexChunk(k,projected,()=>chunks.set(k,c));
+        await X.layout.indexChunk(k,projected,{publish:()=>chunks.set(k,c)});
       } catch (error) {
         chunks.delete(k);
         throw error;

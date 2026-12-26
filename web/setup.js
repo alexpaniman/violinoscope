@@ -106,17 +106,29 @@
   const undo=()=>step(history,future), redo=()=>step(future,history);
   async function apply() {
     if (busy || !dirty) return !busy;
+    const request=new AbortController(), stop=$('setup-stop');
+    stop.onclick=()=>request.abort();
+    stop.hidden=false;
     busy=true;
     if (graph && X.S.view==='setup') controls();
     note('Updating all report views…');
     try {
-      await X.alignment.apply(draft,note);
+      await X.alignment.apply(draft,note,request.signal);
       saved=draft;dirty=false;delta=listed=null;
       committed=review && {shared:review.shared,unmatched:review.unmatched};
       note('Rules applied. '+X.recordingHint);
       return true;
-    } catch (e) {note(e.message);return false;}
-    finally {busy=false;status();if (X.S.view==='setup') render();}
+    } catch (e) {
+      note(request.signal.aborted ? 'Canceled. Your draft is unchanged.' : e.message);
+      return false;
+    } finally {
+      stop.hidden=true;stop.onclick=null;
+      busy=false;status();
+      if (X.S.view==='setup') {
+        render();
+        if (request.signal.aborted) $('setup-apply').focus({preventScroll:true});
+      }
+    }
   }
   function setWindow(a,b) {
     cancelDrag();X.setupPicker.close();
@@ -324,6 +336,9 @@
   }
   const {button:hit,frame}=chart;
   function keydown(e) {
+    if (busy && e.key==='Escape') {
+      e.preventDefault();$('setup-stop').click();return true;
+    }
     if (e.key==='Escape' && drag) {cancelDrag();mark();note('Drag canceled.');e.preventDefault();return true;}
     if (drag?.moving) {e.preventDefault();return true;}
     if (e.key==='Escape' && e.target.closest('#setup-custom')) {

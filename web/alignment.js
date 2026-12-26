@@ -95,7 +95,7 @@
       cache.set(k,result);
       return result;
     }
-    return {spec,prepareChunk:(k,recorded)=>X.tasks.prepare(prepare(k,recorded)),
+    return {spec,prepareChunk:(k,recorded,check)=>X.tasks.prepare(prepare(k,recorded),check),
       changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
       get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
   }
@@ -120,28 +120,35 @@
   }
 
   const review=X.pathReview(dataset,id=>active.changes(id));
-  async function apply(config,progress) {
+  async function apply(config,progress,signal) {
     if (!X.layout.ready || applying) throw Error('Wait for the current update to finish.');
     const fresh=projection(config);
+    // Cancel by unwinding the entire staged update. A partially prepared
+    // chunk must never count towards a completed index.
+    const check=()=>signal?.throwIfAborted();
     applying=true;
     try {
       // Yield before work so the progress message paints even on small reports.
       await X.yieldTask();
+      check();
       const aliases=active.samePaths && dictionaryChanges(config);
       const named=aliases && X.layout.rebuild(aliases);
       const next=named || X.layout.rebuild();
       if (named) fresh.useDictionary(aliases);
       let nextUpdate=performance.now()+200;
       for (let k=0;k<X.chunkCount;k++) {
-        const chunk=await fresh.prepareChunk(k,X.recordedChunk(k));
-        if (!named) await next.indexChunk(k,chunk);
+        const chunk=await fresh.prepareChunk(k,X.recordedChunk(k),check);
+        if (!named) {
+          if (X.chunkCount===1) progress?.('Indexing updated paths…');
+          await next.indexChunk(k,chunk,{check});
+        }
         if (progress && performance.now()>=nextUpdate) {
           progress('Updating paths · '+Math.round((k+1)*100/X.chunkCount)+'%');
           nextUpdate=performance.now()+250;
         }
       }
       progress?.('Updating phase measurements…');
-      await next.commit(()=>{active=fresh;});
+      await next.commit(()=>{active=fresh;},check);
       try {localStorage.setItem(key,JSON.stringify({base:initial,rules:config}));}
       catch (_) {X.toast('Download the report to keep these matches.');}
     } finally {applying=false;}
