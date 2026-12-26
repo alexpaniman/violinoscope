@@ -188,6 +188,14 @@
     return {own,coverage,count,previous};
   }
 
+  // Keep the inner scan synchronous, including for a single huge unit.
+  // Its caller bounds the batch and yields between batches.
+  function collect(slices, first, last, target, owned) {
+    for (let j=first; j<last; j+=3) {
+      const k=target[slices[j+2]];
+      if (k>=0) append(owned[k] ||= [],slices[j],slices[j+1]);
+    }
+  }
   function* measure(index,analysis,main,before,after) {
     const {plan,positions,ownedPatterns,countOwners}=after;
     const {units,eachRoute}=index, n=units.length;
@@ -198,24 +206,36 @@
     const details=after.details=plan.all.map((node,k)=>{
       const old=dirty.previous.get(node.id);
       const exclusive=own[k] ? Array(n) : old.own;
+      // Only a freshly allocated leaf can share both interval lists.
+      // Never write into a previous result, even if its values agree.
+      const leaf=own[k] && !children[k].length && !(main && node.id===analysis);
       return {
         own:exclusive,
-        iv:coverage[k] ? (children[k].length || !own[k] || main ? Array(n) : exclusive) : old.iv,
+        iv:coverage[k] ? (leaf ? exclusive : Array(n)) : old.iv,
         ms:coverage[k] ? new Float64Array(n) : old.ms,
         count:count[k] ? new Int32Array(n) : old.count,
       };
     });
     const owned=new Array(plan.all.length);
+    // Resolve changed destinations once per pattern. Millions of slices
+    // can reuse a handful of patterns. Keep the full assignment for undo.
+    let target=ownedPatterns;
+    if (before && dirty.own.size) {
+      target=ownedPatterns.slice();
+      for (let p=0;p<target.length;p++) {
+        if (p && !(p&65535)) yield;
+        if (target[p]>=0 && !own[target[p]]) target[p]=-1;
+      }
+    }
     for (let i=0; i<n; i++) {
       const u=units[i];
       if (dirty.own.size) {
         owned.fill(null);
         const slices=main ? u.slices : u.projectionSlices;
-        for (let j=0; j<slices.length; j+=3) {
-          if (j && !(j&65535)) yield;
-          const p=slices[j+2], k=ownedPatterns[p];
-          if (k<0) continue;
-          if (own[k]) append(owned[k] ||= [],slices[j],slices[j+1]);
+        const batch=65536*3;
+        for (let j=0; j<slices.length; j+=batch) {
+          if (j) yield;
+          collect(slices,j,Math.min(j+batch,slices.length),target,owned);
         }
       }
       // The tree is parent-first. Consume child intervals before their parent.
