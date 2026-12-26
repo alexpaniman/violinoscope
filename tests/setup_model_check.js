@@ -3,9 +3,9 @@
 // derive path presence. Exercise both on the same recorded inputs.
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const X={UNIT:'Request'}, window={TX:X};
-for (const name of ['tasks','path-matching','alignment-review','setup-model','flame-geometry'])
+for (const name of ['tasks','rows','path-matching','alignment-review','setup-model','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
-const {compile,project}=window.ViolinMatching, M=X.setupModel;
+const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
 {
   const paths=[{mask:2,left:0,right:4},{mask:1,left:0,right:0},{mask:3,left:3,right:0},{mask:3,left:7,right:9}];
   paths.forEach((p,index)=>p.index=index);
@@ -85,7 +85,7 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
         const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
         if (!bit) continue;
         const keys=names.slice(), plan=compile(config[u.ds],X.UNIT);
-        const {rows}=project(trees[i],names,name=>keys.push(name)-1,plan);
+        const {rows}=X.tasks.finish(projectSteps(trees[i],names,name=>keys.push(name)-1,plan));
         const local=[];
         for (let k=0;k<rows.length;k+=5) {
           const path=[...(local[rows[k+1]] || []),keys[rows[k]]];

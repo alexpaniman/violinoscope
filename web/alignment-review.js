@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const X=window.TX;
-  const {rulesFor,match,omit,derivedDurations}=window.ViolinMatching;
+  const {rulesFor,match,omit,derivedSteps}=window.ViolinMatching;
   const noDatasets=Object.freeze([]);
   class Path {
     constructor(parent,name) {
@@ -273,7 +273,7 @@
       if (j===ids.length) continue;
       const chunk=X.recordedChunk(u.k), tree=chunk.trees[i-X.chunkStart(u.k)];
       work+=tree.rows.length/5;
-      derivedDurations(tree,chunk.names,move.plan,(target,depth,us)=>{
+      yield* derivedSteps(tree,chunk.names,move.plan,(target,depth,us)=>{
         move.parents.get(target)[depth][side]+=us;
       });
     }

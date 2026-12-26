@@ -1,7 +1,7 @@
 // Adapt recorded chunks once, before the layout, picker and profiles index them.
 (function () {
   'use strict';
-  const X=window.TX, {compile,project}=window.ViolinMatching;
+  const X=window.TX, {compile,projectSteps}=window.ViolinMatching;
   const inputs=X.meta.report?.inputs || [];
   const key='violinoscope.paths.'+JSON.stringify([location.pathname,X.meta.generated,X.UNIT,inputs.map(i=>i.id).sort()]);
   const dataset=u=>u.ds || u.g;
@@ -33,7 +33,7 @@
   function projector(names) {
     const dictionary=[...names];
     let ids;
-    return {names:dictionary,tree:(tree,plan)=>project(tree,names,name=>{
+    return {names:dictionary,steps:(tree,plan)=>projectSteps(tree,names,name=>{
       ids ||= new Map(names.map((s,i)=>[s,i]));
       if (!ids.has(name)) {ids.set(name,dictionary.length);dictionary.push(name);}
       return ids.get(name);
@@ -73,7 +73,7 @@
       if (plan) plans.set(id,plan);
     }
     let dictionary=plans.size ? null : new Map();
-    async function prepareChunk(k,recorded) {
+    function* prepare(k,recorded) {
       if (!plans.size) return recorded;
       if (dictionary) {
         const names=recorded.names.map(name=>dictionary.get(name)?.name ?? name);
@@ -82,23 +82,21 @@
         return result;
       }
       const first=X.chunkStart(k), trees=recorded.trees.slice();
-      let dict, deadline=performance.now()+12;
+      let dict;
       for (let j=0;j<trees.length;j++) {
         const plan=plans.get(dataset(X.data.units[first+j]));
         if (!plan) continue;
+        if (dict) yield;
         dict ||= projector(recorded.names);
-        trees[j]=dict.tree(trees[j],plan);
-        if (performance.now()>=deadline) {
-          await X.yieldTask();
-          deadline=performance.now()+12;
-        }
+        trees[j]=yield* dict.steps(trees[j],plan);
       }
       if (!dict) return recorded;
       const result={...recorded,names:dict.names,trees};
       cache.set(k,result);
       return result;
     }
-    return {spec,prepareChunk,changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
+    return {spec,prepareChunk:(k,recorded)=>X.tasks.prepare(prepare(k,recorded)),
+      changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
       get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
   }
 

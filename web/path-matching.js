@@ -75,24 +75,30 @@
   }
   // Link endpoints must survive in their own right. Only after resolving
   // links can we map hidden rows to an ancestor for Timeline coloring.
-  function finish(tree,rows,rawIndex,tracks,derived) {
+  function* finish(tree,rows,rawIndex,tracks,derived) {
     const links=[];
     for (let j=0;j<(tree.links?.length || 0);j+=3) {
+      if (j && !(j&65535)) yield;
       const a=rawIndex[tree.links[j]], b=rawIndex[tree.links[j+1]];
       if (a>=0 && b>=0) links.push(a,b,tree.links[j+2]);
     }
-    for (let r=1;r<rawIndex.length;r++) if (rawIndex[r]<0) rawIndex[r]=rawIndex[tree.rows[5*r+1]];
+    for (let r=1;r<rawIndex.length;r++) {
+      if (!(r&65535)) yield;
+      if (rawIndex[r]<0) rawIndex[r]=rawIndex[tree.rows[5*r+1]];
+    }
     return {rows,links,rawIndex,derived,tracks};
   }
 
   // With no new ancestors, the retained rows stay in recording order.
   // A skipped flow boundary passes to its first retained descendants.
-  function promote(tree,names,intern,matches,removed) {
-    const f=tree.rows, n=matches.length, rows=new Array(5*(n-removed));
+  const allocate=n=>n>=65536 ? new Float64Array(5*n) : new Array(5*n);
+  function* promote(tree,names,intern,matches,removed) {
+    const f=tree.rows, n=matches.length, rows=allocate(n-removed);
     const rawIndex=new Int32Array(n), boundary=new Uint32Array(n), tracks=[];
     for (let k=0;k<5;k++) rows[k]=f[k];
     let j=5;
     for (let r=1;r<n;r++) {
+      if (!(r&32767)) yield;
       const i=5*r, rule=matches[r], p=f[i+1], flow=f[i+4]&1 ? r : boundary[p];
       if (omit(rule)) {
         // A negative entry encodes the surviving parent until links have
@@ -110,13 +116,14 @@
       rows[j++]=f[i+3];
       rows[j++]=flow ? f[5*flow+4] : f[i+4];
     }
-    return finish(tree,rows,rawIndex,tracks);
+    return yield* finish(tree,rows,rawIndex,tracks);
   }
-  function matchTree(tree,names,plan) {
+  function* matchTree(tree,names,plan) {
     const f=tree.rows, n=f.length/5;
     const matches=new Array(n);
     let matched=false, sameParents=true, removed=0;
     for (let r=0;r<n;r++) {
+      if (r && !(r&32767)) yield;
       const p=f[5*r+1];
       const hit=matches[r]=match(p<0 ? plan.root : matches[p],names[f[5*r]]);
       if (r && omit(hit)) removed++;
@@ -125,129 +132,200 @@
     }
     return {matches,matched,sameParents,removed};
   }
-  function project(tree,names,intern,plan) {
+  function* projectSteps(tree,names,intern,plan) {
     const f=tree.rows, n=f.length/5;
     if (!plan || !n) return tree;
-    const {matches,matched,sameParents,removed}=matchTree(tree,names,plan);
+    const {matches,matched,sameParents,removed}=yield* matchTree(tree,names,plan);
     if (!matched && !removed) return tree;
     if (sameParents) {
-      if (removed) return promote(tree,names,intern,matches,removed);
+      if (removed) return yield* promote(tree,names,intern,matches,removed);
       // Occurrence-specific renames keep row IDs, links and flow geometry.
       // Track indices still use the recorded name of an async flow root.
       let rows,tracks;
-      for (let r=1;r<n;r++) if (matches[r]?.target) {
+      for (let r=1;r<n;r++) {
+        if (!(r&32767)) yield;
+        if (!matches[r]?.target) continue;
         const name=matches[r].target.at(-1), before=names[f[5*r]];
         if (name===before) continue;
-        rows ||= f.slice();
+        if (!rows) {
+          rows=allocate(n);
+          for (let j=0;j<f.length;j++) {
+            if (j && !(j&262143)) yield;
+            rows[j]=f[j];
+          }
+        }
         rows[5*r]=intern(name);
         if (f[5*r+4]&1) (tracks ||= [])[r]=before;
       }
       return rows ? {rows,links:tree.links,tracks,timingSource:tree} : tree;
     }
-    const moved=relocate(tree,names,matches);
-    return moved ? flatten(tree,names,intern,moved) : tree;
+    const moved=yield* relocate(tree,names,matches);
+    return moved ? yield* flatten(tree,names,intern,matches,removed,moved) : tree;
   }
 
-  // Moves can create ancestors that have no occurrence in the recording.
-  // Build them separately for each flow and each actual parent occurrence.
-  function relocate(tree,names,matches) {
+  // Keep the original row numbers, including skipped rows. A negative
+  // parent ~v identifies a virtual ancestor until its time intervals have
+  // been resolved. Only those ancestors need explicit child lists here.
+  function* relocate(tree,names,matches) {
     const f=tree.rows, n=matches.length;
-    const retained=new Array(n), flows=new Int32Array(n), virtual=[];
-    const root={name:names[f[0]],raw:0,depth:0,start:f[2],end:f[2]+f[3],kids:[],flow:0};
-    retained[0]=root;
+    const parents=new Int32Array(n), flows=new Uint32Array(n), virtual=[];
+    const groups=new Map();
+    const nameOf=r=>r<0 ? virtual[~r].name : matches[r]?.target?.at(-1) ?? names[f[5*r]];
+    parents[0]=-1;
     let changed=false;
-    function child(p,name,raw,flow,start,end) {
-      const node={p,name,raw,flow,start,end,depth:p.depth+1,kids:[]};
-      if (raw<0) virtual.push(node);
-      p.kids.push(node);
-      return node;
-    }
     for (let r=1;r<n;r++) {
+      if (!(r&16383)) yield;
       const p=f[5*r+1], flow=flows[r]=f[5*r+4]&1 ? r : flows[p];
-      let parent=retained[p], name=names[f[5*r]];
+      const retained=p && omit(matches[p]) ? parents[p] : p;
       const rule=matches[r], target=rule?.target || rule?.promoteTo;
+      let parent=retained;
       if (target) {
-        const depth=rule.skip ? target.length : target.length-1;
-        // Find the deepest common ancestor *occurrence*. Identical names from
-        // another call must never capture this span.
-        const ancestry=[];
-        for (let at=parent;at;at=at.p) ancestry[at.depth]=at;
+        // Find the deepest common ancestor *occurrence*. Identical names
+        // from another call must never capture this span.
+        const depth=rule.skip ? target.length : target.length-1, ancestry=[];
+        for (let at=parent;at;at=at<0 ? virtual[~at].parent : parents[at]) ancestry.push(at);
         let j=1;
-        while (j<depth && ancestry[j]?.name===target[j]) j++;
-        parent=ancestry[j-1];
-        for (;j<depth;j++) {
-          const key=JSON.stringify([flow,target[j]]);
-          const groups=parent.virtual ||= new Map();
-          if (!groups.has(key)) {
-            const group=child(parent,target[j],-1,flow,Infinity,-Infinity);
-            group.target=target;
-            groups.set(key,group);
-          }
-          parent=groups.get(key);
+        parent=0;
+        while (j<depth && ancestry.length && nameOf(ancestry.at(-1))===target[j]) {
+          parent=ancestry.pop();
+          j++;
         }
-        name=target.at(-1);
+        for (;j<depth;j++) {
+          if (!(j&4095)) yield;
+          const name=target[j], key=parent+'/'+flow+'/'+name;
+          let id=groups.get(key);
+          if (id===undefined) {
+            id=~virtual.length;
+            groups.set(key,id);
+            virtual.push({name,depth:j,target,parent,flow,at:r,kids:[]});
+            if (parent<0) virtual[~parent].kids.push(id);
+          }
+          parent=id;
+        }
       }
-      if (omit(rule)) {retained[r]=parent;changed=true;continue;}
-      const start=f[5*r+2];
-      retained[r]=child(parent,name,r,flow,start,Math.round((start+f[5*r+3])*1000)/1000);
-      changed ||= parent!==retained[p] || name!==names[f[5*r]];
+      parents[r]=parent;
+      if (omit(rule)) {changed=true;continue;}
+      if (parent<0) virtual[~parent].kids.push(r);
+      if (parent!==retained || (target && target.at(-1)!==names[f[5*r]])) changed=true;
     }
     if (!changed) return null;
-    function children(node) {
-      if (!node.virtual) return node.kids;
-      const kids=[];
-      for (const k of node.kids) {
-        if (k.raw>=0) kids.push(k);
-        else for (const part of k.parts) kids.push(part);
-      }
-      return kids;
-    }
-    // Resolve virtual children before their parents. Each derived ancestor
-    // covers only the union of its children, never the gaps between calls.
+    const parts=yield* intervals(f,virtual);
+    return {parents,flows,virtual,parts};
+  }
+
+  // Resolve inner groups first. Each connected interval is a projected
+  // occurrence with ID n + part index, covering no gaps between calls.
+  function* intervals(f,virtual) {
+    const n=f.length/5, parts=[];
+    const start=r=>r<n ? f[5*r+2] : parts[r-n].start;
+    const end=r=>r<n ? Math.round((f[5*r+2]+f[5*r+3])*1000)/1000 : parts[r-n].end;
+    const order=(a,b)=>start(a)-start(b) || (a<n ? a : -1)-(b<n ? b : -1);
     for (let i=virtual.length-1;i>=0;i--) {
-      const node=virtual[i], kids=children(node);
-      kids.sort((a,b)=>a.start-b.start || a.raw-b.raw);
-      const parts=node.parts=[];
-      for (const k of kids) {
-        let group=parts.at(-1);
-        if (!group || k.start>group.end) {
-          group={name:node.name,raw:-1,flow:node.flow,start:k.start,end:k.end,kids:[]};
-          parts.push(group);
+      if (!(i&4095) && i) yield;
+      const group=virtual[i], kids=[];
+      for (const id of group.kids) {
+        if (id>=0) kids.push(id);
+        else {
+          const child=virtual[~id];
+          for (let j=child.first;j<child.limit;j++) {
+            if (!(kids.length&16383) && kids.length) yield;
+            kids.push(n+j);
+          }
         }
-        group.kids.push(k);group.end=Math.max(group.end,k.end);
+        if (!(kids.length&16383) && kids.length) yield;
       }
+      group.kids=kids.length<=8192 ? kids.sort(order) :
+        yield* window.TX.rows.sortSteps(Uint32Array.from(kids),order);
+      group.first=parts.length;
+      let part;
+      for (let j=0;j<group.kids.length;j++) {
+        if (j && !(j&16383)) yield;
+        const r=group.kids[j], a=start(r), b=end(r);
+        if (!part || a>part.end) {
+          part={group,start:a,end:b,from:j};
+          parts.push(part);
+        }
+        part.end=Math.max(part.end,b);
+        part.to=j+1;
+      }
+      group.limit=parts.length;
     }
-    return {root,children,virtual};
+    return parts;
   }
-  const duration=node=>Math.round((node.end-node.start)*1000)/1000;
-  // Setup already has the measured occurrences. The only additional
-  // contribution is the union of each derived parent's child intervals.
-  function derivedDurations(tree,names,plan,add) {
-    const {matches,sameParents}=matchTree(tree,names,plan);
+  const duration=part=>Math.round((part.end-part.start)*1000)/1000;
+  // Setup has the recorded durations already. Preview only the additional
+  // ancestors, using exactly the intervals that Apply will materialize.
+  function* derivedSteps(tree,names,plan,add) {
+    const {matches,sameParents}=yield* matchTree(tree,names,plan);
     if (sameParents) return;
-    const moved=relocate(tree,names,matches);
+    const moved=yield* relocate(tree,names,matches);
     if (!moved) return;
-    for (const n of moved.virtual) for (const part of n.parts) add(n.target,n.depth,duration(part));
+    for (let j=0;j<moved.parts.length;j++) {
+      if (j && !(j&16383)) yield;
+      const part=moved.parts[j];
+      add(part.group.target,part.group.depth,duration(part));
+    }
   }
-  function flatten(tree,names,intern,{root,children}) {
-    const f=tree.rows, rows=[], rawIndex=new Int32Array(f.length/5).fill(-1), derived=[],tracks=[];
-    // An iterative preorder handles arbitrarily deep recordings and targets.
-    const pending=[root], parents=[-1], parentFlows=[0];
-    while (pending.length) {
-      const node=pending.pop(), parent=parents.pop(), parentFlow=parentFlows.pop();
-      const r=rows.length/5, raw=node.raw, flow=node.flow;
-      const flags=raw>=0 ? f[5*raw+4] : 0;
-      const boundary=flow!==parentFlow && flow>0;
-      rows.push(intern(node.name),parent,node.start,raw>=0 ? f[5*raw+3] : duration(node),
-        boundary ? (f[5*flow+4]|1) : flags&~1);
-      if (boundary) tracks[r]=names[f[5*flow]];
-      if (raw<0) derived[r]=1; else rawIndex[raw]=r;
-      const kids=children(node);
-      for (let k=kids.length-1;k>=0;k--) {
-        pending.push(kids[k]);parents.push(r);parentFlows.push(flow);
+  // A reversed insertion pass preserves sibling order without allocating
+  // a node or child array per call. A virtual group takes the position of
+  // its first contributing row. Zero terminates each list (the root is
+  // never a child). Follow parents on the way back up, even on deep stacks.
+  function* flatten(tree,names,intern,matches,removed,{parents,flows,virtual,parts}) {
+    const f=tree.rows, n=matches.length, size=n+parts.length;
+    const first=new Uint32Array(size), next=new Uint32Array(size);
+    function prepend(p,r) {
+      next[r]=first[p];
+      first[p]=r;
+      if (r<n) parents[r]=p; else parts[r-n].parent=p;
+    }
+    let g=virtual.length;
+    for (let r=n-1;r>0;r--) {
+      if (!(r&16383)) yield;
+      if (parents[r]>=0 && !omit(matches[r])) prepend(parents[r],r);
+      while (g && virtual[g-1].at===r) {
+        const node=virtual[--g];
+        if (node.parent<0) continue;
+        for (let j=node.limit-1;j>=node.first;j--) {
+          if (!(j&32767) && j) yield;
+          prepend(node.parent,n+j);
+        }
       }
     }
-    return finish(tree,rows,rawIndex,tracks,derived);
+    for (let j=0;j<parts.length;j++) {
+      if (j && !(j&16383)) yield;
+      const {group,from,to}=parts[j];
+      for (let k=to-1;k>=from;k--) {
+        if (k && !(k&32767)) yield;
+        prepend(n+j,group.kids[k]);
+      }
+    }
+
+    const dest=new Int32Array(size).fill(-1), tracks=[];
+    const rows=allocate(size-removed), derived=new Uint8Array(size-removed);
+    const parentOf=id=>id<n ? parents[id] : parts[id-n].parent;
+    const flowOf=id=>id<n ? flows[id] : parts[id-n].group.flow;
+    let id=0;
+    for (let r=0;r<size-removed;r++) {
+      if (r && !(r&16383)) yield;
+      const part=id<n ? null : parts[id-n], p=parentOf(id), flow=flowOf(id);
+      const boundary=flow>0 && flow!==flowOf(p);
+      const name=part ? part.group.name : matches[id]?.target?.at(-1);
+      const flags=part ? 0 : f[5*id+4];
+      rows[5*r]=name ? intern(name) : f[5*id];
+      rows[5*r+1]=p<0 ? -1 : dest[p];
+      rows[5*r+2]=part ? part.start : f[5*id+2];
+      rows[5*r+3]=part ? duration(part) : f[5*id+3];
+      rows[5*r+4]=boundary ? (f[5*flow+4]|1) : flags&~1;
+      if (boundary) tracks[r]=names[f[5*flow]];
+      if (part) derived[r]=1;
+      dest[id]=r;
+      if (first[id]) id=first[id];
+      else {
+        while (id && !next[id]) id=parentOf(id);
+        id=next[id];
+      }
+    }
+    return yield* finish(tree,rows,dest.subarray(0,n),tracks,derived);
   }
-  window.ViolinMatching={compile,project,rulesFor,match,omit,derivedDurations};
+  window.ViolinMatching={compile,projectSteps,rulesFor,match,omit,derivedSteps};
 })();
