@@ -45,7 +45,7 @@ async def main():
             # Existing members belong in Hidden when hidden; adding never duplicates them.
             assert not await page.evaluate('(g)=>TX.layout.candidates(g,"Alpha").length',group)
             await page.evaluate('(id)=>TX.layout.hide(id)',member)
-            await page.evaluate('(g)=>TX.edit.openAdd(g,{left:100,top:300,right:100,bottom:300},"hidden")',group)
+            await page.evaluate('(g)=>TX.picker.openAdd(g,{left:100,top:300,right:100,bottom:300},"hidden")',group)
             await page.locator(f'#v-add [data-id="{member}"]').check();await page.click('#v-add [data-do="add"]')
             assert await page.evaluate('(id)=>TX.layout.shown(id)',member)
             before=await page.evaluate('JSON.stringify(TX.layout.state())')

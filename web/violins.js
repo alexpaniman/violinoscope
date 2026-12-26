@@ -115,7 +115,7 @@
       more.textContent=alternative || '';
       more.onclick=other || null;
     }
-    const add=button=>X.edit.openAdd(X.ROOT,button.getBoundingClientRect());
+    const add=button=>X.picker.openAdd(X.ROOT,button.getBoundingClientRect());
     const setup=()=>X.go('setup');
     const datasets=()=>$('comparison-presets').click();
     if (filtered) {
@@ -136,11 +136,11 @@
         X.layouts.suggestLabel(),X.layouts.suggest,'Review in Setup',setup);
     } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
-        'Show hidden phases',()=>X.edit.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
+        'Show hidden phases',()=>X.picker.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
         'Layouts',()=>$('layouts').click());
     } else if (!X.layout.hasMainChildren) {
       show('Measure separate work','These spans run on separate tracks. Add a projection to measure them alongside the main span.',
-        'Choose projections',()=>X.edit.openAdd(X.ROOT2,main.getBoundingClientRect()),
+        'Choose projections',()=>X.picker.openAdd(X.ROOT2,main.getBoundingClientRect()),
         'Open '+X.timeViewTitle,()=>X.go('timeline','chart'));
     } else {
       show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
@@ -628,7 +628,7 @@
       cancelDetails();
       const state=details={phase,html,extra:''};
       state.timer=setTimeout(async()=>{
-        const stale=()=>state!==details || S.view!=='violins' || $('tip').hidden || X.edit.open;
+        const stale=()=>state!==details || S.view!=='violins' || $('tip').hidden || X.picker.open;
         if (stale()) return;
         const preview=await X.tasks.prepare(X.layout.author.previewSteps(parent,id,true),stale);
         if (stale()) return;
@@ -797,7 +797,7 @@
     if (step) { stepFactor(Number(step.dataset.step)); return; }
     if (e.target.closest && e.target.closest('#v-factor-menu')) return;
     const clear=e.target.closest?.('[data-clear-children]');if(clear){X.layout.clearChildren(clear.dataset.clearChildren);return;}
-    const unhide=e.target.closest?.('[data-unhide]');if(unhide){X.edit.openHidden(X.layout.skippedAbove(unhide.dataset.unhide),unhide.getBoundingClientRect());return;}
+    const unhide=e.target.closest?.('[data-unhide]');if(unhide){X.picker.openHidden(X.layout.skippedAbove(unhide.dataset.unhide),unhide.getBoundingClientRect());return;}
     const open = e.target.closest && e.target.closest('[data-open]');
     if (open) {
       const id = open.dataset.open;
@@ -805,7 +805,7 @@
       return;
     }
     const add = e.target.closest && e.target.closest('[data-add]');
-    if (add) { X.edit.openAdd(add.dataset.add, add.getBoundingClientRect()); return; }
+    if (add) { X.picker.openAdd(add.dataset.add, add.getBoundingClientRect()); return; }
     const colEl = e.target.closest && e.target.closest('[data-col]');
     const [lx, ly] = toLayer(px, py), hit=colEl ? null : nearestDot(lx, ly);
     const along = colEl ? Number(colEl.dataset.col) : hit ? null : colAt(lx, ly);

@@ -54,7 +54,7 @@ def comparison(folder):
 
 async def check_graph(page,menu):
     async def open_menu():
-        await page.evaluate("TX.edit.openAdd('Request',{left:100,top:200,bottom:200})")
+        await page.evaluate("TX.picker.openAdd('Request',{left:100,top:200,bottom:200})")
     async def search(text):
         await menu.locator('[data-filter]').fill(text)
     async def choose(view):
@@ -210,13 +210,13 @@ async def check_graph(page,menu):
       const [shared]=t.add(['~pick:Shared'],left);
       t.add(['~pick:Alpha'],shared);return group;
     }""")
-    await page.evaluate("id=>TX.edit.openAdd(id,{left:100,top:200,bottom:200})",group)
+    await page.evaluate("id=>TX.picker.openAdd(id,{left:100,top:200,bottom:200})",group)
     await search('Alpha')
     await menu.locator('[data-id="~pick:Alpha"]').last.check()
     await menu.locator('[data-do=add]').click()
     assert await menu.is_hidden(), await page.locator('#toast').inner_text()
     assert await page.evaluate('id=>TX.layout.configuredChildren(id).map(n=>TX.layout.spanName(n))',group)==['Left','Right','Alpha']
-    await page.evaluate("id=>TX.edit.openAdd(id,{left:100,top:200,bottom:200})",group)
+    await page.evaluate("id=>TX.picker.openAdd(id,{left:100,top:200,bottom:200})",group)
     before=await layout()
     await search('Shared')
     assert not await menu.locator('[data-id="~pick:Shared"]').count()
@@ -345,7 +345,7 @@ async def pending_lookup(page):
         TX.tasks.batch=steps=>steps.next();
         TX.yieldTask=()=>new Promise(resolve=>window.releaseLookup=resolve);
         const rect=document.querySelector('[data-add]').getBoundingClientRect();
-        try {if (action) action(); else TX.edit.openAdd(TX.ROOT,rect);}
+        try {if (action) action(); else TX.picker.openAdd(TX.ROOT,rect);}
         finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
       };
       window.holdSearch=text=>holdLookup(()=>{
@@ -357,7 +357,7 @@ async def pending_lookup(page):
     menu=page.locator('#v-add')
     search=menu.locator('[data-filter]')
     await page.evaluate('holdLookup()')
-    assert await page.evaluate('TX.edit.preparing')
+    assert await page.evaluate('TX.picker.preparing')
     await search.fill('Shared')
     await search.press('Escape')
     await page.evaluate('releaseLookup()')
@@ -365,19 +365,19 @@ async def pending_lookup(page):
     await page.evaluate('holdLookup()')
     await search.fill('Left')
     await search.fill('Deep 47')
-    assert await page.evaluate('TX.edit.preparing')
+    assert await page.evaluate('TX.picker.preparing')
     await page.evaluate('releaseLookup()')
-    await page.wait_for_function('!TX.edit.preparing')
+    await page.wait_for_function('!TX.picker.preparing')
     assert await menu.get_by_text('Deep 47',exact=True).is_visible()
     assert await search.evaluate('el=>el===document.activeElement')
     # This time the timing tables have loaded. A newer query can finish
     # immediately without waiting for the earlier result to be released.
     await page.evaluate("holdSearch('Left')")
-    assert await page.evaluate('TX.edit.preparing')
+    assert await page.evaluate('TX.picker.preparing')
     assert await menu.locator('.add-list').evaluate('el=>el.inert')
     assert await menu.locator('.add-foot').evaluate('el=>el.inert')
     await search.fill('Shared')
-    await page.wait_for_function('!TX.edit.preparing')
+    await page.wait_for_function('!TX.picker.preparing')
     assert await menu.locator('[data-id="~pick:Shared"]').count()==2
     await page.evaluate('releaseLookup()')
     assert await menu.locator('[data-id="~pick:Shared"]').count()==2
@@ -385,14 +385,14 @@ async def pending_lookup(page):
     # A pending tree must never overwrite a later graph or hidden list.
     await page.evaluate("holdSearch('Right')")
     await menu.locator('[data-mode=flame]').click()
-    await page.wait_for_function('!TX.edit.preparing')
+    await page.wait_for_function('!TX.picker.preparing')
     await page.evaluate('releaseLookup()')
     assert await menu.locator('.picker-plot').is_visible()
     assert not await menu.locator('.tree-row').count()
     await menu.locator('[data-mode=spans]').click()
     await menu.locator('[data-picker-side=right]').click()
     await page.evaluate("holdLookup(()=>document.querySelector('#v-add [data-mode=flame]').click())")
-    assert await page.evaluate('TX.edit.preparing')
+    assert await page.evaluate('TX.picker.preparing')
     await menu.locator('[data-mode=hidden]').click()
     await page.evaluate('releaseLookup()')
     assert not await menu.locator('.picker-plot').count()
@@ -443,18 +443,18 @@ async def pending_add(page):
         else:
             await page.keyboard.press(action)
         await page.evaluate('releaseAdd()')
-        await page.wait_for_function('!TX.edit.adding')
+        await page.wait_for_function('!TX.picker.adding')
         assert await left.is_checked()
         assert await page.evaluate('!TX.layout.canUndo && TX.layout.check()')
         assert await page.evaluate('TX.layout.state()')==empty
     await page.evaluate("()=>{holdAdd(); TX.layout.add(['~pick:Right']);}")
     other=await page.evaluate('TX.layout.state()')
     await page.evaluate('releaseAdd()')
-    await page.wait_for_function('!TX.edit.adding')
+    await page.wait_for_function('!TX.picker.adding')
     assert await page.evaluate('TX.layout.state()')==other
     assert await left.is_checked()
     await page.evaluate('()=>{holdAdd();releaseAdd();}')
-    await page.wait_for_function('!TX.edit.adding')
+    await page.wait_for_function('!TX.picker.adding')
     assert await menu.is_hidden()
     assert await page.evaluate('TX.layout.check() && TX.layout.state().main.children.length===2')
     await page.evaluate('TX.layout.undo()')
@@ -578,7 +578,7 @@ async def main():
             await page.evaluate("()=>{TX.S.side.A='left';TX.S.side.B='marker';TX.render()}")
             assert await left_side.is_hidden() and await zero_row.count()==0
             await page.evaluate("()=>{TX.S.side.B='right';TX.render()}")
-            await page.evaluate("""id=>TX.edit.openAdd(id,{left:100,top:300,right:100,bottom:300})""",left)
+            await page.evaluate("""id=>TX.picker.openAdd(id,{left:100,top:300,right:100,bottom:300})""",left)
             scoped=menu.locator('.tree-row').filter(has=page.get_by_text('Shared',exact=True))
             assert await scoped.locator('.picker-added').inner_text()=='In layout'
             assert await scoped.locator('.pct').all_text_contents()==['30 ms','0 ms']
@@ -586,7 +586,7 @@ async def main():
             await page.evaluate("()=>{TX.S.mode='parent';TX.render()}")
             shares=await scoped.locator('.pct').all_text_contents()
             assert shares==['75%','0%'],shares
-            await page.evaluate("()=>{TX.S.mode='ms';TX.edit.closeAdd();TX.render()}")
+            await page.evaluate("()=>{TX.S.mode='ms';TX.picker.closeAdd();TX.render()}")
             nested=await page.evaluate("""id=>{
               const [local]=TX.layout.add(['~pick:Shared'],id),author=TX.layout.author;
               const f=author.forest(local),kids=f.children().map(f.row),beta=kids.find(row=>row.name==='Beta');
@@ -604,7 +604,7 @@ async def main():
             assert await page.evaluate("id=>TX.layout.msOf(id)[0]",left) == 40
             zero = await page.evaluate("TX.layout.author.preview('Request','Observed zero').sides")
             assert zero[0] is None and zero[1]['ms'] == 0, zero
-            await page.evaluate("(id)=>{TX.layout.hide(id);TX.edit.openAdd('Request',{left:100,top:300,right:100,bottom:300},'hidden')}",left)
+            await page.evaluate("(id)=>{TX.layout.hide(id);TX.picker.openAdd('Request',{left:100,top:300,right:100,bottom:300},'hidden')}",left)
             assert await left_side.is_hidden()
             await menu.locator(f'[data-id="{left}"]').check()
             await menu.locator('[data-do=add]').click()
@@ -622,7 +622,7 @@ async def main():
             await page.locator('[data-add]').first.click()
             assert await left_side.is_hidden() and await menu.locator('.picker-pair:visible').count()==0
             assert 'Left' in await names.all_text_contents()
-            await page.evaluate('TX.edit.closeAdd()')
+            await page.evaluate('TX.picker.closeAdd()')
             assert await page.evaluate("TX.layout.author.suggest().main.children.length>0")
             assert await page.evaluate("TX.layout.author.preview('Request','Shared').sides") == [None,None]
             await page.evaluate("""()=>{TX.S.side.A='left';TX.S.side.B='right';TX.layout.fresh();
@@ -663,7 +663,7 @@ async def main():
                 return g.W===510 && g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;
               } finally {stage.style.width='';TX.render();}
             }""")
-            await page.evaluate("""() => { TX.layout.fresh(); TX.edit.openAdd('Request',{left:100,top:200,bottom:200}); }""")
+            await page.evaluate("""() => { TX.layout.fresh(); TX.picker.openAdd('Request',{left:100,top:200,bottom:200}); }""")
             before=await page.evaluate('JSON.stringify(TX.layout.state())')
             await menu.get_by_role('button',name='Expand Left',exact=True).click()
             await menu.locator('[data-id="~pick:Shared"]').check()
@@ -695,7 +695,7 @@ async def main():
             assert await page.locator('#card-pop').is_visible() and not await page.locator('.card-palette[open]').count()
             await page.evaluate('TX.panel.closeCard();TX.layout.undo();TX.layout.undo()')
             assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
-            await page.evaluate("TX.edit.openAdd('Request',{left:100,top:200,bottom:200})")
+            await page.evaluate("TX.picker.openAdd('Request',{left:100,top:200,bottom:200})")
             await menu.locator('[data-filter]').fill('Deep 02')
             await menu.locator('[data-id="~pick:Deep%2002"]').first.check()
             await menu.locator('[data-do=add]').click()

@@ -309,7 +309,7 @@ async def main():
         assert await page.evaluate('(id)=>TX.layout.shown(id)',group)
         # A separate source exposes Rest through Hidden, with no editable recipe or exclusions.
         source=await page.evaluate('''(group)=>{const T=TX.layout,n=T.configuredChildren(group)[0];T.expand(n);return n;}''',group)
-        await page.evaluate('(id)=>TX.edit.openAdd(id,{left:100,top:300,right:100,bottom:300},"hidden")',source)
+        await page.evaluate('(id)=>TX.picker.openAdd(id,{left:100,top:300,right:100,bottom:300},"hidden")',source)
         assert await page.locator('#v-add [data-mode]').count()==3
         assert await page.locator('#v-add [data-id^="~rest:"]').count()==1
         await page.locator('#v-add [data-id^="~rest:"]').check();await page.click('#v-add [data-do="add"]')

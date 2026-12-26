@@ -250,7 +250,7 @@ async def main():
             await page.keyboard.press('Escape')
             await page.set_viewport_size({'width':844,'height':390})
             await page.wait_for_function("TX.violins.G.W===844")
-            await page.evaluate("TX.edit.openAdd(TX.layout.rootKey(),{left:100,top:195,bottom:195})")
+            await page.evaluate("TX.picker.openAdd(TX.layout.rootKey(),{left:100,top:195,bottom:195})")
             assert await page.locator('#v-add .add-list').evaluate('el=>el.clientHeight>140')
             await page.keyboard.press('Escape')
             await page.set_viewport_size({'width':1500,'height':900})

@@ -107,11 +107,12 @@ probe.arm=([type,settleOn,label])=>{
           if ((settleOn==='view' || settleOn==='dots') && TX.viewLoader?.busy && !document.querySelector('#view-loading button').hidden) {
             reject(Error(document.querySelector('#view-loading').innerText));return;
           }
-          const waiting=settleOn==='picker' ? TX.edit.preparing :
+          const picker=TX.picker || TX.edit;
+          const waiting=settleOn==='picker' ? picker.preparing :
             settleOn==='duration' ? TX.range.preparing :
             settleOn==='view' ? TX.viewLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
-            TX.layouts.suggesting || TX.edit.adding || TX.viewLoader?.busy || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
+            TX.layouts.suggesting || picker.adding || TX.viewLoader?.busy || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
             requestAnimationFrame(settle);
             return;

@@ -71,7 +71,7 @@
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
     if (S.card !== null) X.panel.placeCard();
-    if (X.edit.open) X.edit.renderList(false);
+    if (X.picker.open) X.picker.renderList(false);
     X.range.render();
   };
 
@@ -315,7 +315,7 @@
       if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) X.range.close();
       if (S.card !== null && !e.target.closest('#card-pop, #v-add') && !e.target.closest('[data-col]')) X.panel.closeCard();
       if (!e.target.closest('#v-factor-menu, [data-pill]')) X.violins.closeMenu();
-      if (!e.target.closest('#v-add, #v-start, [data-add], [data-made-add], [data-hidden-items]')) X.edit.closeAdd();
+      if (!e.target.closest('#v-add, #v-start, [data-add], [data-made-add], [data-hidden-items]')) X.picker.closeAdd();
     });
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
@@ -331,14 +331,14 @@
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (!X.edit.cancelAdd()) {
+        if (!X.picker.cancelAdd()) {
           if (e.shiftKey) X.layout.redo(); else X.layout.undo();
         }
         return;
       }
       if (e.key === 'Escape') {
         if (!$('rangecard').hidden) X.range.close();
-        else if (X.edit.cancelAdd() || X.edit.closeAdd()) { /* canceled an edit or closed the + list */ }
+        else if (X.picker.cancelAdd() || X.picker.closeAdd()) { /* canceled an edit or closed the + list */ }
         else if (X.violins.closeMenu()) { /* closed the factors */ }
         else if (X.panel.closeCard()) { /* dismissed a phase or its pending click */ }
         else if (X.edit.clearPicked()) { /* let the picked violins go */ }
@@ -404,6 +404,7 @@
     X.tokens();
     X.violins.init();
     X.edit.init();
+    X.picker.init();
     X.download.init();
     X.layouts.init();
     X.flame.init();

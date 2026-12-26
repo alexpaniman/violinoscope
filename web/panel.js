@@ -37,8 +37,8 @@
         toggle.closest('.made').classList.toggle('open', madeOpen);
         return;
       }
-      const more=e.target.closest('[data-made-add]');if(more){X.edit.openAdd(S.card,more.getBoundingClientRect());return;}
-      const hidden=e.target.closest('[data-hidden-items]');if(hidden){X.edit.openAdd(S.card,hidden.getBoundingClientRect(),'hidden');return;}
+      const more=e.target.closest('[data-made-add]');if(more){X.picker.openAdd(S.card,more.getBoundingClientRect());return;}
+      const hidden=e.target.closest('[data-hidden-items]');if(hidden){X.picker.openAdd(S.card,hidden.getBoundingClientRect(),'hidden');return;}
       const action = e.target.closest('[data-member-visibility], [data-member-remove]');
       if (action) {
         const section = action.closest('.made');

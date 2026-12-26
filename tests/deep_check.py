@@ -82,7 +82,7 @@ async def deep_views(page):
 
 async def picker(page):
     await page.evaluate("""()=>{
-      TX.go('violins'); TX.edit.openAdd('Request',{left:100,top:200,bottom:200});
+      TX.go('violins'); TX.picker.openAdd('Request',{left:100,top:200,bottom:200});
     }""")
     menu = page.locator('#v-add')
     await menu.locator('[data-filter]').fill('Last')
