@@ -112,9 +112,8 @@
     }
     return finish(tree,rows,rawIndex,tracks);
   }
-  function project(tree,names,intern,plan) {
+  function matchTree(tree,names,plan) {
     const f=tree.rows, n=f.length/5;
-    if (!plan || !n) return tree;
     const matches=new Array(n);
     let matched=false, sameParents=true, removed=0;
     for (let r=0;r<n;r++) {
@@ -124,6 +123,12 @@
       if (hit?.rule) matched=true;
       if (hit?.moved) sameParents=false;
     }
+    return {matches,matched,sameParents,removed};
+  }
+  function project(tree,names,intern,plan) {
+    const f=tree.rows, n=f.length/5;
+    if (!plan || !n) return tree;
+    const {matches,matched,sameParents,removed}=matchTree(tree,names,plan);
     if (!matched && !removed) return tree;
     if (sameParents) {
       if (removed) return promote(tree,names,intern,matches,removed);
@@ -139,12 +144,13 @@
       }
       return rows ? {rows,links:tree.links,tracks,timingSource:tree} : tree;
     }
-    return relocate(tree,names,intern,matches);
+    const moved=relocate(tree,names,matches);
+    return moved ? flatten(tree,names,intern,moved) : tree;
   }
 
   // Moves can create ancestors that have no occurrence in the recording.
   // Build them separately for each flow and each actual parent occurrence.
-  function relocate(tree,names,intern,matches) {
+  function relocate(tree,names,matches) {
     const f=tree.rows, n=matches.length;
     const retained=new Array(n), flows=new Int32Array(n), virtual=[];
     const root={name:names[f[0]],raw:0,depth:0,start:f[2],end:f[2]+f[3],kids:[],flow:0};
@@ -172,7 +178,11 @@
         for (;j<depth;j++) {
           const key=JSON.stringify([flow,target[j]]);
           const groups=parent.virtual ||= new Map();
-          if (!groups.has(key)) groups.set(key,child(parent,target[j],-1,flow,Infinity,-Infinity));
+          if (!groups.has(key)) {
+            const group=child(parent,target[j],-1,flow,Infinity,-Infinity);
+            group.target=target;
+            groups.set(key,group);
+          }
           parent=groups.get(key);
         }
         name=target.at(-1);
@@ -182,7 +192,7 @@
       retained[r]=child(parent,name,r,flow,start,Math.round((start+f[5*r+3])*1000)/1000);
       changed ||= parent!==retained[p] || name!==names[f[5*r]];
     }
-    if (!changed) return tree;
+    if (!changed) return null;
     function children(node) {
       if (!node.virtual) return node.kids;
       const kids=[];
@@ -207,7 +217,20 @@
         group.kids.push(k);group.end=Math.max(group.end,k.end);
       }
     }
-    const rows=[], rawIndex=new Int32Array(n).fill(-1), derived=[],tracks=[];
+    return {root,children,virtual};
+  }
+  const duration=node=>Math.round((node.end-node.start)*1000)/1000;
+  // Setup already has the measured occurrences. The only additional
+  // contribution is the union of each derived parent's child intervals.
+  function derivedDurations(tree,names,plan,add) {
+    const {matches,sameParents}=matchTree(tree,names,plan);
+    if (sameParents) return;
+    const moved=relocate(tree,names,matches);
+    if (!moved) return;
+    for (const n of moved.virtual) for (const part of n.parts) add(n.target,n.depth,duration(part));
+  }
+  function flatten(tree,names,intern,{root,children}) {
+    const f=tree.rows, rows=[], rawIndex=new Int32Array(f.length/5).fill(-1), derived=[],tracks=[];
     // An iterative preorder handles arbitrarily deep recordings and targets.
     const pending=[root], parents=[-1], parentFlows=[0];
     while (pending.length) {
@@ -215,8 +238,8 @@
       const r=rows.length/5, raw=node.raw, flow=node.flow;
       const flags=raw>=0 ? f[5*raw+4] : 0;
       const boundary=flow!==parentFlow && flow>0;
-      rows.push(intern(node.name),parent,node.start,raw>=0 ? f[5*raw+3] :
-        Math.round((node.end-node.start)*1000)/1000,boundary ? (f[5*flow+4]|1) : flags&~1);
+      rows.push(intern(node.name),parent,node.start,raw>=0 ? f[5*raw+3] : duration(node),
+        boundary ? (f[5*flow+4]|1) : flags&~1);
       if (boundary) tracks[r]=names[f[5*flow]];
       if (raw<0) derived[r]=1; else rawIndex[raw]=r;
       const kids=children(node);
@@ -226,5 +249,5 @@
     }
     return finish(tree,rows,rawIndex,tracks,derived);
   }
-  window.ViolinMatching={compile,project,rulesFor,match,omit};
+  window.ViolinMatching={compile,project,rulesFor,match,omit,derivedDurations};
 })();

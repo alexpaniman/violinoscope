@@ -117,6 +117,13 @@
     const x=win[0]+(win[1]-win[0])*(e.clientX-rect.left)/rect.width;
     return X.flameGeometry.frameAt(line,x)?.node;
   }
+  // Pointer capture sends events to the box. Resolve both the preview and
+  // the drop at the pointer, including tiny bars with no DOM control.
+  function dropTarget(e) {
+    const target=document.elementFromPoint(e.clientX,e.clientY);
+    const node=at(e,target), el=button(target);
+    return {node,el:frame(el)===node ? el : null};
+  }
   function adjacent(n,key) {
     const {levels}=graph.chart;
     if (key==='ArrowUp') return n.parent.depth>=0 ? n.parent : null;
@@ -136,5 +143,5 @@
   }
   panel.addEventListener('scroll',()=>X.schedule(paint),{passive:true});
   new ResizeObserver(()=>X.schedule(paint)).observe(panel);
-  X.setupChart={render,highlight,scrollTo,at,frame,button,adjacent,drawMini,release};
+  X.setupChart={render,highlight,scrollTo,at,dropTarget,frame,button,adjacent,drawMini,release};
 })();

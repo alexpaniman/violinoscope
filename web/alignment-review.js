@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const X=window.TX;
-  const {rulesFor,match,omit}=window.ViolinMatching;
+  const {rulesFor,match,omit,derivedDurations}=window.ViolinMatching;
   const noDatasets=Object.freeze([]);
   class Path {
     constructor(parent,name) {
@@ -55,6 +55,10 @@
         if (!n) return;
       }
       return n;
+    }
+    local(id) {
+      const lookup=this.lookup;
+      return lookup ? (lookup instanceof Map ? lookup.get(id) : lookup[id])-1 : id;
     }
     count(group,us) {
       this.group ??= group;
@@ -241,11 +245,11 @@
       const u=X.data.units[i];
       const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
       if (!bit || u.ms<lo || u.ms>hi) continue;
-      const {ids,dur,root}=recordings.rows[i], {lookup}=root;
+      const {ids,dur,root}=recordings.rows[i];
       const {seen,left,right}=totals.get(root);
       const times=bit===1 ? left : right;
       for (let j=0;j<ids.length;j++) {
-        const k=lookup ? (lookup instanceof Map ? lookup.get(ids[j]) : lookup[ids[j]])-1 : ids[j];
+        const k=root.local(ids[j]);
         seen[k]|=bit;
         times[k]+=dur[j];
       }
@@ -253,8 +257,30 @@
     return totals;
   }
 
-  function* project(recordings,config,roles,groups) {
+  // Path totals alone cannot say whether moved calls overlapped. Revisit
+  // only units containing a move that can introduce a derived parent.
+  function* addDerived(rows,moves,roles,range) {
+    let work=0;
+    for (let i=0;i<rows.length;i++) {
+      if (work>=16384) { work=0; yield; }
+      const {root,ids}=rows[i], move=moves.get(root);
+      const u=X.data.units[i], side=roles[u.g];
+      work++;
+      if (!move || (side!=='left' && side!=='right') || (range && (u.ms<range[0] || u.ms>range[1]))) continue;
+      work+=ids.length;
+      let j=0;
+      while (j<ids.length && !move.affected[root.local(ids[j])]) j++;
+      if (j===ids.length) continue;
+      const chunk=X.recordedChunk(u.k), tree=chunk.trees[i-X.chunkStart(u.k)];
+      work+=tree.rows.length/5;
+      derivedDurations(tree,chunk.names,move.plan,(target,depth,us)=>{
+        move.parents.get(target)[depth][side]+=us;
+      });
+    }
+  }
+  function* project(recordings,config,roles,groups,range) {
     const paths=new Map(), aliases=[], counts=[0,0,0,0], members=[new Set(),new Set()];
+    const moves=new Map();
     const root=new Destination(null,undefined,0), nodes=[root];
     // Most paths belong to one dataset. Share those singleton lists and
     // allocate a private list only for paths present in several datasets.
@@ -310,13 +336,24 @@
         if (rule) rules.set(node,rule);
         const dest=node.depth>0 && omit(hit) ? null : rule ? resolve(rule.to,true) : child(parent,node.name);
         if (changed && (rule || !dest || changed[prev])) changed[node.index]=1;
+        targets[node.index]=dest || (rule?.promoteTo ? resolve(rule.promoteTo,true) : parent);
+        if (hit?.moved) {
+          const to=dest ? dest.parent : targets[node.index];
+          let ancestor=parent;
+          while (ancestor.depth>to.depth) ancestor=ancestor.parent;
+          if (ancestor!==to) {
+            if (!moves.has(recording)) moves.set(recording,{plan,affected:new Uint8Array(targets.length),parents:new Map()});
+            const move=moves.get(recording), chain=[];
+            move.affected[node.index]=1;
+            for (let n=to;n.depth>=0;n=n.parent) chain[n.depth]=n;
+            move.parents.set(hit.target || hit.promoteTo,chain);
+          }
+        }
         if (!dest) {
           mapping.skipped ||= new Uint8Array(targets.length);
           mapping.skipped[node.index]=1;
-          targets[node.index]=rule?.promoteTo ? resolve(rule.promoteTo,true) : parent;
           continue;
         }
-        targets[node.index]=dest;
         // A matched-path filter captures the whole comparison, even if a
         // temporary duration filter hides all recordings from one side.
         let mask=0;
@@ -342,18 +379,17 @@
       if (renamed.length) aliases.push(mapping);
       paths.set(id,mapping);
     }
-    // Virtual ancestors have no recorded duration. Give them room for their
-    // children, without double counting a recorded parent on the other side.
+    if (moves.size) yield* addDerived(recordings.rows,moves,roles,range);
+    // Propagate presence separately. A measured zero still has a path.
     for (let i=nodes.length-1;i>=0;i--) {
       if ((i&8191)===8191) yield;
-      const n=nodes[i], recorded=n.mask;
+      const n=nodes[i];
       if ((virtual || i===0) && n.kids) for (const j of n.kids.values()) {
         const c=nodes[j];
         n.mask|=c.mask;
         n.fullMask|=c.fullMask;
         for (const id of c.datasets) include(n,id);
-        if (!(recorded & 1)) n.left+=c.left;
-        if (!(recorded & 2)) n.right+=c.right;
+        if (i===0) {n.left+=c.left;n.right+=c.right;}
       }
       if (!both && n.datasets.length>1) n.datasets.sort();
       if (n.depth>0 && n.mask) counts[n.mask]++;
@@ -371,7 +407,7 @@
         filtered=range ? yield* inRange(recordings,roles,range) : null;
         filterKey=key;
       }
-      return yield* project(recordings,config,roles,filtered);
+      return yield* project(recordings,config,roles,filtered,range);
     }
     const review=(...args)=>X.tasks.finish(steps(...args));
     review.steps=steps;

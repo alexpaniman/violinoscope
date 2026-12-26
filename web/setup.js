@@ -146,17 +146,18 @@
     X.setupPaths.highlight(leaf());
   }
   function pick(n,add=false) {
-    if (!n || busy) return;
+    if (!n || busy) return false;
     X.setupPicker.close();$('setup-custom').hidden=true;
-    if (n.depth===0) {if (add) return;selection=[];}
+    if (n.depth===0) {if (add) return false;selection=[];}
     else if (canMatch() && (add || extend) && selection.length) {
       const chain=M.chain(selection[0],n);
-      if (!chain.length) {note('Choose an ancestor or descendant of the selected span.');return;}
+      if (!chain.length) {note('Choose an ancestor or descendant of the selected span.');return false;}
       selection=chain;
     } else selection=[n];
     focusPath=n;extend=false;mark();controls();note('');
     // On wide screens the editor scrolls independently of the chart.
     $('setup-selected').closest('.setup-editor').scrollTop=0;
+    return true;
   }
   function translate(to) {
     const n=leaf();if (!n || busy) return;
@@ -274,8 +275,7 @@
     $('setup-rules').inert=$('setup-limits').inert=$('setup-custom').inert=busy;
   }
   function browse(n,zoomIn) {
-    if (busy) return;
-    pick(n);
+    if (!pick(n)) return;
     if (zoomIn) zoom(n);
     else {reveal(n);frames();X.nav.draw();}
     scrollToFrame(n);
@@ -331,8 +331,7 @@
     if (k==='backspace' || k==='delete') {
       if (!e.target.closest('#setup-frames,#setup-actions')) return false;
       const focused=frame(hit(e.target));
-      if (focused && leaf() && !selection.includes(focused)) pick(focused);
-      if (!e.repeat) translate(null);
+      if (!e.repeat && (!focused || selection.includes(focused) || (leaf() && pick(focused)))) translate(null);
     }
     else if (k==='f2' && leaf()) {$('setup-name').focus();$('setup-name').select();}
     else if (k==='escape') clear();
@@ -352,8 +351,12 @@
       for (const el of box.querySelectorAll('[data-target]')) el.removeAttribute('data-target');
     }
   }
-  function preview(e,target) {
+  function preview(e,{node:target,el}) {
     const tip=$('setup-preview'), n=leaf(), valid=M.canMerge(selection,target);
+    if (drag.over!==el) {
+      drag.over?.removeAttribute('data-over');drag.over=el;
+      if (el && valid) el.setAttribute('data-over','');
+    }
     const reason=target?.mask===n.mask ? 'Choose a different color' : 'Choose a sibling branch';
     tip.textContent=display(n.path)+' · '+[...n.datasets].map(X.groupName).join(', ')+
       (valid ? ' → '+display(target.path) : ' · '+reason);
@@ -381,8 +384,8 @@
       e.preventDefault();
       const target=chart.adjacent(n,e.key);
       if (!target) return;
-      extend=false;pick(target,e.shiftKey);
-      if (focusPath!==target) return;
+      extend=false;
+      if (!pick(target,e.shiftKey)) return;
       if (target.depth>0) X.setupPaths.reveal(target);
       reveal(target);frames();X.nav.draw();scrollToFrame(target,true);
     };
@@ -391,14 +394,13 @@
       if (suppressClick && e.detail) {suppressClick=false;return;}
       const el=hit(e.target), n=e.detail && tap || chart.at(e);
       tap=null;
-      pick(n,e.shiftKey);
-      if (!n || !selection.includes(n)) return;
+      if (!pick(n,e.shiftKey) || !n.depth) return;
       X.setupPaths.reveal(n);
       if (frame(el)!==n || el.offsetWidth<24) {
         reveal(n);frames();X.nav.draw();scrollToFrame(n,true);
       }
     };
-    box.ondblclick=e=>zoom(chart.at(e));
+    box.ondblclick=e=>{if (!extend) zoom(chart.at(e));};
     box.onpointerdown=e=>{
       suppressClick=false;
       const n=chart.at(e);
@@ -408,27 +410,26 @@
     box.onpointermove=e=>{
       if (!drag || drag.id!==e.pointerId) return;
       if (!drag.moving) {
-        if (Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5) return;
+        const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+        if (Math.hypot(dx,dy)<5) return;
+        // A vertical swipe starts before the browser cancels pointer events.
+        // Leave the selection alone while it scrolls the chart.
+        if (e.pointerType==='touch' && Math.abs(dy)>=Math.abs(dx)) {drag=null;return;}
         // A pending chain applies to a click. A drag starts on the actual slab.
         extend=false;
         if (!selection.includes(drag.n)) pick(drag.n);
         else controls();
         drag.moving=true;box.setPointerCapture(e.pointerId);mark();
       }
-      const el=hit(document.elementFromPoint(e.clientX,e.clientY));
-      preview(e,frame(el));
-      if (drag.over!==el) {
-        drag.over?.removeAttribute('data-over');drag.over=el;
-        if (el && M.canMerge(selection,frame(el))) el.setAttribute('data-over','');
-      }
+      preview(e,chart.dropTarget(e));
     };
     function end(e,drop) {
       if (!drag || drag.id!==e.pointerId) return;
       const moving=drag.moving;
       cancelDrag();
       if (moving && drop) {
-        const n=chart.at(e,document.elementFromPoint(e.clientX,e.clientY));
-        if (n) merge(n);
+        const {node}=chart.dropTarget(e);
+        if (node) merge(node);
       }
     }
     box.onpointerup=e=>end(e,true);box.onpointercancel=box.onlostpointercapture=e=>end(e,false);
@@ -487,7 +488,7 @@
       }
       translate(names);$('setup-custom').hidden=true;
     };
-    $('setup-cancel-path').onclick=()=>{$('setup-custom').hidden=true;$(review.paired?'setup-destination':'setup-move').focus();};
+    $('setup-cancel-path').onclick=()=>{$('setup-custom').hidden=true;$(canMatch()?'setup-destination':'setup-move').focus();};
     $('setup-skip').onclick=()=>translate(null);
     $('setup-undo').onclick=undo;$('setup-redo').onclick=redo;
     $('setup-discard').onclick=()=>stage(saved,null,'Unapplied edits discarded.');

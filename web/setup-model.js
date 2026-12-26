@@ -17,8 +17,8 @@
     if (escaped || names.length<2 || names[0]!==X.UNIT || names.some(n=>!n)) return null;
     return names;
   }
-  // Labels can fold recursion. Editing, search and accessible names always
-  // use the full, escaped path so a label can never become a recorded key.
+  // Labels can fold recursion. Editing and accessible names use the full,
+  // escaped path so a label can never become a recorded key.
   function caption(path) {
     const parts=[];
     for (let i=0;i<path.length;) {
@@ -53,9 +53,13 @@
     for (const n of nodes) {
       if (n.depth<first) continue;
       if (hits[n.parent.index]) {hits[n.index]=1;continue;}
-      if (!match) {hits[n.index]=Number(n.name.toLowerCase().includes(q));continue;}
+      // The row shows the literal name. Also accept escaped paths copied
+      // from the editor, including queries that span multiple components.
+      const name=n.name.toLowerCase();
+      if (name.includes(q)) {hits[n.index]=1;continue;}
+      if (!match) continue;
       const k=n.depth===first ? 0 : match(progress[n.parent.index],' / ');
-      progress[n.index]=match(k,escapeName(n.name).toLowerCase());
+      progress[n.index]=match(k,escapeName(name));
       if (progress[n.index]===q.length) hits[n.index]=1;
     }
     return hits;

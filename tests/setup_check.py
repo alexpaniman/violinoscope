@@ -84,6 +84,8 @@ async def rename_cases(browser, folder, errors):
     assert '“Common” will have no matching spans' in await page.inner_text('#setup-phases')
     await page.fill('#setup-find','Request / Common')
     assert await page.input_value('#setup-name')=='Read / write'
+    await page.fill('#setup-find','Read / write')
+    assert await page.locator('.setup-path-row').count()==1
     await page.fill('#setup-find',r'Request / Read \/ write')
     assert await page.locator('.setup-path-row').count()==1
     await page.fill('#setup-name','Common')
@@ -219,6 +221,9 @@ async def grouped_cases(browser, folder, errors):
     assert await p.is_hidden('#setup-destination')
     assert await p.is_hidden('#setup-extend')
     assert await p.is_visible('#setup-move')
+    await p.click('#setup-move')
+    await p.keyboard.press('Escape')
+    assert await p.evaluate("document.activeElement.id==='setup-move'")
     await p.click('#setup-skip')
     assert await p.inner_text('#setup-hint')=='Span skipped in the preview.'
     await p.click('#setup-undo')
@@ -503,6 +508,13 @@ async def run():
             assert await slab('Request / Old').get_attribute('aria-pressed')=='true'
             await slab('Request / Wrapper').click()
             await p.click('#setup-extend')
+            # Reject an unrelated chain endpoint without zooming away from
+            # the selection or silently ending chain mode.
+            await p.locator('.setup-path-row').filter(has_text='New').first.click()
+            assert 'ancestor' in await p.inner_text('#setup-hint')
+            assert await p.evaluate('TX.setup.window()')==[0,1]
+            assert await slab('Request / Wrapper').get_attribute('aria-pressed')=='true'
+            assert await p.get_attribute('#setup-extend','aria-pressed')=='true'
             await drag('Request / Old','Request / New')
             assert 'Request / Old' in await p.locator('.setup-rule[data-pending]').inner_text()
             assert 'A (1)' in await p.locator('#setup-pending').inner_text()
@@ -510,6 +522,25 @@ async def run():
             await drag('Request / Old','Request / New',cancel=True)
             assert not await p.locator('[data-target],[data-over],.setup-rule').count()
             assert await p.locator('#setup-preview').is_hidden()
+            # Clip New to four pixels. It has no DOM control, but the
+            # preview and the actual drop must hit the same painted bar.
+            await p.evaluate("""()=>{
+              const {x1}=TX.setup.model().find(['Request','New']).bar;
+              const w=document.querySelector('#setup-frames').clientWidth;
+              TX.setup.setWindow((w*x1-4)/(w-4),1);
+            }""")
+            assert not await slab('Request / New').count()
+            source=await slab('Request / Old').bounding_box()
+            box=await p.locator('#setup-frames').bounding_box()
+            y=source['y']+source['height']/2
+            await p.mouse.move(source['x']+source['width']/2,y)
+            await p.mouse.down()
+            await p.mouse.move(box['x']+2,y,steps=6)
+            assert '→ Request / New' in await p.inner_text('#setup-preview')
+            await p.mouse.up()
+            assert 'Request / New' in await p.inner_text('.setup-rule')
+            await p.click('#setup-undo')
+            await p.click('#setup-fit')
             # Sample the drawn frame under its pointer target in both themes.
             for theme in ('light','dark'):
                 await p.emulate_media(color_scheme=theme)
@@ -563,6 +594,19 @@ async def run():
                 return touch.locator('.setup-frame').and_(touch.get_by_role('button',name=path+' · '))
             assert await touch_slab(sql).evaluate('n=>n.getBoundingClientRect().height>=24')
             assert await touch.evaluate('document.body.scrollWidth===innerWidth')
+            # A native vertical swipe on a selectable bar scrolls without
+            # picking the bar before the browser delivers pointercancel.
+            cdp=await touch.context.new_cdp_session(touch)
+            bar=await touch_slab('Request / Wrapper').bounding_box()
+            x,y=bar['x']+bar['width']/2,bar['y']+bar['height']/2
+            for dy in range(0,61,6):
+                await cdp.send('Input.dispatchTouchEvent', {
+                    'type':'touchMove' if dy else 'touchStart','touchPoints':[{'x':x,'y':y-dy}]})
+            await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+            await cdp.detach()
+            await touch.wait_for_function("document.querySelector('#setup-chart-scroll').scrollTop>0")
+            assert await touch.is_hidden('#setup-actions')
+            await touch.tap('#setup-fit')
             await touch.tap('#setup-jump-find')
             assert await touch.evaluate("document.activeElement.id==='setup-find'")
             await touch.tap('#setup-jump-rules')
