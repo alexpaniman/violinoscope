@@ -15,10 +15,13 @@
     }
     function nominate(n) {
       if (pins.has(n.id)) return;
+      if (reserved.has(n.id)) {n.children.forEach(nominate);return;}
       const weight = score(n.id);
-      if (reserved.has(n.id) || n.children.some(child => weight > 0 && score(child.id) >= .85 * weight)) {
-        n.children.forEach(nominate);
-      } else if (weight >= .05) candidates.push({id:n.id,weight});
+      // Each child is covered by its parent in every dataset. No descendant
+      // can reach the palette threshold if the entire branch is below it.
+      if (weight<.05) return;
+      if (n.children.some(child=>score(child.id)>=.85*weight)) n.children.forEach(nominate);
+      else candidates.push({id:n.id,weight});
     }
     roots.forEach(inspect);
     roots.forEach(nominate);

@@ -257,19 +257,20 @@
     if (!ms) return 0;
     if (!impactCache.has(ms)) {
       if (!datasetDurations) {
-        datasetDurations = new Map();
-        for (const u of data.units) {
+        const ids=new Map(), durations=[];
+        const datasetOf=Uint32Array.from(data.units,u=>{
           const dataset=u.ds ?? u.g;
-          datasetDurations.set(dataset,(datasetDurations.get(dataset) || 0) + u.ms);
-        }
+          if (!ids.has(dataset)) {ids.set(dataset,ids.size);durations.push(0);}
+          const id=ids.get(dataset);
+          durations[id]+=u.ms;
+          return id;
+        });
+        datasetDurations={datasetOf,durations};
       }
-      const totals = new Map();
-      for (let i=0; i<ms.length; i++) {
-        const g=data.units[i].ds ?? data.units[i].g;
-        totals.set(g,(totals.get(g) || 0) + ms[i]);
-      }
+      const {datasetOf,durations}=datasetDurations, totals=new Float64Array(durations.length);
+      for (let i=0;i<ms.length;i++) if (ms[i]) totals[datasetOf[i]]+=ms[i];
       let best=0;
-      for (const [g,total] of totals) if (datasetDurations.get(g)>0) best=Math.max(best,total/datasetDurations.get(g));
+      for (let g=0;g<totals.length;g++) if (durations[g]>0) best=Math.max(best,totals[g]/durations[g]);
       impactCache.set(ms,best);
     }
     return impactCache.get(ms);

@@ -53,7 +53,7 @@ probe.stream=label=>{
   const box=document.querySelector('#v-over').viewBox.baseVal;
   const span=w=>w[1]-w[0];
   const read={
-    zoomPhases:()=>box.width, panPhases:()=>box.x, scrollWide:()=>box.x,
+    zoomPhases:()=>box.width, panPhases:()=>box.x, scrollWide:()=>box.x, scrollGroup:()=>box.x,
     zoomTimeline:()=>span(TX.nav.win()), zoomSelected:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
     zoomComparison:()=>span(TX.flame.heavyWindow()), panComparison:()=>TX.flame.heavyWindow()[0],
     zoomSetup:()=>span(TX.setup.window()),
@@ -245,6 +245,22 @@ async def exercise(page, args):
     await page.keyboard.press('f')
     await page.wait_for_function('!TX.violins.zoomed')
 
+    async def scroll_columns(label):
+        size = await page.evaluate("""()=>{
+          const g=TX.violins.G, rail=document.querySelector('#v-scroll');
+          return {columns:g.n,points:g.pts.reduce((sum,c)=>sum+c.x.length,0),
+            travel:rail.scrollWidth-rail.clientWidth};
+        }""")
+        if size['travel'] > 0:
+            await page.mouse.move(735, 360)
+            step = math.ceil(size['travel']/args.steps)
+            await wheel(label, step, 0)
+            size['end'] = await page.evaluate(transform)
+            assert size['end'] >= size['travel']-1, (step, size)
+            await wheel(label, -step, 0)
+            assert await page.evaluate(transform) <= 1
+        return size
+
     # Add a real selectable path to the unit, then return to the exact preset.
     initial = await page.evaluate('JSON.stringify(TX.layout.state())')
     for edit in range(args.edits):
@@ -273,19 +289,19 @@ async def exercise(page, args):
         count = int((await page.inner_text('#v-add .add-count')).split()[0])
         assert count >= 2, 'Choose a group query with multiple selectable paths'
         await click('addGroup', '#v-add [data-do=one]')
-        group = await page.evaluate("""before=>{
+        selectors = await page.evaluate("""before=>{
           const known=new Set(JSON.parse(before).main.children.map(n=>n.id));
           const roots=TX.layout.state().main.children.filter(n=>!known.has(n.id));
           if (roots.length!==1 || !roots[0].group || TX.picker.open)
             throw Error('Expected one new phase group. '+JSON.stringify({
               roots:roots.map(r=>r.group), picker:TX.picker.open,
               target:document.querySelector('#v-over [data-add]')?.dataset.add,
-              message:document.querySelector('#toast')?.textContent}));
+              message:document.querySelector('#v-add .add-error')?.innerText}));
           const size=n=>1+n.children.reduce((sum,c)=>sum+size(c),0);
-          return {selectors:size(roots[0])-1,columns:TX.violins.G.n};
+          return size(roots[0])-1;
         }""", initial)
-        group['paths'] = count
-        assert 0 < group['selectors'] <= count
+        assert 0 < selectors <= count
+        group = dict(await scroll_columns('scrollGroup'), paths=count, selectors=selectors)
         await perform('undoGroup', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('JSON.stringify(TX.layout.state())') == initial
 
@@ -463,19 +479,8 @@ async def exercise(page, args):
         await page.wait_for_function('TX.violins.G.n>=75 && TX.violins.G.pts.length===TX.violins.G.n')
         await page.keyboard.press('f')
         await page.wait_for_timeout(350)
-        wide = await page.evaluate("""()=>{
-          const g=TX.violins.G, rail=document.querySelector('#v-scroll');
-          return {columns:g.n,points:g.pts.reduce((sum,c)=>sum+c.x.length,0),
-            travel:rail.scrollWidth-rail.clientWidth};
-        }""")
+        wide = await scroll_columns('scrollWide')
         assert wide['travel'] > 0
-        await page.mouse.move(735, 360)
-        step = math.ceil(wide['travel']/args.steps)
-        await wheel('scrollWide', step, 0)
-        wide['end'] = await page.evaluate(transform)
-        assert wide['end'] >= wide['travel']-1, (step, wide)
-        await wheel('scrollWide', -step, 0)
-        assert await page.evaluate(transform) <= 1
     return dict(measurements), chosen, wide, streams, group
 
 

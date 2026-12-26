@@ -21,9 +21,11 @@
   // Snap intervals outward to the recording's display grid, then merge
   // touching runs. The hovered strip and the cohort use identical coverage.
   function visitFrames(data, col, i, visit) {
+    const iv=data.measuredColumns[col].iv[i];
+    if (!iv.length) return;
     const total=Math.round(data.units[i].ms*1e6)/1000;
     if (!(total>0)) return;
-    const iv=data.measuredColumns[col].iv[i], grid=data.meta.units || 500;
+    const grid=data.meta.units || 500;
     let start=0, end=0;
     for (let j=0; j<iv.length; j+=2) {
       if (iv[j+1]<=0 || iv[j]>=total) continue;

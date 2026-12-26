@@ -1277,6 +1277,11 @@ test('branch colors follow impact and explicit choices survive folding and undo'
   assert.ok(families.has('heavy') && families.has('second'));
   assert.ok(!families.has('outer') && !families.has('small'));
   assert.deepEqual([...paint(roots.reverse())].sort(),[...families].sort());
+  const tiny=branch('rare',branch('unseen'));
+  const rare=X.phaseFamilies([tiny],id=>{assert.equal(id,'rare');return .04;});
+  assert.equal(rare.size,0);
+  tiny.children[0].color='teal';
+  assert.equal(X.phaseFamilies([tiny],()=>.04).get('unseen'),'teal');
 });
 test('adding a subtree reuses IDs, keeps nested repeated names scoped, and undoes in one step', () => {
   const {T}=fixture(), parent=T.add([pick('Prepare')],'Compile')[0];

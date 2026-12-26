@@ -36,7 +36,7 @@
     else iv.push(a, b);
   };
   function uniteAll(lists) {
-    let level = lists.filter(iv => iv.length);
+    let level = lists;
     while (level.length > 1) {
       const next = [];
       for (let k=0; k<level.length; k+=2) next.push(k+1 < level.length ? unite(level[k],level[k+1]) : level[k]);
@@ -190,10 +190,12 @@
 
   // Keep the inner scan synchronous, including for a single huge unit.
   // Its caller bounds the batch and yields between batches.
-  function collect(slices, first, last, target, owned) {
+  function collect(slices, first, last, target, owned, touched) {
     for (let j=first; j<last; j+=3) {
       const k=target[slices[j+2]];
-      if (k>=0) append(owned[k] ||= [],slices[j],slices[j+1]);
+      if (k<0) continue;
+      if (!owned[k]) {owned[k]=[];touched.push(k);}
+      append(owned[k],slices[j],slices[j+1]);
     }
   }
   function* measure(index,analysis,main,before,after) {
@@ -203,20 +205,40 @@
     const children=plan.all.map(node=>node.children.map(c=>positions.get(c.id)));
     const columns=set=>plan.all.map(node=>set.has(node.id));
     const own=columns(dirty.own), coverage=columns(dirty.coverage), count=columns(dirty.count);
-    const details=after.details=plan.all.map((node,k)=>{
+    const details=after.details=[];
+    let cells=0;
+    for (const [k,node] of plan.all.entries()) {
+      // Initializing thousands of mostly empty columns can cost more
+      // than collecting their observations. Yield during allocation too.
+      if ((cells+=n)>=524288) {cells=0;yield;}
       const old=dirty.previous.get(node.id);
-      const exclusive=own[k] ? Array(n) : old.own;
+      const exclusive=own[k] ? Array(n).fill(EMPTY) : old.own;
       // Only a freshly allocated leaf can share both interval lists.
       // Never write into a previous result, even if its values agree.
       const leaf=own[k] && !children[k].length && !(main && node.id===analysis);
-      return {
+      details.push({
         own:exclusive,
         iv:coverage[k] ? (leaf ? exclusive : Array(n)) : old.iv,
         ms:coverage[k] ? new Float64Array(n) : old.ms,
         count:count[k] ? new Int32Array(n) : old.count,
-      };
-    });
-    const owned=new Array(plan.all.length);
+      });
+    }
+    // New leaves usually cover only a few units. Feed each nonempty
+    // interval list directly to its parent, instead of visiting the
+    // product of added leaves and units. Branches remain child-first.
+    const owned=new Array(plan.all.length), touched=[];
+    const parents=new Array(plan.all.length), branches=[];
+    const direct=k=>own[k] && details[k].iv===details[k].own;
+    for (let k=plan.all.length-1;k>=0;k--) {
+      if (!coverage[k] || direct(k)) continue;
+      const root=main && plan.all[k].id===analysis;
+      const inputs=[], fixed=[];
+      if (!root) for (const child of children[k]) {
+        if (direct(child)) parents[child]=inputs;
+        else fixed.push(details[child].iv);
+      }
+      branches.push({d:details[k],root,inputs,fixed});
+    }
     // Resolve changed destinations once per pattern. Millions of slices
     // can reuse a handful of patterns. Keep the full assignment for undo.
     let target=ownedPatterns;
@@ -230,21 +252,30 @@
     for (let i=0; i<n; i++) {
       const u=units[i];
       if (dirty.own.size) {
-        owned.fill(null);
         const slices=main ? u.slices : u.projectionSlices;
         const batch=65536*3;
         for (let j=0; j<slices.length; j+=batch) {
           if (j) yield;
-          collect(slices,j,Math.min(j+batch,slices.length),target,owned);
+          collect(slices,j,Math.min(j+batch,slices.length),target,owned,touched);
         }
+        for (const k of touched) {
+          const d=details[k], iv=owned[k];
+          d.own[i]=iv;
+          if (direct(k)) {
+            d.ms[i]=lengthOf(iv)/1000;
+            parents[k]?.push(iv);
+          }
+          owned[k]=null;
+        }
+        touched.length=0;
       }
-      // The tree is parent-first. Consume child intervals before their parent.
-      for (let k=plan.all.length-1; k>=0; k--) {
-        const d=details[k];
-        if (own[k]) d.own[i]=owned[k] || EMPTY;
-        if (!coverage[k]) continue;
-        const iv=main && plan.all[k].id===analysis ? (u.L>0 ? [0,u.L] : EMPTY) :
-          children[k].length ? uniteAll([d.own[i],...children[k].map(child=>details[child].iv[i])]) : d.own[i];
+      for (const {d,root,inputs,fixed} of branches) {
+        if (!root) {
+          if (d.own[i].length) inputs.push(d.own[i]);
+          for (const cells of fixed) if (cells[i].length) inputs.push(cells[i]);
+        }
+        const iv=root ? (u.L>0 ? [0,u.L] : EMPTY) : uniteAll(inputs);
+        inputs.length=0;
         d.iv[i]=iv;
         d.ms[i]=lengthOf(iv)/1000;
       }
@@ -281,6 +312,7 @@
         else if (id!==tree.unit && members.length===1 && members[0].span) {
           result={key,...standalone(tree,index,members[0])};
           batch.push(result);
+          yield;
         } else {
           result={key,...(yield* assign(tree,index,id))};
           // A projection that gained children needs its first dense plan.
