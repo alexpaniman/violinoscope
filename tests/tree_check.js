@@ -104,6 +104,19 @@ test('a concurrent selection cannot reuse the scratch slots of a suspended long 
   assert.deepEqual([...u.cnt],[1,n/2,n/2]);
   assert.deepEqual([...u.self],[0,n/2,n/2]);
   assert.equal(u.slices.length,n*3);
+  // Both the paired clocks and the shared-clock fast path must be
+  // interruptible even if there is only one thread in the report.
+  for (const raw of [u.slices,u.slices.slice()]) {
+    let count=0,time=0;
+    const steps=index.jointSteps({...u,nestedFlow:false,projectionSlices:raw},(p,q,us)=>{
+      assert.equal(p,q);count++;time+=us;
+    });
+    assert.equal(steps.next().done,false);
+    assert.equal(count,65536);
+    X.tasks.finish(steps);
+    assert.equal(count,n);
+    assert.equal(time,n);
+  }
 });
 test('layout edits never change recorded unit fields', () => {
   const {T,X}=fixture();

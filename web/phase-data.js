@@ -12,16 +12,26 @@
     X.depthIdx = [];
     for (const p of X.parentIdx) X.depthIdx.push(p < 0 ? 0 : X.depthIdx[p] + 1);
     X.forgetPrepared?.();
-    X.project();
+    clearProjection();
   };
   // ---------------------------------------------------------------------------------------------------------
   // Factors belong to definitions, including hidden ones. Each analysis partitions its coverage; factors from
   // independent analyses multiply on their actual interval intersections.
 
-  let proj = null;
+  let proj = null, projectedKey='';
   X.scenarioOn = () => X.layout?.ready && X.layout.scenarioActive(S.factors);
   X.scenarioKey = () => X.layout?.ready ? X.layout.scenarioKey(S.factors) : '';
-  X.project = () => { proj = X.scenarioOn() ? X.layout.project(S.factors) : null; };
+  // The range card and selected-unit panel share the projection with the
+  // violins. Publish complete times only for the current factor settings.
+  function clearProjection() {proj=null;projectedKey='';}
+  function* projectSteps(key) {
+    if (key===projectedKey) return;
+    clearProjection();
+    if (!key) return;
+    proj=yield* X.layout.projectSteps(S.factors);
+    projectedKey=key;
+  }
+  X.project = () => X.tasks.finish(projectSteps(X.scenarioKey()));
   X.proj = () => proj;
   X.partMs = (i, k, measured) => (proj && !measured ? proj.col[i * X.NC + k] : data.measuredColumns[k].ms[i]);
   X.totalMs = (i, measured) => (proj && !measured ? proj.total[i] : data.units[i].ms);
@@ -214,11 +224,12 @@
   // Only a scenario edit preserves the measured series while preparing
   // a different distribution. The view can keep its factor input active.
   function signature(mode,linear) {
-    const vk=X.viewKey();
+    const vk=X.viewKey(), scenarioKey=X.scenarioKey();
     const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk]);
-    return {mode,linear,vk,measuredKey,key:measuredKey+'|'+X.scenarioKey()};
+    return {mode,linear,vk,measuredKey,scenarioKey,key:measuredKey+'|'+scenarioKey};
   }
-  function* prepareSteps({mode,linear,vk,measuredKey,key}) {
+  function* prepareSteps({mode,linear,vk,measuredKey,scenarioKey,key}) {
+    yield* projectSteps(scenarioKey);
     if (prepared.has(key)) return prepared.get(key);
     const view = X.unitsInView(true);
     const cols = X.columnsFor();
@@ -268,7 +279,8 @@
   }
   X.distributionRequest=(mode,linear)=>{
     const spec=signature(mode,linear);
-    if (prepared.has(spec.key)) return;
+    if (projectedKey!==spec.scenarioKey) clearProjection();
+    if (prepared.has(spec.key) && projectedKey===spec.scenarioKey) return;
     return {key:spec.key,measuredKey:spec.measuredKey,steps:()=>prepareSteps(spec)};
   };
   X.prepare=(mode,linear)=>X.tasks.finish(prepareSteps(signature(mode,linear)));

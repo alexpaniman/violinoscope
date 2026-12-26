@@ -57,6 +57,9 @@
       return {...task,label:previous ? 'Updating violins…' : 'Building violins…',
         refresh:!!previous,interactive:previous?.measuredKey===task.measuredKey};
     }
+    // History and imports can also change the factors outside Phases.
+    // Those views have no distribution build to prepare the shared clock.
+    X.project();
     if (S.view==='flame' && S.flame==='time') return {
       key:X.nav.model(),steps:()=>X.flame.timelineSteps(),label:'Preparing the time chart…'
     };

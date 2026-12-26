@@ -383,7 +383,6 @@
   // replace the measured layout, invalidate profiles or touch saved presets.
   const snapshot = () => ({layout:JSON.stringify(tree.state), factors:JSON.stringify([...factors()])});
   function applyFactors() {
-    X.project?.();
     X.emit('scenario');
   }
   function restore(value, previous) {
@@ -722,7 +721,8 @@
       else X.S.factors.set(id, f);
     }, 'what-if'),
     clearFactors: change(() => X.S?.factors.clear(), 'what-if'),
-    project: fs => whatIf().project(fs),
+    project: fs => X.tasks.finish(whatIf().projectSteps(fs)),
+    projectSteps: fs => whatIf().projectSteps(fs),
     scenarioKey: fs => whatIf().scenarioKey(fs),
     scenarioActive: fs => !!whatIf().scenarioKey(fs),
     breakdownSteps: () => whatIf().breakdownSteps(factors()),

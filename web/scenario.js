@@ -7,13 +7,18 @@
   // Each pattern has one main owner and at most one owner per projection.
   // Store only matches in the latter list. A complemented slot means that
   // an independent flow won the pattern and its time stays fixed.
-  function ownership(analyses, root, slot, count) {
+  function* ownership(analyses, root, slot, count) {
     const main = analyses.get(root), map = a => a.plan.all.map(n => slot.get(n.id));
     const owner = new Int32Array(count), primary = map(main);
-    for (let p=0; p<count; p++) owner[p] = primary[main.ownedPatterns[p]];
+    for (let p=0; p<count; p++) {
+      if (p && !(p&65535)) yield;
+      owner[p] = primary[main.ownedPatterns[p]];
+    }
     const offsets = new Uint32Array(count+1);
-    for (const [id,a] of analyses) if (id !== root)
+    for (const [id,a] of analyses) if (id !== root) {
       a.eachOwner((k,p) => { if (k >= 0) offsets[p+1]++; });
+      yield;
+    }
     for (let p=0; p<count; p++) offsets[p+1] += offsets[p];
     const other = new Int32Array(offsets[count]), cursor = offsets.slice();
     for (const [id,a] of analyses) if (id !== root) {
@@ -21,12 +26,13 @@
       a.eachOwner((k,p) => {
         if (k >= 0) other[cursor[p]++] = a.independentAt(p) ? ~slots[k] : slots[k];
       });
+      yield;
     }
     return {owner, offsets, other};
   }
 
   window.ViolinScenario = function ({tree, index, analyses, independent, columns}) {
-    const {units, patterns, routes, eachJointDuration} = index;
+    const {units, patterns, routes, jointSteps} = index;
     function entries(fs) {
       return [...fs].filter(([id, f]) =>
         tree.nodes.has(id) && Number.isFinite(f) && f >= 0 && f !== 1 && !independent(id));
@@ -38,7 +44,7 @@
     }
 
     let cached, allocation;
-    function project(fs) {
+    function* projectSteps(fs) {
       const key = scenarioKey(fs);
       if (cached?.key === key) return cached.value;
       const active = new Map(entries(fs));
@@ -49,11 +55,13 @@
       const effective = new Float64Array(ids.length);
       for (let k=0; k<ids.length; k++)
         effective[k] = (active.get(ids[k]) ?? 1) * (parents[k] < 0 ? 1 : effective[parents[k]]);
-      allocation ||= ownership(analyses, tree.unit, slot, patterns.length);
+      allocation ||= yield* ownership(analyses, tree.unit, slot, patterns.length);
       const {owner, offsets, other} = allocation;
       const projection = new Float64Array(patterns.length).fill(1);
-      for (let p=0; p<patterns.length; p++)
+      for (let p=0; p<patterns.length; p++) {
+        if (p && !(p&65535)) yield;
         for (let k=offsets[p]; k<offsets[p+1]; k++) if (other[k] >= 0) projection[p] *= effective[other[k]];
+      }
       const weight = (p,q) => effective[owner[p]] * projection[q];
 
       const targets = columns.map(c => isRest(c.id) ? ~slot.get(c.id.slice(6)) : slot.get(c.id));
@@ -71,9 +79,10 @@
           else own[k] += duration;
         }
       }
+      let work=0;
       for (let i=0; i<units.length; i++) {
         own.fill(0);
-        eachJointDuration(units[i], accumulate);
+        yield* jointSteps(units[i], accumulate);
         inclusive.set(own);
         for (let k=ids.length-1; k>0; k--) if (parents[k] >= 0) inclusive[parents[k]] += inclusive[k];
         total[i] = inclusive[0] / 1000;
@@ -81,6 +90,7 @@
           const target = targets[k];
           col[i * targets.length + k] = (target < 0 ? own[~target] : inclusive[target]) / 1000;
         }
+        if ((work+=units[i].ids.length+ids.length)>=65536) {work=0;yield;}
       }
       const value = {total, col, weight};
       cached = {key, value};
@@ -139,11 +149,11 @@
       const key = scenarioKey(fs);
       if (breakdownCache?.key === key) return breakdownCache;
       structure ||= yield* composition();
-      const {patternOwn} = structure, scenario = key ? project(fs) : null;
+      const {patternOwn} = structure, scenario = key ? yield* projectSteps(fs) : null;
       const rows = [];
       for (const u of units) {
         const row = new Map();
-        eachJointDuration(u, (p,q,us) => {
+        yield* jointSteps(u, (p,q,us) => {
           if (p < 0) return;
           const at = patternOwn[p];
           const duration = scenario ? us * scenario.weight(p,q) : us;
@@ -154,6 +164,6 @@
       }
       return (breakdownCache = {key, ...structure, rows});
     }
-    return {project, scenarioKey, breakdownSteps};
+    return {projectSteps, scenarioKey, breakdownSteps};
   };
 })();

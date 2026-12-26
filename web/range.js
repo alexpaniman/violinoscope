@@ -124,8 +124,9 @@
     const DOMH=clamp(184+(W-400)*.15+cardSize.extraHeight,72,room);
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
     const empty=!rc.all.left.length && !rc.all.right.length;
-    if (!empty) prepare(rc,limit);
-    picture.disabled=!!rc.pending || !!rc.error;
+    const waiting=X.scenarioOn() && !X.proj();
+    if (!empty && !waiting) prepare(rc,limit);
+    picture.disabled=waiting || !!rc.pending || !!rc.error;
     const AXY = DOM0 + DOMH + 13, Ht = AXY + 4;
     const out = [];
     const r = drag ? drag.range : S.range;
@@ -156,7 +157,7 @@
     const xOfUnit=i=>n1(xOfL(rc.log(data.units[i].ms)));
     out.push(rug(rc,w,xOfUnit,RUG0,RUG1,T));
     if (S.sel !== null) out.push(`<path d="M${xOfUnit(S.sel)} 0V${RUG1}" stroke="${T.sel}" stroke-width="2"/>`);
-    svg.setAttribute('aria-busy',String(!!rc.pending));
+    svg.setAttribute('aria-busy',String(waiting || !!rc.pending));
     if (rc.dom) {
       const domKey = `${W}|${DOMH}|${T.scheme}`;
       if (!rc.domSvg || rc.domSvg.key !== domKey) rc.domSvg = { key: domKey, svg: dominanceSvg(rc, xOfL, DOM0, DOMH, W).join('') };
@@ -514,7 +515,7 @@
   X.setRange = setRange;
 
   X.range = {
-    get preparing() { return !!RC?.pending; },
+    get preparing() { return !!RC?.pending || !!RC && X.scenarioOn() && !X.proj(); },
     init(update) { commit=update; wireCard(); },
     renderChip,
     render() {

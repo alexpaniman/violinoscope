@@ -104,9 +104,10 @@ async def main():
                 await page.evaluate("value=>TX.setFactor('parse',Number(value))",value)
                 assert await field.evaluate('el=>el===document.activeElement && !el.closest("[inert]")')
                 assert float(await field.input_value())==float(value)
-                assert await page.evaluate('TX.viewLoader.busy')
+                assert await page.evaluate('TX.viewLoader.busy && !TX.proj()')
             assert await page.evaluate('finishFactors()')==2
             assert await page.evaluate('!TX.viewLoader.busy && TX.violins.G.p===TX.prepare(TX.S.mode,TX.S.linear)')
+            assert await page.evaluate('TX.proj()===TX.layout.project(TX.S.factors)')
             assert await field.evaluate('el=>el===document.activeElement')
             await field.fill('invalid');await field.press('Enter')
             assert await field.is_visible()

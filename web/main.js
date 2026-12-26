@@ -60,9 +60,9 @@
     X.range.renderChip();
     renderNameChip();
     X.nav.syncOrder();
-    X.panel.render();
     syncControls();
     X.viewLoader.refresh();
+    X.panel.render();
     X.nav.place();
     if (S.view === 'violins') X.violins.render(opts);
     else if (S.view === 'flame') X.flame.render(opts);

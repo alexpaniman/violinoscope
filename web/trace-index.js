@@ -408,26 +408,37 @@
       }
     }
     // Direct self time equals pattern duration only for plain stacks.
-    function eachDuration(unit, main, visit) {
+    function eachDuration(unit, main, visit, first=0, end=Infinity) {
       if (unit.nestedFlow) {
-        for (let j=0; j<unit.ids.length; j++)
+        const stop=Math.min(end,unit.ids.length);
+        for (let j=first; j<stop; j++)
           if (unit.self[j]>0) visit(selfPatterns[unit.ids[j]],unit.self[j]);
       } else {
         const list=main ? unit.slices : unit.projectionSlices;
-        for (let j=0; j<list.length; j+=3) visit(list[j+2],list[j+1]-list[j]);
+        const stop=Math.min(3*end,list.length);
+        for (let j=3*first; j<stop; j+=3) visit(list[j+2],list[j+1]-list[j]);
+      }
+    }
+    // One sampled thread can contain the entire recording.
+    function* durationSteps(unit,main,visit) {
+      const count=unit.nestedFlow ? unit.ids.length : (main ? unit.slices : unit.projectionSlices).length/3;
+      for (let first=0;first<count;first+=65536) {
+        if (first) yield;
+        eachDuration(unit,main,visit,first,first+65536);
       }
     }
     // The endpoint sweep emits both clocks at the same boundaries inside
     // [0, L). Before or after that window only the raw projection exists.
     // Expose simultaneous owners to What-if without rebuilding intervals.
-    function eachJointDuration(unit, visit) {
+    function* jointSteps(unit, visit) {
       const {slices, projectionSlices:raw, L}=unit;
       if (slices===raw) {
-        eachDuration(unit,true,(p,us)=>visit(p,p,us));
+        yield* durationSteps(unit,true,(p,us)=>visit(p,p,us));
         return;
       }
       let j=0;
       for (let k=0; k<raw.length; k+=3) {
+        if (k && !(k&65535)) yield;
         const inside=raw[k]>=0 && raw[k+1]<=L;
         visit(inside ? slices[j+2] : -1,raw[k+2],raw[k+1]-raw[k]);
         if (inside) j+=3;
@@ -547,6 +558,6 @@
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
     return {addSteps, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
-      eachRoute, eachDuration, eachJointDuration};
+      eachRoute, eachDuration, durationSteps, jointSteps};
   };
 })();

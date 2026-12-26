@@ -7,7 +7,7 @@
 
   // These observations depend on the recording and the compared units.
   // They never depend on which selector currently owns an interval.
-  X.pickerSamples = function ({units,routes,patterns,eachDuration,eachRoute}) {
+  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,eachRoute}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -40,7 +40,7 @@
         const mark=r=>{recorded[r]=1;};
         for (const {i,weight} of samples) {
           const u=units[i];
-          eachDuration(u,main,(p,us)=>{
+          yield* visitDurations(u,main,(p,us)=>{
             duration[p]+=us*weight/1000;
             if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
           });
@@ -66,7 +66,7 @@
       const ids=new Id(offsets[patterns.length]), us=new Float64Array(ids.length);
       let work=0;
       for (const samples of reference) for (const {i} of samples) {
-        eachDuration(units[i],main,(p,t)=>{
+        yield* visitDurations(units[i],main,(p,t)=>{
           if (last[p]!==i+1) {last[p]=i+1;ids[--offsets[p]]=i;}
           us[offsets[p]]+=t;
         });
@@ -81,7 +81,7 @@
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
-    const {units,paths,routes,patterns,pickerIndex,observed,eachDuration}=index;
+    const {units,paths,routes,patterns,pickerIndex,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map();
     function availability(present,name) {
@@ -376,7 +376,7 @@
       };
       let work=0;
       for (const side of reference) for (const {i} of side) {
-        eachDuration(units[i],true,inspect);
+        yield* durationSteps(units[i],true,inspect);
         if (used.size===plan.ancestors.size) return state;
         if ((work+=units[i].ids.length)>=32768) {work=0;yield;}
       }
