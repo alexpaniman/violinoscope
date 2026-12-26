@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay offline report interactions with trusted Chromium mouse, wheel and keyboard input.
+"""Replay local report interactions with trusted mouse, wheel and keyboard input.
 
 The latency proxy runs from the event timestamp to the second animation frame.
 This includes handlers and an opportunity to paint. Edits also record the next
@@ -36,7 +36,8 @@ window.probe = {tasks:[], renderer:'unknown', steps:[], startupFrames:[]};
   }
   probe.frame=requestAnimationFrame(sample);
 }
-new PerformanceObserver(list=>{
+probe.hasLongTasks=PerformanceObserver.supportedEntryTypes.includes('longtask');
+if (probe.hasLongTasks) new PerformanceObserver(list=>{
   for (const task of list.getEntries()) {
     const step=probe.steps.findLast(mark=>mark.at<=task.startTime);
     probe.tasks.push({step:step?.label || 'startup',ms:Math.round(task.duration)});
@@ -155,6 +156,8 @@ def stats(values):
 
 
 async def memory(session):
+    if session is None:
+        return None
     await session.send('HeapProfiler.collectGarbage')
     result = await session.send('Runtime.getHeapUsage')
     return {k: round(result[k] / 2**20, 1)
@@ -486,19 +489,27 @@ async def exercise(page, args):
 
 async def run(pw, args, index):
     flags = {'default': [], 'canvas': ['--disable-webgl'], 'swiftshader': ARGS}
-    browser = await pw.chromium.launch(args=flags[args.renderer])
+    browser = await getattr(pw, args.engine).launch(args=flags[args.renderer])
     try:
+        # WebKit's offline emulation blocks file: navigation itself. Keep
+        # the file origin and fail the run on any web request.
         page = await browser.new_page(viewport={'width': 1500, 'height': 900},
-                                      device_scale_factor=args.density, offline=True)
+                                      device_scale_factor=args.density, offline=args.engine != 'webkit')
         page.set_default_timeout(12000)
         errors = []
+        if args.engine == 'webkit':
+            page.on('request', lambda r: errors.append('Unexpected web request') if r.url.startswith(('http:', 'https:')) else None)
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         await page.add_init_script(OBSERVE)
-        session = await page.context.new_cdp_session(page)
+        session = await page.context.new_cdp_session(page) if args.engine == 'chromium' else None
         begin = time.perf_counter()
         await page.goto(args.report.resolve().as_uri(), timeout=180000)
-        await page.wait_for_function(READY, timeout=180000)
+        await page.wait_for_function(f"""()=>{{
+          const error = document.querySelector('#load-error:not([hidden])');
+          if (error) throw Error(error.innerText);
+          return {READY};
+        }}""", timeout=180000)
         await page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
         elapsed = round(1000*(time.perf_counter()-begin), 1)
         frames = await page.evaluate('()=>{cancelAnimationFrame(probe.frame);return probe.startupFrames}')
@@ -510,17 +521,17 @@ async def run(pw, args, index):
             columns:TX.violins.G.n, index:TX.layout.stats(), roles:TX.S.side};
         }""")
         await page.wait_for_timeout(300)
-        startup = await page.evaluate('probe.tasks.splice(0).map(t=>t.ms)')
+        startup = await page.evaluate('probe.hasLongTasks ? probe.tasks.splice(0).map(t=>t.ms) : null')
         initial = await memory(session)
         print(f'Run {index} opened in {elapsed} ms, {info["index"]["paths"]} paths', file=sys.stderr, flush=True)
         await page.evaluate('probe.tasks.length=0')
         results, chosen, wide, streams, group = await exercise(page, args)
         await page.wait_for_timeout(150)
         assert not errors, errors
-        tasks = await page.evaluate('probe.tasks')
+        tasks = await page.evaluate('probe.hasLongTasks ? probe.tasks : null')
         return dict(browser=browser.version, report=info, openMs=elapsed,
                     startupFrameGapsMs=stats(frames),
-                    startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks],
+                    startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks] if tasks is not None else None,
                     longTasks=tasks, streams=streams,
                     initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide, group=group)
     finally:
@@ -541,6 +552,8 @@ async def main():
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')
     parser.add_argument('--group', metavar='QUERY', help='Select all root picker matches, group them and undo')
+    parser.add_argument('--engine', choices=('chromium', 'firefox', 'webkit'), default='chromium',
+                        help='Playwright browser. Heap measurements and renderer flags require Chromium.')
     parser.add_argument('--renderer', choices=('default', 'canvas', 'swiftshader'), default='default')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
@@ -552,6 +565,8 @@ async def main():
         parser.error('Use at least one run, two steps and one edit')
     if not math.isfinite(args.density) or args.density <= 0:
         parser.error('Choose a positive display density')
+    if args.engine != 'chromium' and args.renderer != 'default':
+        parser.error('Only Chromium supports --renderer overrides')
     async with async_playwright() as pw:
         runs = [await run(pw, args, j+1) for j in range(args.runs)]
     samples = defaultdict(list)
@@ -559,7 +574,7 @@ async def main():
         samples['open'].append(result['openMs'])
         for label, series in result['actionsMs'].items():
             samples[label].extend(series)
-    report = dict(renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
+    report = dict(engine=args.engine, renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
                   continuous=args.continuous,
                   steps=args.steps, edits=args.edits, query=args.query, group=args.group,
                   repeatPath=args.repeat_path, extended=args.extended,

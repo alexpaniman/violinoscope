@@ -60,3 +60,11 @@ class Workloads(unittest.TestCase):
             self.assertEqual(self.run_check('--p95', value).returncode, 2, value)
         self.data['summaryMs']['addViolinFull']['p95'] = float('nan')
         self.assertEqual(self.run_check().returncode, 2)
+
+    def test_comparisons_require_the_same_engine(self):
+        old = copy.deepcopy(self.data)
+        self.data['engine'] = 'chromium'
+        self.assertEqual(self.run_check(before=old).returncode, 0)
+        self.data['engine'] = 'webkit'
+        self.assertIn('WebKit 147', self.run_check().stdout)
+        self.assertIn('differ in engine', self.run_check(before=old).stderr)

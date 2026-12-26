@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check a generated report in Chromium; optionally compare attribution with another report.
+"""Check a generated report and optionally compare attribution with another report.
 
-Requires Playwright and Chromium. Report HTML is read-only. Checks compare stable
+Requires Playwright and the selected browser. Report HTML is read-only. Checks compare stable
 dataset/trace/span IDs, never row positions or display names.
 """
 import argparse
@@ -71,7 +71,7 @@ async def inspect(browser, path, preset=None, screenshot=None):
 
 async def run(args):
     async with async_playwright() as p:
-        browser = await p.chromium.launch(args=ARGS)
+        browser = await getattr(p, args.engine).launch(args=ARGS if args.engine == 'chromium' else [])
         audit, snapshot = await inspect(browser, args.report, args.preset, args.screenshot)
         compared = 0
         if args.compare:
@@ -95,6 +95,7 @@ async def run(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report', type=Path)
+    parser.add_argument('--engine', choices=('chromium', 'firefox', 'webkit'), default='chromium')
     parser.add_argument('--preset', type=Path)
     parser.add_argument('--compare', type=Path)
     parser.add_argument('--output', type=Path)

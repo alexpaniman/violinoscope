@@ -24,6 +24,7 @@ def conditions(data):
                                     'extended', 'steps', 'edits', 'query', 'group', 'repeatPath')}
     runs = data['runs']
     options['runs'] = len(runs)
+    options['engine'] = data.get('engine', 'chromium')
     options['actions'] = set(data['summaryMs'])
     for run in runs:
         report = run['report']
@@ -63,7 +64,8 @@ def check(data, before, limits):
         return ', '.join(sorted({run['report']['renderer'] or 'none' for run in result['runs']}))
 
     modes = (renderer(before) + ' to ' if before else '') + renderer(data)
-    print(f"Chromium {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes}")
+    engine = {'chromium': 'Chromium', 'webkit': 'WebKit', 'firefox': 'Firefox'}[current['engine']]
+    print(f"{engine} {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes}")
     title = f"{'Action':<27} {'N':>5} {'Median ms':>10} {'p95 ms':>10}"
     print(title + (f"{'Old p95':>10} {'Change ms':>11}" if before else ''))
     passed = True
