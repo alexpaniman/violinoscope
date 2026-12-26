@@ -195,7 +195,7 @@ cxx 1/7 2.002: 514 cpu-clock:u: b entry (/bin)
             for unit in (None, 'Sampled CPU', 'helper'):
                 args = SimpleNamespace(unit=unit, flow_attr='span.flow',
                                        parent_relation_attr='parent.relation', link_relation_attr='link.relation')
-                actual = [v for count, batch in input_traces(args, [path]) for v in batch]
+                actual = [v for _, count, batch in input_traces(args, [('perf',[path],False)]) for v in batch]
                 expected = []
                 for trace in (spans[:4],spans[4:]):
                     expected.extend(trace_units(args, {s['id']:s for s in trace}))
@@ -212,7 +212,7 @@ cxx 1/7 2.002: 514 cpu-clock:u: b entry (/bin)
             path.write_text('cxx 3/7 0.003: 1000 cpu-clock:u: a Sampled CPU (/bin)\n')
             args = SimpleNamespace(unit='Sampled CPU', flow_attr='span.flow',
                                    parent_relation_attr='parent.relation')
-            sizes = [len(rec['tree']) for _, batch in input_traces(args,[str(path)]) for _,rec,_ in batch]
+            sizes = [len(rec['tree']) for _, _, batch in input_traces(args,[('perf',[str(path)],False)]) for _,rec,_ in batch]
             self.assertEqual(sizes,[2,1])
 
     def test_named_perf_units_keep_sample_clock_and_thread_labels(self):

@@ -98,6 +98,40 @@ class Portable(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"ds":"Override"', (self.folder/'violinoscope.html').read_text())
 
+    def test_fragmented_trace_joins_by_recording_without_crossing_datasets(self):
+        def fragment(name, span, dataset):
+            resource = {'attributes':[{'key':'dataset.name','value':{'stringValue':dataset}}]}
+            data = {'resourceSpans':[{'resource':resource, 'scopeSpans':[{'spans':[span]}]}]}
+            (self.folder/name).write_text(json.dumps(data))
+
+        child = {**self.root, 'name':'Child', 'spanId':'2222222222222222', 'parentSpanId':self.root['spanId']}
+        fragment('one.jsonl', self.root, 'Left')
+        fragment('two.jsonl', child, 'Left')
+        fragment('other.jsonl', self.root, 'Right')
+        for inputs in [('two.jsonl','other.jsonl','one.jsonl'), ('*.jsonl',),
+                       ('Left=one.jsonl','Right=other.jsonl','Left=two.jsonl'),
+                       ('Left=one.jsonl','two.jsonl','other.jsonl')]:
+            with self.subTest(inputs=inputs):
+                result = self.run_cli(*inputs, '--unit', 'Request')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                chunks = []
+                summary,_ = read_report(self.folder/'violinoscope.html',chunks.append)
+                self.assertEqual([u['ds'] for u in summary['units']], ['Left', 'Right'])
+                self.assertEqual([len(t['rows']) for t in chunks[0]['trees']], [10, 5])
+                self.assertEqual(chunks[0]['names'], ['Request','Child'])
+
+    def test_services_in_one_recording_share_a_trace(self):
+        child = {**self.root, 'name':'Child', 'spanId':'2222222222222222', 'parentSpanId':self.root['spanId']}
+        resources = [{'resource':{'attributes':[{'key':'service.name','value':{'stringValue':service}}]},
+                      'scopeSpans':[{'spans':[span]}]} for service,span in [('db',child),('web',self.root)]]
+        (self.folder/'services.json').write_text(json.dumps({'resourceSpans':resources}))
+        result = self.run_cli('services.json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        chunks = []
+        summary,_ = read_report(self.folder/'violinoscope.html',chunks.append)
+        self.assertEqual([u['ds'] for u in summary['units']], ['web'])
+        self.assertEqual(chunks[0]['names'], ['Request','Child'])
+
     def test_reject_wrong_unit_and_corrupt_lines(self):
         (self.folder/'spans.json').write_text(json.dumps(self.doc))
         (self.folder/'wrong.json').write_text(json.dumps({'unit':'Other','layout':{'v':4}}))
@@ -131,7 +165,7 @@ class Portable(unittest.TestCase):
         spans = [span('B', 'x'), span('A', 'x'), span('A', 'y'), span('B', 'z'),
                  span('B', 'x', 7), span('C', 'w'), span('A', 'x', 9)]
         for size in (1, 2, 3, 7, 100):
-            result = list(grouped_traces(iter(spans), batch_size=size))
+            result = list(grouped_traces(((s['trace'],s) for s in spans), batch_size=size))
             self.assertEqual([(t, list(rows), n) for t, rows, n in result],
                              [('B', ['x', 'z'], 3), ('A', ['x', 'y'], 3), ('C', ['w'], 1)])
             self.assertEqual(result[0][1]['x'], spans[4])

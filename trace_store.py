@@ -37,7 +37,7 @@ class BlockStore:
 
 
 def grouped_traces(stream, batch_size=50000):
-    """Yield (trace ID, spans by ID, input count), one complete trace at a time.
+    """Group (recording and trace key, span) pairs without retaining all spans.
 
     Preserve the position of the first observation of each span and the value
     of the last, including duplicates on opposite sides of a batch boundary.
@@ -51,10 +51,10 @@ def grouped_traces(stream, batch_size=50000):
         batch.clear()
 
     with BlockStore() as store:
-        for n, span in enumerate(stream, 1):
+        for n, (key, span) in enumerate(stream, 1):
             if span['end'] < span['start']:
                 raise ValueError(f"Span {span['id']} ends before it starts")
-            batch[span['trace']].append(span)
+            batch[key].append(span)
             if n % batch_size == 0:
                 flush(store)
         if not fragments:

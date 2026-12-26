@@ -98,6 +98,7 @@ def from_jaeger_trace(trace):
             'name': s.get('operationName', ''), 'start': start, 'end': start + int(s.get('duration', 0)) * 1000,
             'attrs': tags, 'error': error, 'message': tags.get('otel.status_description', ''),
             'dataset': tags.get('dataset.name') or trace.get('processes', {}).get(s.get('processID'), {}).get('serviceName'),
+            'recording': tags.get('dataset.name'),
             # OpenTracing FOLLOWS_FROM does not require the predecessor to finish.
             'links': [(r['spanID'].lower(), 'reference') for r in s.get('references', []) if r.get('refType') == 'FOLLOWS_FROM'],
         }
@@ -121,6 +122,7 @@ def spans_from_document(doc, relation_attr="link.relation", source='', chrome_do
                 for s in ss.get('spans', []):
                     span = from_otlp_span(s, relation_attr)
                     span["dataset"] = resource.get("dataset.name") or resource.get("service.name")
+                    span["recording"] = resource.get("dataset.name")
                     yield span
     elif isinstance(doc, dict) and 'data' in doc and isinstance(doc['data'], list):
         for trace in doc['data']:
@@ -339,27 +341,43 @@ def sampled_units(args, root, rows):
     yield root, rec, [root]
 
 
-def input_traces(args, paths):
-    """Yield the span count and candidate units for each trace in one input."""
-    if paths and all(map(is_perf, paths)) and args.unit in (None, 'Sampled CPU'):
-        # A perf trace belongs to one source file and thread. It already has
-        # parent-first calls, and all its attributes live on the thread root.
-        # There are no cross-file fragments or links to reassemble.
-        sources = {}
-        for path in paths:
-            sources.setdefault(os.path.realpath(path), path)
-        for source, path in sources.items():
-            with input_file(path) as stream:
-                for root, rows in perf_profiles(stream, source):
-                    yield len(rows), sampled_units(args, root, rows)
-                    del rows
+def input_spans(args, sources):
+    """Join fragments by recording, even when separate arguments name it.
+
+    A service name labels an otherwise unnamed unit. It cannot partition a
+    distributed trace since its parent and child may be different services.
+    """
+    for fallback, paths, explicit in sources:
+        if paths is None:
+            stream = fetch_jaeger(args.jaeger, args.service, args.operation, args.lookback, args.limit)
+        else:
+            stream = (s for path in paths for s in read_file(path, args.link_relation_attr))
+        for span in stream:
+            recording = span.pop('recording', None)
+            if explicit:
+                span['dataset'] = recording = fallback
+            yield (recording or fallback, span['trace']), span
+
+
+def input_traces(args, sources):
+    """Yield the recording, span count and candidate units of each complete trace."""
+    if args.unit in (None, 'Sampled CPU') and all(paths and all(map(is_perf, paths)) for _, paths, _ in sources):
+        # A sampled thread belongs to one source file. There are no
+        # cross-file fragments, so keep its compact, parent-first rows.
+        seen = set()
+        for fallback, paths, _ in sources:
+            for path in paths:
+                source = os.path.realpath(path)
+                if (fallback, source) in seen:
+                    continue
+                seen.add((fallback, source))
+                with input_file(path) as stream:
+                    for root, rows in perf_profiles(stream, source):
+                        yield fallback, len(rows), sampled_units(args, root, rows)
+                        del rows
         return
-    if paths is None:
-        stream = fetch_jaeger(args.jaeger, args.service, args.operation, args.lookback, args.limit)
-    else:
-        stream = (s for path in paths for s in read_file(path, args.link_relation_attr))
-    for _, spans, count in grouped_traces(stream):
-        yield count, trace_units(args, spans)
+    for (recording, _), spans, count in grouped_traces(input_spans(args, sources)):
+        yield recording, count, trace_units(args, spans)
 
 
 def input_sources(args):
@@ -391,62 +409,63 @@ def collect(args, trees):
     records, failures = [], []
     unit_names = Counter()
     seen_units = set()
-    for fallback, paths, explicit in input_sources(args):
-        n_spans = n_traces = units = 0
-        for count, candidates in input_traces(args, paths):
-            n_spans += count
-            n_traces += 1
-            for root, rec, context in candidates:
-                trace_id = root['trace']
-                text = first_attr(context, args.text_attr) if args.text_attr else None
-                text = text if isinstance(text, str) else ''
-                label_value = first_attr(context, args.label_attr) if args.label_attr else None
-                label_value = str(label_value) if label_value is not None else ''
-                if args.skip_label and re.search(args.skip_label, label_value):
-                    continue
-                group, label = None, label_value or None
-                if not label and root['attrs'].get('trace.format'):
-                    label = first_attr(context, 'job.name') or fallback
-                label_source = label_value if args.label_attr else text
-                if label_regex and label_source:
-                    m = label_regex.search(label_source)
-                    if m:
-                        group, label = m.groupdict().get('group'), m.groupdict().get('label')
-                if args.skip_text and re.search(args.skip_text, text or ''):
-                    continue
-                if args.group_by.startswith('attr:'):
-                    value = first_attr(context, args.group_by[5:])
-                    group = str(value) if value is not None else None
-                elif args.group_by == 'dataset':
-                    group = None
-                fp = fingerprint(text) if text else ''
-                dataset = fallback if explicit else root.get('dataset') or fallback
-                key = (dataset, trace_id, root['id'])
-                if key in seen_units:
-                    continue
-                seen_units.add(key)
-                units += 1
-                unit_names[root['name']] += 1
-                base = {'dataset': dataset, 'group': group or dataset, 'label': label or (fp[:8] or root['id'][:8]),
-                        'match': label or fp or None,
-                        'sampled': root['attrs'].get('profile.kind') == 'sampled_cpu',
-                        'trace': trace_id, 'span': root['id'], 'fp': fp}
-                if root['error']:
-                    failures.append(dict(base, reason=rec['reason']))
-                    continue
-                tree = rec.pop('tree')
-                # Only flow starts need a global pass for lane assignment.
-                rec['flows'] = [(i, name, start, dur) for i, (name, parent, start, dur, flags) in enumerate(tree)
-                                if parent >= 0 and flags & 1]
-                rec['block'] = trees.append([tree, rec.pop('links')])
-                del tree
-                rec.update(base)
-                cpu = root['attrs'].get(args.cpu_attr) if args.cpu_attr else None
-                rec['cpu_ms'] = cpu / 1000 if isinstance(cpu, (int, float)) else None
-                if args.with_text:
-                    rec['text'] = text[:TEXT_LIMIT]
-                records.append(rec)
-        print(f'{fallback}: {n_spans} spans, {n_traces} traces, {units} units', file=sys.stderr)
+    counts = defaultdict(Counter)
+    for fallback, count, candidates in input_traces(args, input_sources(args)):
+        totals = counts[fallback]
+        totals['spans'] += count
+        totals['traces'] += 1
+        for root, rec, context in candidates:
+            trace_id = root['trace']
+            text = first_attr(context, args.text_attr) if args.text_attr else None
+            text = text if isinstance(text, str) else ''
+            label_value = first_attr(context, args.label_attr) if args.label_attr else None
+            label_value = str(label_value) if label_value is not None else ''
+            if args.skip_label and re.search(args.skip_label, label_value):
+                continue
+            group, label = None, label_value or None
+            if not label and root['attrs'].get('trace.format'):
+                label = first_attr(context, 'job.name') or fallback
+            label_source = label_value if args.label_attr else text
+            if label_regex and label_source:
+                m = label_regex.search(label_source)
+                if m:
+                    group, label = m.groupdict().get('group'), m.groupdict().get('label')
+            if args.skip_text and re.search(args.skip_text, text or ''):
+                continue
+            if args.group_by.startswith('attr:'):
+                value = first_attr(context, args.group_by[5:])
+                group = str(value) if value is not None else None
+            elif args.group_by == 'dataset':
+                group = None
+            fp = fingerprint(text) if text else ''
+            dataset = root.get('dataset') or fallback
+            key = (dataset, trace_id, root['id'])
+            if key in seen_units:
+                continue
+            seen_units.add(key)
+            totals['units'] += 1
+            unit_names[root['name']] += 1
+            base = {'dataset': dataset, 'group': group or dataset, 'label': label or (fp[:8] or root['id'][:8]),
+                    'match': label or fp or None,
+                    'sampled': root['attrs'].get('profile.kind') == 'sampled_cpu',
+                    'trace': trace_id, 'span': root['id'], 'fp': fp}
+            if root['error']:
+                failures.append(dict(base, reason=rec['reason']))
+                continue
+            tree = rec.pop('tree')
+            # Only flow starts need a global pass for lane assignment.
+            rec['flows'] = [(i, name, start, dur) for i, (name, parent, start, dur, flags) in enumerate(tree)
+                            if parent >= 0 and flags & 1]
+            rec['block'] = trees.append([tree, rec.pop('links')])
+            del tree
+            rec.update(base)
+            cpu = root['attrs'].get(args.cpu_attr) if args.cpu_attr else None
+            rec['cpu_ms'] = cpu / 1000 if isinstance(cpu, (int, float)) else None
+            if args.with_text:
+                rec['text'] = text[:TEXT_LIMIT]
+            records.append(rec)
+    for name, totals in counts.items():
+        print(f"{name}: {totals['spans']} spans, {totals['traces']} traces, {totals['units']} units", file=sys.stderr)
     if not records:
         sys.exit(f'no units found: no span is named {args.unit!r}' if args.unit else 'no units found')
     root_names = set(unit_names)
