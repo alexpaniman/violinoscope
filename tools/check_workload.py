@@ -9,12 +9,20 @@ from pathlib import Path
 def read(path):
     data = json.loads(path.read_text())
     runs = data['runs']
-    if not runs or not data['summaryMs']:
+    if not runs or not isinstance(data['summaryMs'], dict) or not data['summaryMs']:
         raise ValueError(f'No measurements in {path}')
     for action, sample in data['summaryMs'].items():
-        if not (sample['n'] > 0 and 0 <= sample['p50'] <= sample['p95'] < math.inf):
+        if not (type(sample['n']) is int and sample['n'] > 0 and
+                0 <= sample['p50'] <= sample['p95'] <= sample.get('max', sample['p95']) < math.inf):
             raise ValueError(f'Invalid measurement for {action} in {path}')
     return data
+
+
+def plot_size(plot):
+    # Subpixel rounding at the end of a scroll can differ between runs.
+    # Require the same amount of content and the same requested distance.
+    if plot is not None:
+        return plot['columns'], plot['points'], plot['travel']
 
 
 def conditions(data):
@@ -27,12 +35,15 @@ def conditions(data):
     options['engine'] = data.get('engine', 'chromium')
     options['startClock'] = data.get('startClock', 'event')
     options['memoryEvery'] = data.get('memoryEvery', 0)
-    options['actions'] = set(data['summaryMs'])
+    options['actions'] = {name: None if data['continuous'] else sample['n']
+                          for name, sample in data['summaryMs'].items()}
     for run in runs:
         report = run['report']
+        group = run['group']
         actual = dict(browser=run['browser'], spans=report['spans'], units=report['units'],
                       columns=report['columns'], roles=report['roles'], paths=report['index']['paths'],
-                      chosen=run['paths'], grouped=run['group'] and run['group']['paths'])
+                      chosen=run['paths'], wide=plot_size(run.get('wide')),
+                      grouped=group and (group['paths'], group['selectors'], plot_size(group)))
         for key, value in actual.items():
             if options.setdefault(key, value) != value:
                 raise ValueError(f'Inconsistent {key} across runs')

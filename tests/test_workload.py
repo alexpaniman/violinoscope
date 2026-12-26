@@ -61,6 +61,33 @@ class Workloads(unittest.TestCase):
         self.data['summaryMs']['addViolinFull']['p95'] = float('nan')
         self.assertEqual(self.run_check().returncode, 2)
 
+    def test_group_and_scroll_comparisons_require_equivalent_work(self):
+        self.data['group'] = 'Parse'
+        for run in self.data['runs']:
+            run['group'] = dict(paths=20, selectors=3, columns=7, points=140, travel=0)
+            run['wide'] = dict(columns=77, points=800, travel=2000, end=1999.9)
+        old = copy.deepcopy(self.data)
+        for run in old['runs']:
+            run['wide']['end'] = 2000
+        self.assertEqual(self.run_check(before=old).returncode, 0)
+        for key, field in [('group', 'selectors'), ('group', 'columns'), ('wide', 'points'), ('wide', 'travel')]:
+            with self.subTest(key=key, field=field):
+                changed = copy.deepcopy(old)
+                for run in changed['runs']:
+                    run[key][field] += 1
+                self.assertEqual(self.run_check(before=changed).returncode, 2)
+
+    def test_invalid_summaries_and_missing_samples(self):
+        self.data['continuous'] = False
+        old = copy.deepcopy(self.data)
+        old['summaryMs']['addViolin']['n'] = 1
+        self.assertEqual(self.run_check(before=old).returncode, 2)
+        for invalid in [dict(n=1.5, p50=1, p95=1), dict(n=1, p50=1, p95=2, max=1)]:
+            self.data['summaryMs']['addViolin'] = invalid
+            self.assertEqual(self.run_check().returncode, 2)
+        self.data['summaryMs'] = [1]
+        self.assertEqual(self.run_check().returncode, 2)
+
     def test_comparisons_require_the_same_engine(self):
         old = copy.deepcopy(self.data)
         self.data['engine'] = 'chromium'
