@@ -39,13 +39,8 @@
 
   X.phaseColors = function ({units=[], routes=[], patterns, mainId, analyses=new Map(), visible}={}) {
     const main = analyses.get(mainId);
-    const mapOwners = a => {
-      const parts=a.plan.all.map(n=>visible(n.id));
-      const source=a.ownedPatterns, colors=new Int32Array(source.length);
-      for (let p=0;p<source.length;p++) colors[p]=source[p]<0 ? -1 : parts[source[p]];
-      return colors;
-    };
-    const mainColors=main && mapOwners(main), projections=[];
+    const mainParts=main?.plan.all.map(n=>visible(n.id)), projections=[];
+    const mainPart=p=>mainParts?.[main.ownedPatterns[p]] ?? -1;
     for (const [id,a] of analyses) if (id!==mainId && a.hasIndependent)
       projections.push({analysis:a, parts:a.plan.all.map(n=>visible(n.id)), flows:new Map()});
     const flowRoutes=projections.length ? new Int32Array(routes.length) : null;
@@ -74,7 +69,7 @@
       if (flows.has(route)) return flows.get(route);
       const slices = route < 0 ? units[i].slices : units[i].projectionSlices, out = [];
       for (let j=0;j<slices.length;j+=3) {
-        const p=slices[j+2], color=route < 0 ? mainColors[p] : projectionColor(p,route);
+        const p=slices[j+2], color=route < 0 ? mainPart(p) : projectionColor(p,route);
         if (color < 0) continue;
         const n=out.length;
         if (n && out[n-1]===color && out[n-2]===slices[j]) out[n-2]=slices[j+1];
@@ -96,13 +91,13 @@
     // when it covers consecutive samples.
     function sampleMain(i,firstTime,step,target,start,stop) {
       const list=units[i]?.slices;
-      if (!list || !mainColors) { target.fill(-1,start,stop); return; }
+      if (!list || !mainParts) { target.fill(-1,start,stop); return; }
       for (let x=start;x<stop;) {
         const time=firstTime+(x-start)*step, j=firstRun(list,time);
         if (j>=list.length) { target.fill(-1,x,stop); break; }
         const covered=list[j]<=time, edge=list[j+(covered ? 1 : 0)];
         const next=Math.min(stop,Math.max(x+1,start+Math.ceil((edge-firstTime)/step)));
-        const part=covered ? mainColors[list[j+2]] : -1;
+        const part=covered ? mainPart(list[j+2]) : -1;
         if (next===x+1) target[x]=part; else target.fill(part,x,next);
         x=next;
       }
@@ -132,6 +127,6 @@
       return [...mix].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([part,us])=>
         (part<0 ? 'Unassigned' : X.data.columns[part].label)+' · '+X.fmtMs(us/1000));
     }
-    return {visit,sampleMain,accumulate,describe,mainPart:p=>mainColors?.[p] ?? -1};
+    return {visit,sampleMain,accumulate,describe,mainPart};
   };
 })();

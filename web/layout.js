@@ -207,8 +207,7 @@
   }
   // A split report can show the first raw spans before the other chunks arrive.
   let colors=X.phaseColors();
-  let visiblePathOwners = new Int32Array(0),
-    visibleRouteOwners = new Int32Array(0);
+  let partOfRoute=()=>-1;
   function displayColumns(includeClosed = false) {
     const cols = [];
     function visitChildren(owner, parent, depth, second) {
@@ -283,23 +282,15 @@
     for (const c of cols) c.family = familyOf(c.id);
     const partition = [...cols.slice(0,N1).map(c => c.label), 'Under no violin'];
     const measuredColumns = cols.map(c=>nodeData(c.id));
-    const at = new Map(cols.map((c,k)=>[c.id,k]));
-    visibleRouteOwners = new Int32Array(routes.length).fill(-1);
-    visiblePathOwners = new Int32Array(paths.length).fill(-1);
-    const main = plans.get(rootKey());
-    for (const r of routes) {
-      if ((r.id&16383)===0) yield;
-      let id = main.owners[r.id];
-      while (id && !at.has(id)) id = modelParent(id);
-      const k = at.get(id) ?? -1;
-      visibleRouteOwners[r.id] = k;
-      if (r.path >= 0 && !r.independent) visiblePathOwners[r.path] = k;
-    }
-    function visibleOwner(id) {
-      if (at.has(V.rest(id))) return at.get(V.rest(id));
-      while (id && !at.has(id)) id=modelParent(id);
-      return at.get(id) ?? -1;
-    }
+    // The plan already knows every route's owner. Only configured nodes
+    // need a second mapping to the closest visible ancestor. Parents come
+    // first. "Rest" colors exclusive time, never an entire recorded call.
+    const at = new Map(cols.map((c,k)=>[c.id,k])), visible=new Map();
+    for (const id of tree.nodes.keys())
+      visible.set(id,at.get(id) ?? visible.get(modelParent(id)) ?? -1);
+    const {owners}=plans.get(rootKey());
+    partOfRoute=r=>visible.get(owners[r]) ?? -1;
+    const visibleOwner=id=>at.get(V.rest(id)) ?? visible.get(id) ?? -1;
     colors=X.phaseColors({units,routes,patterns,mainId:rootKey(),analyses:analysisCache,visible:visibleOwner});
     return {columns:cols,partition,measuredColumns};
   }
@@ -697,9 +688,9 @@
     path: (p) => paths[p],
     pathsOf: (i) => units[i],
     pathOfRow: (i,r) => routes[units[i]?.rowRoute[r]]?.path,
-    partOfPath: (p) => visiblePathOwners[p] ?? -1,
+    partOfPath: (p) => partOfRoute(paths[p]?.mainRoute),
     get colors() { return colors; },
-    partOfRow: (i, r) => visibleRouteOwners[units[i]?.rowRoute[r]] ?? -1,
+    partOfRow: (i, r) => partOfRoute(units[i]?.rowRoute[r]),
     setFactor: change((id, f) => {
       if (!tree.nodes.has(id) || !Number.isFinite(f) || f < 0 || !X.S) return;
       if (f === 1) X.S.factors.delete(id);
