@@ -7,16 +7,47 @@
   const { $, clamp } = X;
   const MIN_WINDOW_MS = 1e-4;
   const shortScreen = matchMedia('(max-height:380px)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const stripHeight = () => shortScreen.matches ? 26 : 40;
+  const fitSlot = 46;
 
-  let M = null, canvas, anim = 0, drawn = 0;
+  let M = null, canvas, drawn = 0;
   // Only the time views need display coordinates. Before first opening
   // them, remember jumps as unit IDs, including the ones Back can visit.
   const back = [], jumps = [], historyLimit=40;
   const viewId=()=>X.viewKey()+'|'+S.timeline;
   let jumpView;
 
-  X.nav = {};
+  // Time and merged profiles use independent windows. Both interpolate the
+  // center linearly and the width in log space, then land on the exact bounds.
+  function windowMotion() {
+    let frame;
+    function cancel() {
+      if (frame!==undefined) cancelAnimationFrame(frame);
+      frame=undefined;
+    }
+    function move(from,to,update) {
+      cancel();
+      if (!from || reducedMotion.matches || (from[0]===to[0] && from[1]===to[1])) {
+        update(to,false);
+        return;
+      }
+      const start=performance.now();
+      const startCenter=(from[0]+from[1])/2, endCenter=(to[0]+to[1])/2;
+      const width=Math.log(from[1]-from[0]), delta=Math.log(to[1]-to[0])-width;
+      function step(now) {
+        const t=clamp((now-start)/220,0,1);
+        if (t===1) {frame=undefined;update(to,false);return;}
+        const e=1-(1-t)**3, half=Math.exp(width+delta*e)/2, center=startCenter+(endCenter-startCenter)*e;
+        frame=requestAnimationFrame(step);
+        update([center-half,center+half],true);
+      }
+      frame=requestAnimationFrame(step);
+    }
+    return {move,cancel};
+  }
+  const motion=windowMotion();
+  X.nav = {windowMotion};
   let chosenOrder=false, orderView;
   X.nav.savedOrder = () => chosenOrder ? S.timeline : X.meta.timeline || S.timeline;
   X.nav.syncOrder = () => {
@@ -34,9 +65,9 @@
   const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
   const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
   X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
-  // The controls have the same gutters as the overview and remain
-  // measurable while the strip is hidden during a cold view build.
-  X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,$('controls').clientWidth,stripHeight());
+  // The controls stay measurable while the strip is hidden during a cold
+  // profile build. Reserve the same space here as in place() for Fit.
+  X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,Math.max(1,$('controls').clientWidth-fitSlot),stripHeight());
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
   // A new set starts on all of it, or on the selected compilation.
@@ -59,7 +90,7 @@
     });
     if (!units.length) { dMin = 0; dMax = 1; }
     // A pending zoom uses the old coordinate system, including its dataset bounds.
-    cancelAnimationFrame(anim);
+    motion.cancel();
     const previous = M;
     M = { key, viewKey, units, pos, start, runs: fold.runs, gaps: fold.gaps, breaks: fold.breaks, boundaries:fold.boundaries, dMin, dMax };
     if (same) {
@@ -123,23 +154,15 @@
     const m = model(), whole = m.dMax - m.dMin || 1;
     const span = clamp(d1 - d0, Math.max(whole * 1e-8, MIN_WINDOW_MS), whole * 1.05);
     const a = clamp(d0, m.dMin - whole * 0.025, m.dMax + whole * 0.025 - span), to = [a, a + span];
-    cancelAnimationFrame(anim);
     const from = S.tw;
     if (opts && opts.push && from && (Math.abs(from[0] - to[0]) > span * 1e-3 || Math.abs(from[1] - to[1]) > span * 1e-3)) {
       back.push(from.slice());
       if (back.length > historyLimit) back.shift();
     }
-    if (!(opts && opts.animate) || !from) { S.tw = to; changed(opts); return; }
-    const start = performance.now();
-    const step = (now) => {
-      const k = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - k, 3);
-      const wa = from[1] - from[0], wb = to[1] - to[0], w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
-      const ca = (from[0] + from[1]) / 2, cb = (to[0] + to[1]) / 2, c = ca + (cb - ca) * e;
-      S.tw = k < 1 ? [c - w / 2, c + w / 2] : to;
-      if (k < 1) anim = requestAnimationFrame(step);
-      changed(k < 1 ? { animating: true } : opts);
-    };
-    anim = requestAnimationFrame(step);
+    motion.move(opts?.animate && from,to,(bounds,animating)=>{
+      S.tw=bounds;
+      changed(animating ? {animating:true} : opts);
+    });
   };
   function changed(opts) {
     X.emit('window', opts || {});
@@ -157,12 +180,12 @@
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
   };
-  X.nav.fitAll = () => { const [a, b] = all(); X.nav.set(a, b, { animate: true, push: true }); };
+  X.nav.fitAll = () => move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
     chosenOrder=true;
     if (mode===S.timeline) return;
-    cancelAnimationFrame(anim);
+    motion.cancel();
     S.timeline = mode;
     model();
     X.render();
@@ -186,6 +209,10 @@
     el.hidden = !shown() || X.viewLoader.busy;
     if (el.hidden) return;
     const c = $('controls');
+    // Keep both drag handles reachable even when zoomed into the far
+    // right of a narrow chart. Setup has its own Fit in the graph header.
+    $('ov-fit').hidden=S.view==='setup';
+    el.style.marginRight=S.view==='setup' ? '' : fitSlot+'px';
     el.style.top = `${c.offsetTop + c.offsetHeight + 12}px`;
     draw();
   }
@@ -225,13 +252,11 @@
     marker.style.display=selected ? '' : 'none';
     if (selected) marker.setAttribute('x',Math.round(xOf(m.start[S.sel])));
     const [d0, d1] = current(), a = xOf(d0), b = xOf(d1);
-    // All, while zoomed in on time; Esc goes back to where it was before.
-    const zoomed = !heavy() && (a > 0.5 || b < w - 0.5);
-    $('ov-nav').hidden = !zoomed;
     before.setAttribute('width',clamp(a,0,w));
     after.setAttribute('x',clamp(b,0,w));
     after.setAttribute('width',clamp(w-b,0,w));
     const showFrame=a>.5 || b<w-.5;
+    $('ov-fit').disabled=Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
     frame.style.display=showFrame ? '' : 'none';
     if (showFrame) {
       frame.setAttribute('x',Math.max(0,a)+.75);
@@ -267,8 +292,8 @@
     canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
       if (drag?.id===e.pointerId) drag=null;
     };
-    canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
-    $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
+    canvas.addEventListener('dblclick',X.nav.fitAll);
+    $('ov-fit').onclick=X.nav.fitAll;
     // Rebuilding display coordinates touches every unit. Coalesce arrivals
     // for both time views. The final layout event always paints immediately.
     let update;

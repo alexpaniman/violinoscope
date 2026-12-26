@@ -216,6 +216,16 @@ async def main():
                 assert await page.locator('#prof-modes [data-prof=callees]').inner_text()=='Callees'
                 anchor=await page.evaluate('TX.flame.profileModel().focus || null')
                 original=await page.evaluate('TX.flame.heavyWindow()')
+                if mode=='flame':
+                    await page.emulate_media(reduced_motion='reduce')
+                    assert await page.evaluate('()=>{TX.flame.setHeavyWindow(.25,.75,true);return TX.flame.heavyWindow()}')==[.25,.75]
+                    await page.locator('#ov-fit').click()
+                    assert await page.evaluate('TX.flame.heavyWindow()')==original
+                    await page.keyboard.press('Escape')
+                    assert await page.evaluate('TX.flame.heavyWindow()')==[.25,.75]
+                    await page.keyboard.press('Escape')
+                    assert await page.evaluate('TX.flame.heavyWindow()')==original
+                    await page.emulate_media(reduced_motion='no-preference')
                 target='Right' if mode in ('flame','callers') else 'Alpha'
                 pt=await bar_point(page,target)
                 # Single click selects without zooming or changing the focused root.

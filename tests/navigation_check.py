@@ -174,6 +174,21 @@ async def main():
             }""")
             paints,x,width,full,repaint,theme=mini
             assert (paints,repaint,theme)==(0,1,3) and abs(x-(full*.25+.75))<1e-5 and abs(width-(full*.5-1.5))<1e-5,mini
+            # A jump to the current bounds still reveals the requested unit.
+            # Neither it nor a reduced-motion jump schedules intermediate frames.
+            assert await page.evaluate("""()=>{
+              const events=[], w=TX.nav.win().slice(), focus={unit:TX.nav.model().units[0],row:0};
+              TX.on('window',e=>events.push(e));
+              TX.nav.set(...w,{animate:true,push:true,focus});
+              return events.length===1 && events[0].focus===focus && TX.nav.win().every((x,k)=>x===w[k]);
+            }""")
+            await page.emulate_media(reduced_motion='reduce')
+            full=await page.evaluate('TX.nav.win().slice()')
+            assert await page.evaluate('()=>{TX.nav.set(100,200,{animate:true});return TX.nav.win()}')==[100,200]
+            await page.locator('#ov-fit').click()
+            assert await page.evaluate('TX.nav.win()')==full
+            await page.wait_for_function("document.querySelector('#ov-fit').disabled")
+            await page.emulate_media(reduced_motion='no-preference')
             for mode, selector in [('chart','#flame-canvas'),('waterfall','#timeline')]:
                 await page.evaluate('m=>TX.go("timeline",m)', mode)
                 full = await page.evaluate('TX.nav.win().slice()')

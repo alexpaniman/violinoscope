@@ -25,6 +25,7 @@
   let timeline=null, profile=null;
   let win = null;            // the stretch on screen, in display units: the shared one by time, heavyWin in left heavy
   let heavyWin = { d0: 0, d1: 1 }, heavyBack = [];
+  const motion=X.nav.windowMotion();
   const focused = () => S.tab === 'profile' && ['callers', 'callees'].includes(S.prof);
   const profileKey = () => (S.tab === 'profile' && S.prof === 'compare') ? 'compare' : focused() ? `${S.prof}|${S.profileRoot}` : 'flame';
   let scrollY = 0, dirty = 0, hot = null, spanHi = null, pendingFocus = null;
@@ -149,7 +150,7 @@
   const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),profileKey(),S.sel,profileUnit()]);
   function* profileSteps(key) {
     if (profile?.key!==key) {
-      cancelAnimationFrame(anim);
+      motion.cancel();
       hot=null;
       profile=yield* mergeHeavy();
       profile.key=key;
@@ -195,34 +196,23 @@
   // ---------------------------------------------------------------------------------------------------------
   // The window.
 
-  // Everything: all of the time shown, or all of the merged chart.
-  function fit(animate) {
-    if (S.flame === 'heavy') setWindow(0, heavyExtent(), animate);
-    else X.nav.fitAll();
-  }
   function heavyExtent() {
     return profileModel().extent;
   }
 
   // By time the shared stretch moves, and both views follow; left heavy has its own.
-  let anim = 0;
   function setWindow(d0, d1, animate, remember = animate) {
     if (S.flame === 'time') { X.nav.set(d0, d1, { animate, push: animate }); return; }
-    cancelAnimationFrame(anim);
-    if (remember && (d0 !== heavyWin.d0 || d1 !== heavyWin.d1)) { heavyBack.push([heavyWin.d0, heavyWin.d1]); if (heavyBack.length > 100) heavyBack.shift(); }
-    if (!animate) { heavyWin = { d0, d1 }; request(); X.nav.draw(); return; }
-    const a = { ...heavyWin }, start = performance.now();
-    const step = (now) => {
-      const k = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - k, 3);
-      // Glide in log space for the width, so zooming feels even.
-      const wa = a.d1 - a.d0, wb = d1 - d0, w = Math.exp(Math.log(wa) + (Math.log(wb) - Math.log(wa)) * e);
-      const ca = (a.d0 + a.d1) / 2, cb = (d0 + d1) / 2, c = ca + (cb - ca) * e;
-      heavyWin = { d0: c - w / 2, d1: c + w / 2 };
-      paint();
+    const from=[heavyWin.d0,heavyWin.d1];
+    if (remember && (d0!==from[0] || d1!==from[1])) {
+      heavyBack.push(from);
+      if (heavyBack.length>100) heavyBack.shift();
+    }
+    motion.move(animate && from,[d0,d1],([d0,d1])=>{
+      heavyWin={d0,d1};
+      if (animate) paint(); else request();
       X.nav.draw();
-      if (k < 1) anim = requestAnimationFrame(step);
-    };
-    anim = requestAnimationFrame(step);
+    });
   }
 
   function zoomAt(px, factor) {
@@ -948,7 +938,7 @@
     else if (k === 's') zoomAt(W / 2, 1.25);
     else if (k === 'a') pan(-(W - LEFT - RIGHT) * 0.15);
     else if (k === 'd') pan((W - LEFT - RIGHT) * 0.15);
-    else if (k === 'f') fit(true);
+    else if (k === 'f') X.nav.fitAll();
     else return false;
     return true;
   }
@@ -982,7 +972,7 @@
       profile=null;
       if (S.view === 'flame') request();
     },
-    modeChanged() { cancelAnimationFrame(anim); hot=null; scrollY=0; },
+    modeChanged() { motion.cancel(); hot=null; scrollY=0; },
     // For the overview strip in left heavy.
     drawMini, heavyExtent,
     heavyWindow() { return [heavyWin.d0, heavyWin.d1]; },
