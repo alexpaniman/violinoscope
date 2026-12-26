@@ -137,6 +137,54 @@ async def rename_cases(browser, folder, errors):
     await page.close()
 
 
+async def interrupted_search(browser, folder, errors):
+    """A delayed lookup cannot select stale rows or change a closed draft."""
+    page=await opened(browser,(folder/'report.html').as_uri(),errors)
+    await page.evaluate("""()=>{
+      TX.S.side.C='off'; TX.go('setup');
+      const {batch}=TX.tasks, resume=TX.yieldTask, waiting=[];
+      window.holdSearch=()=>{
+        TX.tasks.batch=()=>({done:false});
+        TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
+      };
+      window.finishSearch=async()=>{
+        TX.tasks.batch=batch; TX.yieldTask=resume;
+        // Complete the current request first, then release all stale jobs.
+        while (waiting.length) {waiting.pop()();await resume();}
+      };
+    }""")
+    await page.wait_for_function('!TX.setup.preparing')
+    await page.evaluate('holdSearch()')
+    await page.fill('#setup-find','Request / Common')
+    await page.press('#setup-find','Enter')
+    await page.fill('#setup-find','"Old"')
+    await page.press('#setup-find','Enter')
+    assert await page.get_attribute('#setup-paths','aria-busy')=='true'
+    assert await page.is_hidden('#setup-actions')
+    await page.evaluate('finishSearch()')
+    assert await page.input_value('#setup-name')=='Old'
+    assert await page.locator('.setup-path-row').count()==1
+    assert await page.inner_text('#setup-count')=='1 path'
+    await page.click('#setup-destination')
+    await page.get_by_role('option').first.wait_for()
+    await page.evaluate('holdSearch()')
+    await page.fill('#setup-search','New')
+    await page.press('#setup-search','Enter')
+    assert await page.get_attribute('#setup-options','aria-busy')=='true'
+    await page.press('#setup-search','Escape')
+    await page.evaluate('finishSearch()')
+    assert not await page.evaluate('TX.setup.dirty')
+    await page.evaluate('holdSearch()')
+    await page.fill('#setup-find','Request / Common')
+    await page.click('[data-tab=violins]')
+    await page.evaluate('finishSearch()')
+    assert not await page.evaluate('TX.setup.preparing')
+    await page.click('#open-setup')
+    assert await page.input_value('#setup-name')=='Old'
+    assert await page.input_value('#setup-find')=='Request / Common'
+    await page.close()
+
+
 async def missing_layout(browser, folder, errors):
     """A missing preset name has a recovery path. A recorded zero is still a match."""
     page=await opened(browser,(folder/'report.html').as_uri(),errors)
@@ -918,6 +966,7 @@ async def run():
             }""")
             assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
             await rename_cases(browser, folder, errors)
+            await interrupted_search(browser, folder, errors)
             await missing_layout(browser, folder, errors)
             await download_cases(browser, folder, errors)
             await grouped_cases(browser, folder, errors)

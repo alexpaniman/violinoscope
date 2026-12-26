@@ -5,7 +5,7 @@ const source=name=>fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8');
 const window={TX:{}};
 vm.runInNewContext(source('tasks'),{window});
 vm.runInNewContext(source('rows'),{window});
-const {ordered,rail,sortSteps,indexOrder}=window.TX.rows;
+const {ordered,orderedSteps,rail,sortSteps,indexOrder}=window.TX.rows;
 const {finish}=window.TX.tasks;
 let seed=111;
 const rand=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296*n)|0;
@@ -30,7 +30,10 @@ for (const n of [200,8193,31000,101011]) {
   const values=Array.from({length:n},(_,i)=>({id:i,name:'Call '+i,value:rand(970)}));
   for (const cmp of [(a,b)=>a.id-b.id,(a,b)=>b.id-a.id,(a,b)=>a.value-b.value || a.name.localeCompare(b.name)]) {
     const expected=values.slice().sort(cmp);
-    const list=ordered(values.slice(),cmp);
+    const steps=orderedSteps(values.slice(),cmp,43,113);
+    if (n>30000) assert.equal(steps.next().done,false);
+    const list=finish(steps);
+    assert.deepEqual(list.slice(43,113),expected.slice(43,113));
     for (const i of [0,n-10,...Array.from({length:75},()=>rand(n))]) {
       assert.equal(list.indexOf(expected[i]),i);
       assert.equal(list.at(i),expected[i]);

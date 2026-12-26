@@ -29,45 +29,53 @@
   // A virtual list normally only needs its first screen. Partition large
   // inputs by rank, then sort each requested block once. The caller owns
   // the array and provides a total order, including a unique tie breaker.
-  function ordered(items,compare) {
+  // A new query can prepare its first visible ranks in batches. The
+  // partially partitioned array stays private until that window is ready.
+  function* orderedSteps(items,compare,first=0,end=0) {
     if (items.length<=8192) return items.sort(compare);
     const root={}, maxDepth=2*Math.ceil(Math.log2(items.length));
-    function prepare(node,lo,hi,from,to,depth) {
+    let visited=0;
+    function* prepare(node,lo,hi,from,to,depth) {
       if (node.done || from>=hi || to<=lo) return;
       if (!node.split) {
         if (hi-lo>1024 && depth<maxDepth) {
           const pivot=[items[lo],items[(lo+hi)>>>1],items[hi-1]].sort(compare)[1];
           let i=lo, j=hi-1;
           while (i<=j) {
-            while (compare(items[i],pivot)<0) i++;
-            while (compare(items[j],pivot)>0) j--;
+            while (compare(items[i],pivot)<0) {i++;if (!(++visited&16383)) yield;}
+            while (compare(items[j],pivot)>0) {j--;if (!(++visited&16383)) yield;}
             if (i<=j) {
               const tmp=items[i];items[i++]=items[j];items[j--]=tmp;
+              if (!(++visited&16383)) yield;
             }
           }
           if (i>lo && i<hi) {node.split=i;node.left={};node.right={};}
         }
         // Also bounds work on adversarially ordered inputs.
         if (!node.split) {
-          const block=items.slice(lo,hi).sort(compare);
-          for (let k=0;k<block.length;k++) items[lo+k]=block[k];
+          const block=yield* sortSteps(items.slice(lo,hi),compare);
+          for (let k=0;k<block.length;k++) {
+            items[lo+k]=block[k];
+            if (!(++visited&16383)) yield;
+          }
           node.done=true;
           return;
         }
       }
-      prepare(node.left,lo,node.split,from,to,depth+1);
-      prepare(node.right,node.split,hi,from,to,depth+1);
+      yield* prepare(node.left,lo,node.split,from,to,depth+1);
+      yield* prepare(node.right,node.split,hi,from,to,depth+1);
     }
+    if (end>first) yield* prepare(root,0,items.length,first,end,0);
     return {
       length:items.length,
       slice(from,to) {
-        prepare(root,0,items.length,from,to,0);
+        X.tasks.finish(prepare(root,0,items.length,from,to,0));
         return items.slice(from,to);
       },
       at(i) {
         if (i<0) i+=items.length;
         if (i<0 || i>=items.length) return;
-        prepare(root,0,items.length,i,i+1,0);
+        X.tasks.finish(prepare(root,0,items.length,i,i+1,0));
         return items[i];
       },
       indexOf(value) {
@@ -86,6 +94,7 @@
       },
     };
   }
+  const ordered=(items,compare)=>X.tasks.finish(orderedSteps(items,compare));
   // Takes ownership of span IDs or chart bars and returns the sorted array,
   // which can be different. Both native runs and the merging are stable.
   function* sortSteps(ids,compare) {
@@ -133,5 +142,5 @@
     }
     return yield* sortSteps(ids,compare);
   }
-  X.rows={rail,ordered,sortSteps,indexOrder};
+  X.rows={rail,ordered,orderedSteps,sortSteps,indexOrder};
 })();

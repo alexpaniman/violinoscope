@@ -7,6 +7,15 @@
   const dialog=$('setup-choices'), destination=$('setup-destination');
   const input=$('setup-search'), list=$('setup-options'), more=$('setup-more'), pageSize=40;
   let trigger=destination, results=[], active, accept, first, matches, option, empty;
+  let pendingIndex, pendingEnter;
+  const search=X.tasks.latest(busy=>{
+    list.setAttribute('aria-busy',String(busy));
+    if (!busy) return;
+    more.hidden=true;
+    input.removeAttribute('aria-activedescendant');
+    list.innerHTML='<p>Searching…</p>';
+    place();
+  });
   function place() {
     const rect=trigger.getBoundingClientRect();
     const below=innerHeight-rect.bottom-12, above=rect.top-12;
@@ -43,10 +52,20 @@
   }
   function filter() {
     const q=input.value.trim().toLowerCase();
-    results=matches(q);
-    page(0);select(0);
+    pendingIndex=0;
+    pendingEnter=false;
+    results=[];
+    search.run(matches(q),found=>{
+      if (!dialog.matches(':popover-open')) return;
+      results=found.results;
+      if (trigger===destination) empty=found.available ? 'No matching destination.' :
+        'No other branch here matches. Select a longer chain or enter a full path.';
+      page(0);select(pendingIndex);
+      if (pendingEnter) choose(active);
+    });
   }
   function close() {
+    search.cancel();
     if (dialog.matches(':popover-open')) dialog.hidePopover();
   }
   function choose(i) {
@@ -56,10 +75,15 @@
   }
   input.oninput=filter;
   input.onkeydown=e=>{
-    if (e.key==='Enter') choose(active);
-    else if (e.key==='ArrowDown' || e.key==='ArrowUp') select(active+(e.key==='ArrowDown'?1:-1));
-    else if (e.key==='PageUp' || e.key==='PageDown') select(active+(e.key==='PageDown'?pageSize:-pageSize));
-    else return;
+    if (e.key==='Enter') {
+      if (search.busy) pendingEnter=true;
+      else choose(active);
+    } else {
+      const step={ArrowDown:1,ArrowUp:-1,PageDown:pageSize,PageUp:-pageSize}[e.key];
+      if (!step) return;
+      if (search.busy) pendingIndex=Math.max(0,pendingIndex+step);
+      else select(active+step);
+    }
     e.preventDefault();
   };
   dialog.onkeydown=e=>{
@@ -80,7 +104,7 @@
     const shown=dialog.matches(':popover-open');
     trigger.setAttribute('aria-expanded',String(shown));
     if (shown) {filter();input.focus({preventScroll:true});}
-    else {matches=option=accept=null;results=[];list.replaceChildren();}
+    else {search.cancel();matches=option=accept=null;results=[];list.replaceChildren();}
   });
   window.addEventListener('resize',()=>{if (dialog.matches(':popover-open')) place();});
   for (const el of [$('setup'),destination.closest('.setup-editor')]) el.addEventListener('scroll',close,{passive:true});
@@ -100,22 +124,16 @@
   }
   function destinations(graph,selection,merge) {
     prepare(destination,merge);
-    // Same-name destinations first. Within each set use the same descending
-    // duration order as the path browser, including subpixel destinations.
-    const name=selection.at(-1).name;
-    const base=selection[0].depth, choices=X.setupModel.destinations(graph,selection);
-    const order=(a,b)=>Number(b.name===name)-Number(a.name===name) || X.setupModel.byDuration(a,b);
-    matches=q=>{
-      const hits=q && X.setupModel.matching(graph.nodes,q,base);
-      return X.rows.ordered(q ? choices.filter(n=>hits[n.index]) : choices.slice(),order);
-    };
+    const base=selection[0].depth;
+    matches=X.setupModel.destinationSearch(graph,selection);
     option=(node,q)=>'<span>'+highlightMatch(X.setupModel.display(node.path.slice(base)),q)+
       '</span><span class="setup-side" data-fill="'+node.mask+'">'+esc(X.setupModel.presence[node.mask])+'</span>';
-    empty=choices.length?'No matching destination.':'No other branch here matches. Select a longer chain or enter a full path.';
   }
   function names(choices,use) {
     prepare($('setup-use-name'),use);
-    matches=q=>q ? choices.filter(c=>c.name.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)) : choices;
+    matches=function* (q) {
+      return {results:q ? choices.filter(c=>c.name.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)) : choices};
+    };
     option=({name,label},q)=>'<span>'+highlightMatch(name,q)+
       (label===name?'':'<br><small>'+highlightMatch(label,q)+'</small>')+'</span>';
     empty='No matching layout name.';

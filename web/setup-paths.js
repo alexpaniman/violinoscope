@@ -8,13 +8,18 @@
   const body=document.createElement('div');
   panel.appendChild(body);
   const height=36;
-  let model, choose, items=[], results=[], only, searchOnly=false, selected=null, cursor=0, rendered;
-  let sort='total', ascending=false;
+  let model, choose, results=[], only, searchOnly=false, selected=null, cursor=0, rendered;
+  let sort='total', ascending=false, nextAction;
+  const search=X.tasks.latest(busy=>{
+    panel.inert=busy;
+    panel.setAttribute('aria-busy',String(busy));
+    if (busy) $('setup-count').textContent='Searching…';
+  });
   const rail=()=>X.rows.rail(results.length,height,panel.clientHeight);
   const time=(n,i)=>n.mask & (1<<i) ? X.fmtUs((i ? n.right : n.left)/1000) : '–';
   const label=n=>n.label ??= display(n.path);
   function paint() {
-    if (!model || X.S.view!=='setup') return;
+    if (!model || search.busy || X.S.view!=='setup') return;
     const {first,end,top}=rail().frame(panel.scrollTop,3);
     if (rendered?.first===first && rendered.end===end && rendered.top===top) return;
     rendered={first,end,top};
@@ -33,23 +38,31 @@
     if (rows.length && !body.querySelector('[tabindex="0"]')) body.firstElementChild.tabIndex=0;
     if (focused && rows.length) body.querySelector('[tabindex="0"]').focus({preventScroll:true});
   }
-  function filter(autoSelect) {
+  // Keep the search field live while older rows are inert. Keyboard
+  // actions belong to this query and cannot carry over to another one.
+  function whenReady(action) {
+    if (search.busy) nextAction=action;
+    else action();
+  }
+  function filter(autoSelect,reveal) {
     const value=input.value.trim();
     if (!value) searchOnly=false;
     const narrow=value ? searchOnly : only;
-    const {hits,exact}=value ? X.setupModel.search(model,value) : {};
-    const filtered=!hits && !narrow ? items.slice() : items.filter(n=>(!narrow || n.mask!==3) && (!hits || hits[n.index]));
-    results=X.rows.ordered(filtered,X.setupModel.durationOrder(sort,ascending));
-    const match=exact ? results.indexOf(exact) : -1;
-    cursor=Math.max(0,match);
-    const track=rail();
-    body.style.height=track.size+'px';
-    panel.scrollTop=track.offset(cursor);rendered=null;
+    nextAction=autoSelect ? match=>{if (match) choose(match,true);} : null;
     unmatched.setAttribute('aria-pressed',String(narrow));
     all.setAttribute('aria-pressed',String(!narrow));
-    $('setup-count').textContent=X.fmtInt(results.length);
-    paint();
-    if (autoSelect && match>=0) choose(exact,true);
+    const compare=X.setupModel.durationOrder(sort,ascending);
+    search.run(X.setupModel.pathRows(model,value,narrow,compare,reveal),page=>{
+      ({results,cursor}=page);
+      const track=rail();
+      body.style.height=track.size+'px';
+      panel.scrollTop=track.offset(cursor);rendered=null;
+      $('setup-count').textContent=X.fmtInt(results.length)+(results.length===1 ? ' path' : ' paths');
+      paint();
+      const action=nextAction;
+      nextAction=null;
+      action?.(page.match);
+    });
   }
   function show(onlyUnmatched) {
     if (input.value.trim()) searchOnly=onlyUnmatched;
@@ -62,6 +75,7 @@
       const active=button.dataset.sort===sort, label=button.dataset.label;
       const next=active && !ascending ? 'shortest' : 'longest';
       button.setAttribute('aria-pressed',String(active));
+      if (active) panel.setAttribute('aria-label','Paths by '+label+', '+(ascending?'shortest':'longest')+' first');
       button.dataset.direction=active ? ascending ? '↑' : '↓' : '';
       button.title='Sort by '+label+', '+next+' first. Durations include child calls.';
       button.setAttribute('aria-label',active ? label+', '+(ascending?'shortest':'longest')+' first' : 'Sort by '+label);
@@ -76,8 +90,9 @@
     filter(false);
   };
   function release() {
+    search.cancel();nextAction=null;
     model=rendered=selected=null;
-    items=results=[];
+    results=[];
   }
   function bind(graph,review,onChoose,name) {
     if (name) {
@@ -89,7 +104,7 @@
       return;
     }
     model=graph;choose=onChoose;
-    items=graph.items;
+    const items=graph.items;
     // The groups on the two sides can come from the same input dataset.
     // Show the actual fill names here and the rule's input in the editor.
     const visible=X.unitsInView(true).groups;
@@ -111,9 +126,9 @@
     $('setup-paths').parentElement.dataset.sides=names[0] ? names[1] ? 'both' : 'left' : 'right';
     if (!review.paired) sort='total';
     const heading=(field,text,label)=>'<button type="button" data-sort="'+field+'" data-label="'+esc(label)+
-      '" aria-controls="setup-paths"><span>'+esc(text)+'</span></button>';
-    columns.innerHTML='<span><span class="setup-results">Paths <span id="setup-count"></span> · </span>'+
-      heading('total','Total duration','Total duration')+'</span>'+
+      '" aria-controls="setup-paths"><span>'+esc(text)+(field==='total' ? '<span class="setup-duration"> duration</span>' : '')+'</span></button>';
+    columns.innerHTML='<span><span id="setup-count" role="status"></span> · '+
+      heading('total','Total','Total duration')+'</span>'+
       names.map((name,i)=>'<span>'+(review.paired ? heading(i?'right':'left',titles[i],name+' duration') :
         esc(name || '–'))+'</span>').join('');
     sortLabels();
@@ -126,18 +141,19 @@
     filter(false);
   }
   function highlight(n) {
+    if (n!==selected) nextAction=null;
     selected=n;
+    if (search.busy) return;
     for (const el of body.querySelectorAll('[data-i]')) el.setAttribute('aria-pressed',String(results.at(+el.dataset.i)===n));
   }
   function reveal(n) {
-    let i=results.indexOf(n);
+    const i=search.busy ? -1 : results.indexOf(n);
     if (i<0) {
       input.value='';
       if (n.mask===3) only=false;
-      filter(false);
-      i=results.indexOf(n);
+      filter(false,n);
+      return;
     }
-    if (i<0) return;
     cursor=i;
     panel.scrollTop=rail().reveal(i,panel.scrollTop);
     rendered=null;paint();
@@ -159,18 +175,25 @@
   }
   $('setup-jump-find').onclick=focusSearch;
   function focusMatch() {
-    if (!items.length) return;
+    if (!model?.items.length) return;
     // Never guess a caller when a name occurs in multiple branches.
-    if (results.length!==1) return focusSearch();
-    focus(0);
-    choose(results.at(0),false);
+    whenReady(()=>{
+      if (results.length!==1) return focusSearch();
+      focus(0);
+      choose(results.at(0),false);
+    });
   }
   // Begin a search across all paths. The user can then narrow the results
   // without losing the query, including when searching for a recorded alias.
   input.oninput=()=>filter(true);
   input.onkeydown=e=>{
-    if (e.key==='Enter' && results.length) {e.preventDefault();choose(results.at(cursor),true);}
-    if (e.key==='ArrowDown' && results.length) {e.preventDefault();focus(0);}
+    if (e.key!=='Enter' && e.key!=='ArrowDown') return;
+    e.preventDefault();
+    whenReady(()=>{
+      if (!results.length || document.activeElement!==input) return;
+      if (e.key==='Enter') choose(results.at(cursor),true);
+      else focus(0);
+    });
   };
   panel.addEventListener('scroll',()=>X.schedule(paint),{passive:true});
   new ResizeObserver(()=>X.schedule(paint)).observe(panel);
@@ -189,7 +212,7 @@
   };
   function returnToList() {
     input.closest('.setup-browse').scrollIntoView({block:'start'});
-    if (results.length) focus(cursor);
+    whenReady(()=>{if (results.length) focus(cursor);});
   }
-  X.setupPaths={bind,highlight,reveal,focusMatch,reset,release,returnToList};
+  X.setupPaths={bind,highlight,reveal,focusMatch,reset,release,returnToList,get preparing(){return search.busy;}};
 })();

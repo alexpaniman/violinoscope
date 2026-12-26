@@ -46,11 +46,12 @@
     };
   }
   // Parents precede children. Propagate matching paths to descendants.
-  function matching(nodes,q,first=0) {
+  function* matching(nodes,q,first=0) {
     const hits=new Uint8Array(nodes.length);
     const match=(q.includes('/') || q.includes('\\')) && pathMatcher(q);
     const progress=match && new Uint32Array(nodes.length);
     for (const n of nodes) {
+      if ((n.index&8191)===8191) yield;
       if (n.depth<first) continue;
       if (hits[n.parent.index]) {hits[n.index]=1;continue;}
       // The row shows the literal name. Also accept escaped paths copied
@@ -59,7 +60,7 @@
       if (name.includes(q)) {hits[n.index]=1;continue;}
       if (!match) continue;
       const k=n.depth===first ? 0 : match(progress[n.parent.index],' / ');
-      progress[n.index]=match(k,escapeName(name));
+      progress[n.index]=match(k,name.includes('/') || name.includes('\\') ? escapeName(name) : name);
       if (progress[n.index]===q.length) hits[n.index]=1;
     }
     return hits;
@@ -67,24 +68,32 @@
   // Search the original call tree at most once per translated dataset.
   // Renaming a parent can change hundreds of thousands of descendants.
   // Do not materialize or cache a full path string for each one.
-  function search(graph,value) {
+  function* search(graph,value) {
+    let visited=0;
     // Quoted names address the span itself, wherever it was called.
     // Keep literal slashes and internal quotes, including in an old name.
     if (value.length>=2 && value[0]==='"' && value.at(-1)==='"') {
       const name=value.slice(1,-1), hits=new Uint8Array(graph.nodes.length);
-      for (const n of graph.items) if (n.name===name) hits[n.index]=1;
+      for (const n of graph.items) {
+        if (!(++visited&16383)) yield;
+        if (n.name===name) hits[n.index]=1;
+      }
       for (const {recording,renamed,targets} of graph.aliases) {
-        for (const i of renamed) if (recording.nodes[i].name===name) hits[targets[i].index]=1;
+        for (const i of renamed) {
+          if (!(++visited&16383)) yield;
+          if (recording.nodes[i].name===name) hits[targets[i].index]=1;
+        }
       }
       return {hits};
     }
-    const q=value.toLowerCase(), hits=matching(graph.nodes,q);
+    const q=value.toLowerCase(), hits=yield* matching(graph.nodes,q);
     const path=q.includes('/') && parsePath(value);
     let exact=path && graph.find(path);
     for (const {recording,renamed,targets} of graph.aliases) {
-      const raw=matching(recording.nodes,q);
+      const raw=yield* matching(recording.nodes,q);
       const source=path && recording.find(path);
       for (const i of renamed) {
+        if (!(++visited&16383)) yield;
         if (raw[i]) hits[targets[i].index]=1;
         if (i===source?.index && !exact?.mask) exact=targets[i];
       }
@@ -102,6 +111,28 @@
       sign*(a[side]-b[side]) || a.index-b.index;
   }
   const byDuration=durationOrder('total',false);
+  // Determine the requested path's rank in the same pass as filtering.
+  // A pasted full path can land far below the initial viewport.
+  function* pathRows(graph,value,narrow,compare,reveal) {
+    if (!value && !narrow && !reveal) {
+      const results=yield* X.rows.orderedSteps(graph.items.slice(),compare,0,64);
+      return {results,cursor:0,match:null};
+    }
+    const {hits,exact}=value ? yield* search(graph,value) : {};
+    const target=reveal || exact;
+    let found=false, rank=0, visited=0;
+    const rows=[];
+    for (const n of graph.items) {
+      if (!(++visited&16383)) yield;
+      if ((narrow && n.mask===3) || (hits && !hits[n.index])) continue;
+      rows.push(n);
+      if (n===target) found=true;
+      else if (target && compare(n,target)<0) rank++;
+    }
+    const cursor=found ? rank : 0;
+    const results=yield* X.rows.orderedSteps(rows,compare,Math.max(0,cursor-32),cursor+64);
+    return {results,cursor,match:found ? target : null};
+  }
   function* graph(review,suggest) {
     const {nodes,find,counts}=review,items=[];
     // Keep an entry for a zero-duration observation. Ignore paths that
@@ -170,14 +201,33 @@
   }
   // The graph is in preorder. Reuse the ancestor at the selected depth
   // for its whole branch instead of climbing a deep stack for every row.
-  function destinations(graph,selection) {
+  function* destinations(graph,selection) {
     const choices=[];
-    let branch;
+    let branch, visited=0;
     for (const {node} of graph.chart.rects) {
+      if (!(++visited&16383)) yield;
       if (node.depth<=selection[0].depth) branch=node;
       if (canMerge(selection,node,branch)) choices.push(node);
     }
     return choices;
+  }
+  // Same-name destinations first, then duration. Cache the allowed
+  // branches for this selection across changes to the search field.
+  function destinationSearch(graph,selection) {
+    const name=selection.at(-1).name;
+    const compare=(a,b)=>Number(b.name===name)-Number(a.name===name) || byDuration(a,b);
+    let choices;
+    return function* (q) {
+      choices ||= yield* destinations(graph,selection);
+      const hits=q && (yield* matching(graph.nodes,q,selection[0].depth));
+      const rows=[];
+      let visited=0;
+      for (const n of choices) {
+        if (!(++visited&16383)) yield;
+        if (!hits || hits[n.index]) rows.push(n);
+      }
+      return {results:yield* X.rows.orderedSteps(rows,compare,0,64),available:choices.length};
+    };
   }
   function configFor(config,id) {
     return Object.hasOwn(config,id) ? config[id] : {};
@@ -259,5 +309,5 @@
     if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,byDuration,durationOrder,display,caption,parsePath,matching,search,presence,chain,canMerge,destinations,move,strict,configFor,put,compare};
+  X.setupModel={graph,durationOrder,display,caption,parsePath,matching,pathRows,presence,chain,canMerge,destinationSearch,move,strict,configFor,put,compare};
 })();

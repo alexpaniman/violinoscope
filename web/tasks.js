@@ -26,5 +26,28 @@
     }
     return result.value;
   }
-  X.tasks={finish,batch,prepare};
+  // An input may change again before its previous search is ready. Do
+  // small searches inline and let only the current iterator publish.
+  function latest(setBusy) {
+    let active;
+    function cancel() {
+      if (!active) return;
+      active=null;
+      setBusy(false);
+    }
+    async function run(steps,publish) {
+      const first=X.tasks.batch(steps);
+      if (first.done) {cancel();publish(first.value);return;}
+      active=steps;
+      setBusy(true);
+      try {
+        const result=await prepare(steps,()=>active!==steps,first);
+        if (active===steps) {cancel();publish(result);}
+      } finally {
+        if (active===steps) cancel();
+      }
+    }
+    return {run,cancel,get busy(){return !!active;}};
+  }
+  X.tasks={finish,batch,prepare,latest};
 })();

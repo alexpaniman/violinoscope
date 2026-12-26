@@ -19,7 +19,10 @@
   function status() {
     if (!X.layout.ready) return;
     const active=X.alignment.spec, fills=X.viewKey();
-    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=requestedName=null;showLoading(false);}
+    if (X.S.view!=='setup') {
+      cancelDrag();X.setupPicker.close();pending=requestedName=null;showLoading(false);
+      if (X.setupPaths.preparing) X.setupPaths.release();
+    }
     if (!busy && active!==saved) {
       saved=draft=active;history.length=future.length=0;dirty=false;delta=null;committed=null;
       selection=[];focusPath=null;extend=false;invalidate();
@@ -557,5 +560,5 @@
     };
   }
   X.setup={init,render,status,model,findName,setWindow,window:()=>win,drawMini,key:keydown,apply,
-    get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending;}};
+    get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending || X.setupPaths.preparing;}};
 })();

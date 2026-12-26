@@ -6,6 +6,9 @@ const X={UNIT:'Request'}, window={TX:X};
 for (const name of ['tasks','rows','path-matching','alignment-review','setup-model','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
+const {finish}=X.tasks;
+const pathRows=(graph,q)=>finish(M.pathRows(graph,q,false,M.durationOrder('total',false)));
+const matching=(...args)=>finish(M.matching(...args));
 {
   const paths=[{mask:2,left:0,right:4},{mask:1,left:0,right:0},{mask:3,left:3,right:0},{mask:3,left:7,right:9}];
   paths.forEach((p,index)=>p.index=index);
@@ -19,7 +22,10 @@ const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
   const nodes=[{index:0,name:'Request'},{index:1,name:'Foo'},
     {index:2,name:'foo'},{index:3,name:'call / "Foo"'}];
   const graph={nodes,items:nodes.slice(1),aliases:[]};
-  const match=value=>Array.from(M.search(graph,value).hits);
+  const match=value=>{
+    const {results}=pathRows(graph,value);
+    return nodes.map(n=>Number(results.includes(n)));
+  };
   assert.deepEqual(match('"Foo"'),[0,1,0,0]);
   assert.deepEqual(match('"call / "Foo""'),[0,0,0,1]);
 }
@@ -114,14 +120,14 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
       const graph=X.tasks.finish(M.graph(seen));
       for (const n of graph.items) for (const selected of [[n],M.chain(n.path.length>2 ? n.parent : n,n)]) {
         const drag=graph.items.filter(target=>M.canMerge(selected,target));
-        assert.deepEqual(new Set(M.destinations(graph,selected)),new Set(drag));
+        assert.deepEqual(new Set(finish(M.destinationSearch(graph,selected)('')).results),new Set(drag));
       }
       if (!range && !config.First && role==='left') {
         assert.equal(seen.find(['Request','Wrapper','Parse']).left,25);
         assert.equal(seen.find(['Request','Zero']).left,0);
       }
       if (!range && config.Second?.rules?.includes(move) && role==='left') {
-        const hit=M.search(graph,'Request / Old / Leaf').exact;
+        const hit=pathRows(graph,'Request / Old / Leaf').match;
         assert.equal(M.display(hit.path),'Request / Wrapper / SQL / Leaf');
         assert.equal(hit.mask,config.First ? 2 : 3);
       }
@@ -153,13 +159,13 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
   }
   const unit=add('Request'), branch=add('a/a',unit), caller=add('A\\b',branch);
   add('a/a',caller);add('a/a',branch);add('Other',unit);
-  assert.equal(M.matching(nodes,'a/a',1)[caller.index],1);
-  assert.equal(M.matching(nodes,'a/a',2)[caller.index],0);
-  assert.equal(M.matching(nodes,'a\\b',2)[caller.index],1);
+  assert.equal(matching(nodes,'a/a',1)[caller.index],1);
+  assert.equal(matching(nodes,'a/a',2)[caller.index],0);
+  assert.equal(matching(nodes,'a\\b',2)[caller.index],1);
   for (const first of [0,1,2]) for (const n of nodes) {
     const text=M.display(n.path.slice(first)).toLowerCase();
     for (let j=0;j<text.length;j++) {
-      const q=text.slice(j,j+9).trim(), found=M.matching(nodes,q,first);
+      const q=text.slice(j,j+9).trim(), found=matching(nodes,q,first);
       for (const r of nodes) {
         const path=r.path.slice(first);
         const expected=M.display(path).toLowerCase().includes(q) || path.some(name=>name.toLowerCase().includes(q));
@@ -169,13 +175,31 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
   }
   const deep=[unit];
   for (let i=1;i<=20000;i++) deep.push({index:i,depth:i,name:i===20000?'last':'same',parent:deep[i-1]});
-  const hits=M.matching(deep,'same / '.repeat(19999)+'last');
+  const hits=matching(deep,'same / '.repeat(19999)+'last');
   assert.equal(hits.indexOf(1),20000);
   assert.equal(M.chain(deep[20000],deep[1]).length,20000);
   for (const n of deep) n.mask=1;
   const peer=add('Other',unit);
   peer.mask=2;
   const graph={chart:{rects:[...deep,peer].map(node=>({node}))}};
-  assert.equal(M.destinations(graph,[peer]).length,20000);
+  assert.equal(finish(M.destinationSearch(graph,[peer])('')).results.length,20000);
+}
+{
+  // The exact match is below thousands of same-prefix rows and ties.
+  const unit={index:0,parent:{index:-1},depth:0,name:'Request'};
+  const items=Array.from({length:50001},(_,i)=>({index:i+1,parent:unit,depth:1,name:i ? 'Call '+i : 'Call',
+    left:i%43,right:i%97,mask:i%5 ? 2 : 3}));
+  const graph={items,nodes:[unit,...items],aliases:[],find:()=>items[0]};
+  const order=M.durationOrder('total',false);
+  for (const narrow of [false,true]) {
+    const steps=M.pathRows(graph,'Request / Call',narrow,order);
+    assert.equal(steps.next().done,false);
+    const {cursor,match,results}=finish(steps);
+    const expected=items.filter(n=>!narrow || n.mask!==3).sort(order);
+    assert.equal(cursor,narrow ? 0 : expected.indexOf(items[0]));
+    assert.equal(match,narrow ? null : items[0]);
+    assert.equal(results.length,expected.length);
+    for (const i of [0,cursor,24123,expected.length-1]) assert.equal(results.at(i),expected[i]);
+  }
 }
 console.log(`Setup preview matched ${checked} applied path sets, including imports and filtered role changes`);
