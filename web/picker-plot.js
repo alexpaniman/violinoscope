@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const X=window.TX, {esc}=X, height=23;
-  X.pickerPlot=function(list,bars,query,ticked) {
+  X.pickerPlotSteps=function* (list,bars,query,ticked) {
     const body=list.querySelector('.add-rows'), needle=query.trim().toLowerCase();
     const matches=needle && new Uint8Array(bars.length);
     let lo=0, hi=1;
@@ -13,6 +13,7 @@
       // Preorder lets us mark the callers of matches in one reverse pass.
       let caller=-1;
       for (let i=bars.length-1;i>=0;i--) {
+        if (i && !(i&8191)) yield;
         const {label,x0,x1,depth}=bars[i];
         if (label.toLowerCase().includes(needle)) {
           lo=Math.min(lo,x0);hi=Math.max(hi,x1);

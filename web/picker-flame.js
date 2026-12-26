@@ -1,7 +1,7 @@
 // The picker and the merged profile use the same packed rectangles and ownership strip.
 (function () {
   'use strict';
-  const X=window.TX, {chartTree,phaseStrip,visitStrip}=X.flameGeometry;
+  const X=window.TX, {chartSteps,phaseStripSteps,visitStrip}=X.flameGeometry;
   const cache=new WeakMap();
   const tone=part=>part===0 ? '--picker-free' : part===1 ? '--picker-covered' :
     '--picker-'+window.ViolinTree.phaseHues[part-2];
@@ -16,7 +16,7 @@
   }
   // Keep the temporary palette and chart out of the cached plot. Only
   // callers with several colors need a map while composing the strip.
-  function geometry(forest,colors) {
+  function* geometry(forest,colors) {
     const empty=[], nodes=[{depth:-1,kids:empty}];
     class Frame {
       constructor(route,depth,weight) {
@@ -39,10 +39,13 @@
         return values;
       }
     }
-    let total=0;
+    let total=0,visited=0;
     for (let k=0;k<nodes.length;k++) {
+      if (!(++visited&8191)) yield;
       const parent=nodes[k];
-      for (const r of forest.children(parent.route)) {
+      const children=yield* forest.childSteps(parent.route);
+      for (const r of children) {
+        if (!(++visited&8191)) yield;
         const weight=forest.weight(r);
         if (!weight) continue;
         if (!k) total+=weight;
@@ -51,12 +54,13 @@
         nodes.push(new Frame(r,parent.depth+1,weight));
       }
     }
-    const chart=chartTree(nodes,0,k=>nodes[k].weight,1/(total||1));
-    return {rects:chart.rects,strip:phaseStrip(chart,{nodes})};
+    const chart=yield* chartSteps(nodes,0,k=>nodes[k].weight,1/(total||1));
+    return {rects:chart.rects,strip:yield* phaseStripSteps(chart,{nodes})};
   }
-  X.pickerFlame = function (forest,side,author,parent) {
+  X.pickerFlameSteps = function* (scope,side) {
+    const forest=scope.forest(side);
     if (cache.has(forest)) return cache.get(forest);
-    const {rects,strip}=geometry(forest,author.coverage(parent,side));
+    const {rects,strip}=yield* geometry(forest,yield* scope.coverageSteps(side));
     // Narrow bars affect ancestor colors but never need CSS or a tooltip
     // until zoom or a search gives them at least one visible pixel.
     class Slab {
@@ -68,10 +72,14 @@
       get pick() {return forest.canPick(this.route);}
       get row() {return forest.row(this.route);}
       get paint() {return this.fill ||= paint(strip,this.x0,this.x1);}
-      get detail() {return this.text ??= author.detail(parent,this.route,side);}
+      get detail() {return this.text ??= scope.detail(this.route,side);}
       bands(visit) {visitStrip(strip,this.x0,this.x1,(a,b,part)=>visit(a,b,tone(part)));}
     }
-    const bars=rects.map(rect=>new Slab(rect));
+    const bars=[];
+    for (const rect of rects) {
+      if (bars.length && !(bars.length&16383)) yield;
+      bars.push(new Slab(rect));
+    }
     cache.set(forest,bars);
     return bars;
   };

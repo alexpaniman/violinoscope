@@ -627,9 +627,11 @@
     if (details?.phase!==phase || details.html!==html) {
       cancelDetails();
       const state=details={phase,html,extra:''};
-      state.timer=setTimeout(()=>{
-        if (state!==details || S.view!=='violins' || $('tip').hidden || X.edit.open) {cancelDetails();return;}
-        const preview=X.layout.author.preview(parent,id,true);
+      state.timer=setTimeout(async()=>{
+        const stale=()=>state!==details || S.view!=='violins' || $('tip').hidden || X.edit.open;
+        if (stale()) return;
+        const preview=await X.tasks.prepare(X.layout.author.previewSteps(parent,id,true),stale);
+        if (stale()) return;
         state.extra=X.edit.removalTable(preview);
         X.edit.highlight(preview.transfers.map(m=>m.owner),true);
         X.tipHtml(html+state.extra,state.px,state.py);

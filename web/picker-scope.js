@@ -7,7 +7,7 @@
   const compare=(a,b)=>a<b ? -1 : a>b ? 1 : 0;
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
-  X.pickerScopeSteps=function* ({tree,index,parent,plan,seen,preview}) {
+  X.pickerScopeSteps=function* ({tree,index,parent,plan,seen,selectionSteps}) {
     const {routes,routesByName,patterns,comparePaths,pickerIndex}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
@@ -48,11 +48,14 @@
         if (!mask[r.id] && !anchors.has(r.id) && (!main || !r.independent) &&
           (seen[0].recorded[r.id] || seen[1].recorded[r.id])) outside.add(r.name);
       }
-      for (let r=0;r<n;r++) if (allowed[r] && outside.has(routes[r].name)) {
+      for (let r=0;r<n;r++) {
+        if (r && !(r&8191)) yield;
+        if (!allowed[r] || !outside.has(routes[r].name)) continue;
         const name=routes[r].name;
         if (!eligible.has(name)) {
-          const candidate=preview(parent,name);
+          const candidate=yield* selectionSteps(parent,name);
           eligible.set(name,!candidate.error && candidate.selection.every(id=>mask[id]));
+          yield;
         }
         if (!eligible.get(name)) allowed[r]=2;
       }
@@ -96,14 +99,19 @@
     // Conflicts belong to the selector name, even if it is eligible on
     // thousands of distinct call paths. Test a configured name only once.
     const conflicts=new Map();
+    function* checkSteps(name) {
+      const {error}=yield* selectionSteps(parent,name);
+      conflicts.set(name,error);
+      yield;
+    }
     function conflict(r) {
       const {name}=routes[r];
       if (!allowed[r] || !configured.has(name)) return;
-      if (!conflicts.has(name)) conflicts.set(name,preview(parent,name).error);
+      if (!conflicts.has(name)) X.tasks.finish(checkSteps(name));
       return conflicts.get(name);
     }
     const views=new Map();
-    function forest(side,query='') {
+    function* forestSteps(side,query='') {
       const needle=query.trim().toLowerCase();
       if (!needle && views.has(side)) return views.get(side);
       const bit=side==null ? 3 : 1<<side;
@@ -120,10 +128,20 @@
         // When most names are unique a direct scan can skip the other
         // side and out-of-scope paths before reading any strings.
         if (routesByName.size<n/2) {
-          for (const [name,ids] of routesByName) if (found(name))
-            for (const r of ids) if (mask[r]&bit) mark(r);
+          let work=0;
+          for (const [name,ids] of routesByName) {
+            if (!(++work&8191)) yield;
+            if (!found(name)) continue;
+            for (const r of ids) {
+              if (!(++work&8191)) yield;
+              if (mask[r]&bit) mark(r);
+            }
+          }
         } else {
-          for (let r=0;r<n;r++) if ((mask[r]&bit) && found(routes[r].name)) mark(r);
+          for (let r=0;r<n;r++) {
+            if (r && !(r&16383)) yield;
+            if ((mask[r]&bit) && found(routes[r].name)) mark(r);
+          }
         }
       }
       const visible=r=>(mask[r]&bit) && (!matches || matches[r]);
@@ -141,52 +159,59 @@
           addedId:addedId(r),conflict:conflict(r),pick:canPick(r),hasChildren:c>=0};
       }
       const empty=[];
-      function branch(parent=n) {
+      function* childSteps(parent=n) {
         if (first[parent]<0) return empty;
         const children=[];
-        for (let r=first[parent];r>=0;r=next[r]) if (visible(r)) children.push(r);
-        return children.sort(order);
+        let visited=0;
+        for (let r=first[parent];r>=0;r=next[r]) {
+          if (!(++visited&8191)) yield;
+          if (visible(r)) children.push(r);
+        }
+        return children.length<2 ? children : yield* X.rows.sortSteps(children,order);
       }
       // The tree is virtual. Keep just route IDs and indentation until a
       // row is visible. The bulk checkbox covers the entire filtered list.
-      function rows(folds) {
+      function* rowSteps(folds) {
         const ids=[], depths=[], selectable=[], stack=[], levels=[];
         const open=r=>!!needle!==folds.has(r);
-        function push(parent,level) {
-          const c=first[parent];
-          if (c<0) return;
-          if (next[c]<0) {
-            if (visible(c)) {stack.push(c);levels.push(level);}
-            return;
-          }
-          const children=branch(parent);
+        function* push(parent,level) {
+          const children=yield* childSteps(parent);
           for (let i=children.length-1;i>=0;i--) {
+            if (i && !(i&16383)) yield;
             stack.push(children[i]); levels.push(level);
           }
         }
         let hit, choice;
-        push(n,0);
+        yield* push(n,0);
         while (stack.length) {
+          if (ids.length && !(ids.length&8191)) yield;
           const r=stack.pop(), depth=levels.pop();
           if (match(r)) {
             hit ??= ids.length;
-            if (canPick(r)) {
+            const name=routes[r].name;
+            if (allowed[r] && configured.has(name) && !conflicts.has(name)) yield* checkSteps(name);
+            if (allowed[r] && !conflicts.get(name)) {
               choice ??= ids.length;
               selectable.push(r);
             }
           }
           ids.push(r);depths.push(depth);
-          if (open(r)) push(r,depth+1);
+          const c=first[r];
+          if (c<0 || !open(r)) continue;
+          // Sampled stacks often have just one child at each level.
+          if (next[c]>=0) yield* push(r,depth+1);
+          else if (visible(c)) {stack.push(c);levels.push(depth+1);}
         }
         return {length:ids.length,selectable,first:choice ?? hit,
           slice(a,b) {
             return ids.slice(a,b).map((r,i)=>({...row(r),depth:depths[a+i],open:open(r)}));
           }};
       }
-      const result={row,rows,weight,canPick,children:branch,label:r=>label(routes[r].name)};
+      const result={row,rowSteps,weight,canPick,childSteps,
+        children:p=>X.tasks.finish(childSteps(p)),label:r=>label(routes[r].name)};
       if (!needle) views.set(side,result);
       return result;
     }
-    return {forest,totals,scopePatterns,eachPattern,pickName:r=>allowed[r] ? routes[r].name : null};
+    return {forestSteps,totals,scopePatterns,eachPattern,pickName:r=>allowed[r] ? routes[r].name : null};
   };
 })();

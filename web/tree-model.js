@@ -535,7 +535,9 @@
     }
     *planSteps(routes, analysis = this.unit, previous = null, changedRoutes = routes, scratch = null) {
       if (scratch) {
+        let reset=0;
         for (const r of scratch.touched) {
+          if (!(++reset&8191)) yield;
           scratch.owners[r]=previous.owners[r];scratch.selected[r]=previous.selected[r];scratch.guards[r]=previous.guards[r];
         }
         scratch.touched.length=0;
@@ -564,7 +566,7 @@
         guards = scratch?.guards || (previous ? Object.create(previous.guards) : sparse ? [] : new Array(routes.length));
       let visited=0;
       for (const route of changedRoutes) {
-        if ((++visited&16383)===0) yield;
+        if ((++visited&4095)===0) yield;
         // Previews only query selected routes. Skip inherited-only rows and
         // obtain their owner from the nearest route with a configured selector.
         const selectors=byName.get(route.name);

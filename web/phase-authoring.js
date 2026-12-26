@@ -77,12 +77,12 @@
     }
     const clock=main=>clocks.get(shared || main) || X.tasks.finish(clockSteps(main));
     const durations=main=>clock(main).times || X.tasks.finish(durationSteps(main));
-    return {sides,sideUnits,reference,durations,sideWeights:main=>clock(main).weights,clockSteps,durationSteps};
+    return {sides,sideUnits,reference,durations,clockSteps,durationSteps};
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
     const {units,paths,routes,patterns,pickerIndex,observed,eachDuration}=index;
-    const {sides,sideUnits,reference,durations,sideWeights}=samples;
+    const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map();
     function availability(present,name) {
       return name===V.GAP ? new Uint8Array(units.length).fill(1) : observed(present);
@@ -108,7 +108,8 @@
       const plan = plans.get(tree.analysis.get(parent));
       const main = tree.analysis.get(parent) === root;
       const {weights:seen}=yield* samples.clockSteps(main);
-      const {forest,totals,scopePatterns,eachPattern,pickName}=yield* X.pickerScopeSteps({tree,index,parent,plan,seen,preview});
+      const {forestSteps,totals,scopePatterns,eachPattern,pickName}=yield* X.pickerScopeSteps({tree,index,parent,plan,seen,selectionSteps});
+      const forest=(side,query)=>X.tasks.finish(forestSteps(side,query));
       let scopeTimes;
       const values=new Map();
       function recorded(row,mode,stat) {
@@ -148,7 +149,7 @@
       }
       // The palette is bounded. Roll up time once per active color instead
       // of walking every descendant at every depth of the graph.
-      function coverage(side) {
+      function* coverageSteps(side) {
         ensureOwners();
         const colors=new Map(), times=seen[side].duration;
         for (let p=0;p<times.length;p++) if (times[p]) colors.set(owners[p],null);
@@ -156,6 +157,7 @@
         for (const part of colors.keys()) {
           for (let p=0;p<times.length;p++) weights[p]=owners[p]===part ? times[p] : 0;
           colors.set(part,totals(weights));
+          yield;
         }
         return colors;
       }
@@ -169,64 +171,73 @@
         return [...byPhase].sort((a,b)=>b[1]-a[1]).slice(0,4)
           .map(([id,time])=>(id===null?'Shared phases':label(id))+' · '+X.fmtPct(time/amount)).join('\n');
       }
-      const result = {forest,recorded,coverage,detail,pickName};
+      const result = {forest,forestSteps,recorded,coverageSteps,detail,pickName};
       if (forests.size>=2) forests.delete(forests.keys().next().value);
       forests.set(parent, result);
       return result;
     }
-    let scratch;
-    function preview(parent, name, remove = false) {
+    // Eligibility only needs the selected routes. Never allocate per-unit
+    // timings or compute transfers for every match in a broad search.
+    const selectionSteps=(parent,name)=>trialSteps(parent,name,false,false);
+    const preview=(...args)=>X.tasks.finish(previewSteps(...args));
+    function* previewSteps(parent, name, remove = false) {
       const key = JSON.stringify([parent, name, remove]);
       if (previews.has(key)) return previews.get(key);
+      const result=yield* trialSteps(parent,name,remove,true);
       // Each visible preview can own a per-unit mask. Scrolling through a
       // long list must not retain one mask for every name ever visited.
       if (previews.size>=256) previews.delete(previews.keys().next().value);
+      previews.set(key,result);
+      return result;
+    }
+    let spare;
+    function* trialSteps(parent,name,remove,measure) {
       const trial = new V.Tree(root, paths, tree.state);
       const analysis = tree.analysis.get(remove ? name : parent);
       const before = analysisCache.get(analysis);
-      const main = analysis === root;
-      let id;
+      let id,changed;
       if (remove) {
         id = name;
         trial.remove(id);
-      } else id = trial.create(name, parent);
-      const context = parent === X.ROOT2 && !remove ? id : analysis;
-      const changed = new Set(remove ? [] : [name]);
-      if (remove)
-        for (const n of tree.nodes.values()) {
-          if (tree.inside(n.id, id) && n.span) for (const source of n.sources || [n.span]) changed.add(source);
+      } else {
+        id = trial.create(name, parent);
+        changed = new Set([name]);
+        for (let g = parent; tree.get(g)?.group !== undefined; g = tree.parents.get(g)) {
+          const old = tree.bases(g), updated = trial.bases(g);
+          for (const source of old) if (!updated.has(source)) changed.add(source);
+          for (const source of updated) if (!old.has(source)) changed.add(source);
         }
-      for (let g = parent; tree.get(g)?.group !== undefined; g = tree.parents.get(g)) {
-        const old = tree.bases(g),
-          updated = trial.bases(g);
-        for (const source of old) if (!updated.has(source)) changed.add(source);
-        for (const source of updated) if (!old.has(source)) changed.add(source);
       }
-      const index = pickerIndex();
+      const context = parent === X.ROOT2 && !remove ? id : analysis;
+      // Borrow one set of dense lookup arrays until this trial is finished.
+      // A paused preview must never share mutable owners with another edit.
+      const base=remove ? null : before?.plan;
+      const scratch=!base ? null : spare?.base===base ? spare : {base,owners:base.owners.slice(),
+        selected:base.selected.slice(),guards:base.guards.slice(),touched:[]};
+      if (scratch) spare=null;
       let plan;
       try {
         if (context === root || trial.get(context)) {
-          if (remove) plan=trial.plan(routes,context);
-          else {
-            // Trial plans live only for this call. Reuse dense lookup arrays
-            // within a scope, restoring the touched routes before each trial.
-            const base=before?.plan;
-            if (base && scratch?.base!==base) scratch={base,owners:base.owners.slice(),
-              selected:base.selected.slice(),guards:base.guards.slice(),touched:[]};
-            plan=trial.plan(routes,context,base,index.changed(changed,base),base ? scratch : null);
-          }
+          const affected=remove ? routes : pickerIndex().changed(changed,base);
+          plan=yield* trial.planSteps(routes,context,base,affected,scratch);
         }
       } catch (e) {
-        const result={ error: e.message, sides: [], transfers: [], retained: [], routes: [] };
-        previews.set(key,result);
-        return result;
+        if (scratch) spare=scratch;
+        return { error: e.message, sides: [], transfers: [], retained: [], routes: [] };
       }
-      const present = plan?.present.get(id) || [],
-        matches = (remove ? before?.plan : plan)?.matches.get(id) || [];
+      const present=plan?.present.get(id) || [];
+      const result=measure ? yield* describe({parent,name,id,remove,main:analysis===root,
+        trial,plan,before,present,changed}) : {selection:present};
+      if (scratch) spare=scratch;
+      return result;
+    }
+    function* describe({parent,name,id,remove,main,trial,plan,before,present,changed}) {
+      const matches = (remove ? before?.plan : plan)?.matches.get(id) || [];
+      const {weights}=yield* samples.clockSteps(main);
+      if (remove) yield* samples.durationSteps(main);
       const transfers = new Map(),
         retained = new Map(),
-        values = [],
-        weights = sideWeights(main);
+        values = [];
       const presentSet = new Set(present);
       function credit(map, owner, side, ms) {
         if (!map.has(owner)) map.set(owner, [0, 0]);
@@ -246,12 +257,16 @@
         parentMs ? samples.reduce((sum, s) => sum + parentMs[s.i] * s.weight, 0) : 0,
       );
       const selectedPatterns = [], changedParent = [], returned = new Map();
-      for (const p of remove ? patterns.keys() : index.touched(changed)) {
+      const touched=remove ? patterns.keys() : pickerIndex().touched(changed);
+      yield;
+      let visited=0;
+      for (const p of touched) {
+        if (!(++visited&8191)) yield;
         const previous = beforeId(p),
           next = ownerOf(p);
         const kept =
           !remove && next !== id && next && patterns.intersects(p,presentSet);
-        if ((!remove && next===id) || (remove && affected.has(previous))) selectedPatterns.push(p);
+        if (!remove && next===id) selectedPatterns.push(p);
         if (parentMs && !remove) {
           const delta=Number(inParent(trial,next))-Number(inParent(tree,previous));
           if (delta) changedParent.push([p,delta]);
@@ -304,24 +319,9 @@
           }))
           .sort((a, b) => Math.max(...b.ms) - Math.max(...a.ms) || compare(a.label, b.label));
       const activeMatches = matches.filter((r) => routes[r].path < 0 || weights.some((s) => s.recorded[r]));
-      const summaries = new Map();
-      let observed, delta;
-      const result = {
-        display(mode,stat,owner) {
-          const key=JSON.stringify([mode,stat,owner]);
-          if (!summaries.has(key)) {
-            const subset=remove ? returned.get(owner) || [] : selectedPatterns;
-            const times=patternTimes(main,subset);
-            if (!delta && mode==='parent' && changedParent.length) {
-              delta=new Float64Array(units.length);
-              const index=durations(main);
-              for(const [p,factor] of changedParent) addPattern(delta,index,p,factor);
-            }
-            observed ||= remove ? X.layout.availability(id) : availability(present,name);
-            summaries.set(key,statistics(parent,times,observed,delta,mode,stat));
-          }
-          return summaries.get(key);
-        },
+      return {
+        display:displayValues({parent,id,name,main,present,changedParent,
+          returned:remove ? returned : null,selectedPatterns}),
         selection: present,
         phase: remove ? label(id) : trial.label(id),
         sides: values,
@@ -329,8 +329,27 @@
         retained: summarize(retained),
         routes: activeMatches,
       };
-      previews.set(key, result);
-      return result;
+    }
+    // Keep only the contributions needed for a new statistic. The trial
+    // plan and its per-route owner arrays can be discarded after preview.
+    function displayValues({parent,id,name,main,present,changedParent,returned,selectedPatterns}) {
+      const summaries=new Map();
+      let observed,delta;
+      return (mode,stat,owner)=>{
+        const key=JSON.stringify([mode,stat,owner]);
+        if (!summaries.has(key)) {
+          const subset=returned ? returned.get(owner) || [] : selectedPatterns;
+          const times=patternTimes(main,subset);
+          if (!delta && mode==='parent' && changedParent.length) {
+            delta=new Float64Array(units.length);
+            const index=durations(main);
+            for (const [p,factor] of changedParent) addPattern(delta,index,p,factor);
+          }
+          observed ||= returned ? X.layout.availability(id) : availability(present,name);
+          summaries.set(key,statistics(parent,times,observed,delta,mode,stat));
+        }
+        return summaries.get(key);
+      };
     }
     const currentValues = new Map();
     function current(parent, id, mode, stat) {
@@ -401,15 +420,14 @@
       return branches(roots,parent===V.ROOT2 ? 0 : 1);
     }
     function* preparePicker(parent,showValues) {
-      yield* scopeSteps(parent);
+      const prepared=yield* scopeSteps(parent);
       if (showValues) yield* samples.durationSteps(tree.analysis.get(parent)===root);
+      return prepared;
     }
     return {selectedBranches,preparePicker,
-      coverage:(parent,side)=>scope(parent).coverage(side),
-      detail:(parent,route,side)=>scope(parent).detail(route,side),
       forest:(parent,side,query)=>scope(parent).forest(side,query),
       recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
-      preview, current, suggestSteps, suggest:()=>X.tasks.finish(suggestSteps()) };
+      preview, previewSteps, current, suggestSteps, suggest:()=>X.tasks.finish(suggestSteps()) };
   };
 
   // Score recorded paths on each filled side before choosing a small set of splits.

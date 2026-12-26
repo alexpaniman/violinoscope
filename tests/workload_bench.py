@@ -162,7 +162,8 @@ async def exercise(page, args):
     measurements = defaultdict(list)
     streams = []
     chosen = []
-    settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
+    settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'searchPicker': 'picker',
+              'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup', 'showAllSetupPaths': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
               'applyFilter': 'setup', 'openProfile': 'view', 'openComparison': 'view',
@@ -377,6 +378,7 @@ async def exercise(page, args):
     if args.stress:
         # Browse an actual virtualized list before applying a filter.
         await page.locator('#setup-all').click()
+        await page.wait_for_function('!TX.setup.preparing')
         paths = page.locator('#setup-paths')
         await paths.hover()
         await paths.evaluate('el=>el.scrollTop=0')

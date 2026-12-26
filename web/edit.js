@@ -17,7 +17,7 @@
   const expanded = new Set(), collapsedMatches = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
   let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=null, preparing=null;
   let highlightedPaths = new Set();
-  let hoveredRoute = null, selectable = [], pickerSide = null;
+  let hover = null, selectable = [], pickerSide = null;
   X.picked = new Set();
   const safely = (fn) => {
     try {
@@ -166,8 +166,7 @@
         const route=Number(branch.dataset.branch);
         const folds=query.trim() ? collapsedMatches : expanded;
         if (folds.has(route)) folds.delete(route); else folds.add(route);
-        renderList(false);
-        menu.querySelector('[data-branch="'+route+'"]')?.focus({preventScroll:true});
+        renderList(false,route);
         return;
       }
       const tab = e.target.closest('[data-mode]');
@@ -267,14 +266,15 @@
     graphZoom=1;
     expanded.clear();collapsedMatches.clear();
     pickerSide='left';
-    hoveredRoute=null;
     mode = what === 'hidden' ? 'hidden' : spanView;
     ticked = mode==='hidden' ? hiddenPicks : spanPicks;
     menu.innerHTML =
-      '<div class="add-head"></div><div class="add-list"><div class="add-columns"></div><div class="add-rows"></div></div><div class="add-foot"></div>';
+      '<div class="add-head"></div><div class="add-list"><div class="add-columns"></div><div class="add-rows"></div></div><div class="add-foot"></div>'+
+      '<div class="add-progress add-status" role="status" hidden>Preparing call paths…</div>';
     at = {rect,trigger:document.activeElement};
     menu.hidden = false;
     renderHead();
+    syncSelection();
     renderList();
     menu.querySelector('[data-filter]').focus({ preventScroll: true });
   }
@@ -323,6 +323,7 @@
   }
   function closeAdd(restoreFocus=false) {
     if (menu.hidden) return false;
+    hover=null;
     preparing=null;
     // A search result can queue a native scroll just before Escape.
     // Detach its handler before removing the rows or opening another list.
@@ -368,9 +369,9 @@
     }).join('');
     return '<div class="transfer-row"><span>Removing returns time to</span>'+sideHeads()+'</div>'+body;
   }
-  function showPreview(route) {
-    if(hoveredRoute===route)return;
-    hoveredRoute=route;
+  async function showPreview(route) {
+    if(hover?.route===route)return;
+    const request=hover={route};
     highlightedPaths.clear();
     const row=graph ? graph.mounted.get(route) : rowWindow?.items.find(r=>r.route===route);
     highlight([]);
@@ -378,94 +379,137 @@
     if(!row?.match || (!row.pick && !row.addedId)) return;
     const existing=!row.pick && row.addedId;
     if (existing===X.layout.rootKey()) return;
-    const p=existing ? X.layout.author.preview(X.layout.modelParent(existing),existing,true) : X.layout.author.preview(under,row.name);
-    if(p.error)return;
+    const author=X.layout.author;
+    const steps=existing ? author.previewSteps(X.layout.modelParent(existing),existing,true) : author.previewSteps(under,row.name);
+    const p=await X.tasks.prepare(steps,()=>hover!==request);
+    if(hover!==request || p.error)return;
     highlightedPaths=new Set(p.routes);
     for(const el of menu.querySelectorAll('[data-route]'))
       el.classList.toggle('path-match',highlightedPaths.has(Number(el.dataset.route)));
     const transfers=pickerSide ? p.transfers.filter(m=>m.ms[pickerSide==='left' ? 0 : 1]>0) : p.transfers;
     highlight(transfers.map(m=>m.owner),!!existing);
   }
-  // Loading the recording's timings is independent of the search text.
-  // Keep the search and close button live and render the latest query once.
-  function prepareList(author,list) {
-    if (preparing?.author===author && preparing.parent===under) return true;
-    preparing=null;
-    const steps=author.preparePicker(under,mode==='spans' && !!pickerSide);
-    const first=X.tasks.batch(steps);
-    if (first.done) return false;
-    const job=preparing={author,parent:under};
-    list.onscroll=null;
-    rows=[];selectable=[];
-    menu.querySelector('.add-foot').replaceChildren();
-    const body=list.querySelector('.add-rows');
-    body.innerHTML='<p class="add-none" role="status">Preparing call paths…</p>';
-    X.tasks.prepare(steps,()=>preparing!==job,first).then(()=>{
-      if (preparing!==job) return;
-      preparing=null;
-      renderList();
-    },error=>{
-      if (preparing!==job) return;
-      preparing=null;
-      body.firstChild.textContent='Could not prepare paths. '+error.message;
-    });
-    return true;
-  }
-  function renderList(reset=true) {
-    if(menu.hidden || under===null || accepting)return;
-    if (under!==X.ROOT2 && under!==X.layout.rootKey() && !X.layout.modelParent(under)) {closeAdd();return;}
-    const list=menu.querySelector('.add-list');
-    if(reset){list.scrollTop=0;list.scrollLeft=0;}
-    hoveredRoute=null;
-    highlightedPaths.clear();
-    highlight([]);
+  function renderColumns() {
     const head=menu.querySelector('.add-columns');
-    head.hidden=mode!=='spans';
-    syncPickerSide();
-    menu.classList.toggle('picker-values',mode==='spans' && !!pickerSide);
-    const side=pickerSide==='right' ? 1 : 0;
-    graph=null;rowWindow=null;
-    if(mode!=='hidden') {
-      const author=X.layout.author;
-      if (prepareList(author,list)) {head.hidden=true;placeAdd();return;}
-      if (mode==='flame') {
-        rows=[];
-        const bars=X.pickerFlame(author.forest(under,side),side,author,under);
-        graph=X.pickerPlot(list,bars,query,ticked);
-      }
-      else rows=author.forest(under,side,query).rows(query.trim() ? collapsedMatches : expanded);
+    head.hidden=mode==='hidden' || (mode==='spans' && !pickerSide);
+    if (head.hidden) return;
+    if (mode==='spans') {
       const unit={ms:'time', share:'share of unit', parent:'share of parent'}[X.S.mode];
-      head.innerHTML=pickerSide ? '<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+
+      head.innerHTML='<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+
         '<div class="picker-pair"><span title="Recorded time on this call path inside the selected parent">In parent</span>'+
-        '<span title="Time for this span name if added on its own">In violin</span></div>' : '';
-      head.hidden=!pickerSide;
-      if (mode==='flame') {
-        head.hidden=false;
-        head.innerHTML='<span class="picker-key" title="Phase colors show assigned time. Pinch or Ctrl+wheel to zoom. Drag to pan. Alt-click a span or press F to fit it.">Phase coverage</span>'+
-          '<div class="picker-zoom">'+[.5,0,2].map(factor=>{
-            const label=factor===2 ? 'Zoom in' : factor===0 ? 'Fit graph' : 'Zoom out';
-            return `<button type="button" class="quiet-btn small" data-graph-zoom="${factor}" aria-label="${label}" title="${label}"${(factor===2 ? graphZoom>=256 : graphZoom<=1) ? ' disabled' : ''}>${X.icon(factor===2?'plus':factor===0?'maximize-2':'minus',13)}</button>`;
-          }).join('')+'</div>';
-      }
+        '<span title="Time for this span name if added on its own">In violin</span></div>';
     } else {
-      preparing=null;
-      rows=X.layout.hiddenCandidates(under,query);
+      head.innerHTML='<span class="picker-key" title="Phase colors show assigned time. Pinch or Ctrl+wheel to zoom. Drag to pan. Alt-click a span or press F to fit it.">Phase coverage</span>'+
+        '<div class="picker-zoom">'+[.5,0,2].map(factor=>{
+          const label=factor===2 ? 'Zoom in' : factor===0 ? 'Fit graph' : 'Zoom out';
+          return `<button type="button" class="quiet-btn small" data-graph-zoom="${factor}" aria-label="${label}" title="${label}"${(factor===2 ? graphZoom>=256 : graphZoom<=1) ? ' disabled' : ''}>${X.icon(factor===2?'plus':factor===0?'maximize-2':'minus',13)}</button>`;
+        }).join('')+'</div>';
     }
-    if(mode==='hidden' && menu.dataset.ancestors)
-      rows=JSON.parse(menu.dataset.ancestors).filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase())).map(id=>({id,label:X.layout.label(id)}));
-    menu.classList.toggle('picker-graph',mode==='flame');
-    menu.style.setProperty('--picker-side',pickerSide==='right' ? 'var(--right)' : 'var(--left)');
-    list.onscroll=graph ? graph.paint : ()=>renderRows();
-    placeAdd();
-    if (graph) selectable=graph.resize(graphZoom,list.scrollLeft,reset);
-    else {
-      selectable=mode==='hidden' ? rows.map(r=>r.id) : rows.selectable;
-      renderRows(reset && mode==='spans' && !!query.trim());
+  }
+
+  // Timing tables and the unfiltered flame graph can take several frames.
+  // Read the latest input only once they are ready, then replace any
+  // unfinished search when the user types again.
+  function* listSteps(job,list) {
+    const side=job.side==='right' ? 1 : 0;
+    const scope=yield* job.author.preparePicker(job.parent,job.mode==='spans' && !!job.side);
+    if (job.mode==='flame') {
+      const bars=yield* X.pickerFlameSteps(scope,side);
+      job.query=query;
+      return {graph:yield* X.pickerPlotSteps(list,bars,query,ticked)};
+    }
+    job.query=query;
+    const forest=yield* scope.forestSteps(side,query);
+    const matches=!!query.trim();
+    const rows=yield* forest.rowSteps(matches ? collapsedMatches : expanded);
+    return {rows,window:yield* windowSteps(rows,list,job.reset && matches)};
+  }
+  function busy(list,value) {
+    list.inert=menu.querySelector('.add-foot').inert=value;
+    list.setAttribute('aria-busy',String(value));
+    menu.querySelector('.add-status').hidden=!value;
+  }
+  async function prepareList(job,list) {
+    preparing=job;
+    const steps=listSteps(job,list);
+    let result;
+    try {
+      const first=X.tasks.batch(steps);
+      if (first.done) result=first.value;
+      else {
+        busy(list,true);
+        result=await X.tasks.prepare(steps,()=>preparing!==job,first);
+      }
+    } catch (error) {
+      if (preparing!==job) return;
+      preparing=null;
+      busy(list,false);
+      menu.querySelector('.add-foot').inert=true;
+      list.querySelector('.add-columns').hidden=true;
+      list.querySelector('.add-rows').textContent='Could not prepare paths. '+error.message;
+      return;
+    }
+    if (preparing!==job) return;
+    preparing=null;
+    busy(list,false);
+    graph=result.graph;
+    if (graph) {
+      list.onscroll=graph.paint;
+      selectable=graph.resize(graphZoom,list.scrollLeft,job.reset);
+    } else {
+      rows=result.rows;
+      selectable=rows.selectable;
+      showWindow(list,result.window);
+      if (job.focus!==undefined && (document.activeElement===document.body || list.contains(document.activeElement)))
+        menu.querySelector('[data-branch="'+job.focus+'"]')?.focus({preventScroll:true});
     }
     syncSelection();
   }
-  function renderRows(search) {
-    const list=menu.querySelector('.add-list'), height=28;
+  function renderList(reset=true,focus) {
+    if(menu.hidden || under===null || accepting)return;
+    if (under!==X.ROOT2 && under!==X.layout.rootKey() && !X.layout.modelParent(under)) {closeAdd();return;}
+    const list=menu.querySelector('.add-list');
+    syncPickerSide();
+    if(reset){list.scrollTop=0;list.scrollLeft=0;}
+    menu.classList.toggle('picker-values',mode==='spans' && !!pickerSide);
+    menu.classList.toggle('picker-graph',mode==='flame');
+    menu.style.setProperty('--picker-side',pickerSide==='right' ? 'var(--right)' : 'var(--left)');
+    renderColumns();
+    placeAdd();
+    const author=mode==='hidden' ? null : X.layout.author;
+    if (preparing && preparing.author===author && preparing.parent===under &&
+        preparing.mode===mode && preparing.side===pickerSide && preparing.query===undefined) {
+      preparing.reset ||= reset;
+      return;
+    }
+    preparing=null;
+    list.onscroll=null;
+    hover=null;
+    highlightedPaths.clear();
+    highlight([]);
+    graph=rowWindow=null;
+    selectable=rows=[];
+    if (author) {
+      prepareList({author,parent:under,side:pickerSide,mode,reset,focus},list);
+      return;
+    }
+    busy(list,false);
+    rows=menu.dataset.ancestors ? JSON.parse(menu.dataset.ancestors)
+      .filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase()))
+      .map(id=>({id,label:X.layout.label(id)})) : X.layout.hiddenCandidates(under,query);
+    selectable=rows.map(r=>r.id);
+    showWindow(list,X.tasks.finish(windowSteps(rows,list)));
+    syncSelection();
+  }
+  function showWindow(list,frame) {
+    if (!frame) return;
+    rowWindow=frame;
+    list.querySelector('.add-rows').innerHTML=frame.html;
+    if (frame.scroll!==undefined) list.scrollTop=frame.scroll;
+    list.onscroll=()=>showWindow(list,X.tasks.finish(windowSteps(rows,list)));
+  }
+  function* windowSteps(rows,list,search=false) {
+    const height=28;
     const headHeight=menu.querySelector('.add-columns').offsetHeight;
     const rail=X.rows.rail(rows.length,height,(list.clientHeight||320)-headHeight);
     // A match can sit dozens of frames below its first visible ancestor.
@@ -477,15 +521,15 @@
     // Revealing a search result also sends a native scroll event. Keep
     // the same inputs and focus when the visible rows did not change.
     if (rowWindow && start===rowWindow.start && end===rowWindow.end && top===rowWindow.top) return;
-    rowWindow={start,end,top,items:rows.slice(start,end)};
+    const items=rows.slice(start,end);
     const spacer=pixels=>'<div style="height:'+pixels+'px"></div>';
     const check=(id,key)=>id?'<input type="checkbox" data-id="'+esc(id)+'"'+(ticked.has(key)?' checked':'')+'>':'<span></span>';
     const author=mode==='spans' ? X.layout.author : null;
-    function treeRow(r) {
+    function* treeRow(r) {
       // Search keeps ancestors for orientation. Only matching rows can
       // be added, so limit the timing previews to those rows as well.
       const show=r.match && !!pickerSide;
-      const preview=show && r.pick ? author.preview(under,r.name) : null;
+      const preview=show && r.pick ? yield* author.previewSteps(under,r.name) : null;
       const {mode,stat}=X.S;
       const current=r.match && !r.pick && r.addedId;
       const violin=show && current ? author.current(X.layout.parentOf(current) ?? X.ROOT2,current,mode,stat) : preview?.display?.(mode,stat);
@@ -507,11 +551,15 @@
         '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc((r.match && r.conflict) || preview?.error || r.label)+'">'+esc(r.label)+
         '</span>'+added+'</label></div>'+pair+'</div>';
     }
-    list.querySelector('.add-rows').innerHTML=rows.length? spacer(top)+
-      rowWindow.items.map(r=>mode==='spans'?treeRow(r):
-        '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>').join('')+
-      spacer(bottom) : '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
-    if (search) list.scrollTop=scroll;
+    const lines=[];
+    for (const r of items) {
+      lines.push(mode==='spans' ? yield* treeRow(r) :
+        '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>');
+      yield;
+    }
+    const html=rows.length ? spacer(top)+lines.join('')+spacer(bottom) :
+      '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
+    return {start,end,top,items,html,scroll:search ? scroll : undefined};
   }
   function fitSlab(slab) {
     const list=menu.querySelector('.add-list'), width=slab.offsetWidth, route=slab.dataset.route;

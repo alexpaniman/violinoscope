@@ -104,9 +104,9 @@ async def check_graph(page,menu):
     # Packed overlapping siblings fill their parent's width. Every horizontal
     # position must have the same phase color at both depths.
     paint=await page.evaluate("""()=>{
-      const forest={children:r=>r===undefined ? [0] : r===0 ? [1,2] : [],weight:r=>r ? 6 : 10};
-      const coverage=()=>new Map([[2,[4,6,0]],[3,[4,0,6]],[0,[2,0,0]]]);
-      return TX.pickerFlame(forest,0,{coverage},'parent').map(bar=>bar.paint);
+      const forest=()=>({*childSteps(r){return r===undefined ? [0] : r===0 ? [1,2] : [];},weight:r=>r ? 6 : 10});
+      function* coverageSteps(){return new Map([[2,[4,6,0]],[3,[4,0,6]],[0,[2,0,0]]]);}
+      return TX.tasks.finish(TX.pickerFlameSteps({forest,coverageSteps},0)).map(bar=>bar.paint);
     }""")
     assert paint[1:] == ['var(--picker-teal)','var(--picker-violet)'],paint
     assert 'var(--picker-teal) 0% 50%' in paint[0] and 'var(--picker-violet) 50% 100%' in paint[0],paint
@@ -339,15 +339,20 @@ async def picker_observations(page):
 async def pending_lookup(page):
     """Keep search live while recording totals load. Never reopen a closed picker."""
     await page.evaluate("""()=>{
-      window.holdLookup=()=>{
-        TX.layout.fresh();
+      window.holdLookup=action=>{
+        if (!action) TX.layout.fresh();
         const {batch}=TX.tasks, schedule=TX.yieldTask;
         TX.tasks.batch=steps=>steps.next();
         TX.yieldTask=()=>new Promise(resolve=>window.releaseLookup=resolve);
         const rect=document.querySelector('[data-add]').getBoundingClientRect();
-        try {TX.edit.openAdd(TX.ROOT,rect);}
+        try {if (action) action(); else TX.edit.openAdd(TX.ROOT,rect);}
         finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
       };
+      window.holdSearch=text=>holdLookup(()=>{
+        const input=document.querySelector('#v-add [data-filter]');
+        input.value=text;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      });
     }""")
     menu=page.locator('#v-add')
     search=menu.locator('[data-filter]')
@@ -365,9 +370,49 @@ async def pending_lookup(page):
     await page.wait_for_function('!TX.edit.preparing')
     assert await menu.get_by_text('Deep 47',exact=True).is_visible()
     assert await search.evaluate('el=>el===document.activeElement')
+    # This time the timing tables have loaded. A newer query can finish
+    # immediately without waiting for the earlier result to be released.
+    await page.evaluate("holdSearch('Left')")
+    assert await page.evaluate('TX.edit.preparing')
+    assert await menu.locator('.add-list').evaluate('el=>el.inert')
+    assert await menu.locator('.add-foot').evaluate('el=>el.inert')
+    await search.fill('Shared')
+    await page.wait_for_function('!TX.edit.preparing')
+    assert await menu.locator('[data-id="~pick:Shared"]').count()==2
+    await page.evaluate('releaseLookup()')
+    assert await menu.locator('[data-id="~pick:Shared"]').count()==2
+    assert not await menu.locator('.add-list').evaluate('el=>el.inert')
+    # A pending tree must never overwrite a later graph or hidden list.
+    await page.evaluate("holdSearch('Right')")
+    await menu.locator('[data-mode=flame]').click()
+    await page.wait_for_function('!TX.edit.preparing')
+    await page.evaluate('releaseLookup()')
+    assert await menu.locator('.picker-plot').is_visible()
+    assert not await menu.locator('.tree-row').count()
+    await menu.locator('[data-mode=spans]').click()
+    await menu.locator('[data-picker-side=right]').click()
+    await page.evaluate("holdLookup(()=>document.querySelector('#v-add [data-mode=flame]').click())")
+    assert await page.evaluate('TX.edit.preparing')
+    await menu.locator('[data-mode=hidden]').click()
+    await page.evaluate('releaseLookup()')
+    assert not await menu.locator('.picker-plot').count()
+    await menu.locator('[data-mode=spans]').click()
     old_list=await menu.locator('.add-list').element_handle()
     await search.press('Escape')
     await old_list.evaluate("el=>el.dispatchEvent(new Event('scroll'))")
+    # A paused plan owns its scratch arrays. A competing name may be
+    # previewed before the first one finishes calculating its transfers.
+    first,second,expected=await page.evaluate("""()=>{
+      const T=TX.layout;
+      T.fresh();
+      const a=T.author, pending=a.previewSteps('Request','Left');
+      if (pending.next().done) throw Error('Expected to pause with a live trial plan');
+      const second=a.preview('Request','Right');
+      const first=TX.tasks.finish(pending);
+      T.fresh();
+      return [first.sides,second.sides,T.author.preview('Request','Left').sides];
+    }""")
+    assert first==expected and first!=second,(first,second,expected)
 
 
 async def pending_add(page):

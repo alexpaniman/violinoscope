@@ -266,7 +266,7 @@
   // A merged graph has no common clock. Pack children in graph order, then use
   // the measured phase mix left over for the parent's own width. One strip per
   // track gives every ancestor (and the minimap) the same horizontal boundaries.
-  function phaseStrip(chart,h) {
+  function* phaseStripSteps(chart,h) {
     if (chart.strip) return chart.strip;
     const runs=[], mix=k=>h.nodes[k].mix, pending=[];
     let cursor=0;
@@ -303,7 +303,9 @@
     }
     // Chart order is preorder. The last child's end is the start of its
     // parent's self time. Keep this stack off the JS call stack.
+    let visited=0;
     for (const bar of chart.rects) {
+      if (!(++visited&8191)) yield;
       while (pending.length>bar.depth) cursor=finish(pending.pop(),cursor);
       pending.push(bar);
       cursor=bar.x0;
@@ -312,6 +314,7 @@
     chart.strip=runs;
     return runs;
   }
+  const phaseStrip=(...args)=>window.TX.tasks.finish(phaseStripSteps(...args));
   function visitStrip(strip,start,end,draw) {
     let lo=0, hi=strip.length;
     while (lo<hi) {
@@ -325,5 +328,5 @@
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
 })();
