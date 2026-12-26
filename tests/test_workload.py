@@ -1,0 +1,62 @@
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CHECK = Path(__file__).resolve().parents[1] / 'tools' / 'check_workload.py'
+
+
+class Workloads(unittest.TestCase):
+    def setUp(self):
+        report = dict(renderer='2d', units=20, spans=800, columns=3,
+                      roles={'A': 'left'}, index={'paths': 100})
+        run = dict(browser='147', report=report, paths=['Parse'], group=None)
+        self.data = dict(renderer='default', density=1, continuous=True, stress=False, suggest=False,
+                         extended=False, steps=12, edits=1, query=['P'], group=None, repeatPath=False,
+                         runs=[run, copy.deepcopy(run)], summaryMs=dict(
+                             addViolin=dict(n=2, p50=14, p95=16),
+                             addViolinFull=dict(n=2, p50=70, p95=90),
+                             zoomPhasesFrameGap=dict(n=22, p50=18, p95=25)))
+
+    def run_check(self, *args, before=None):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'new.json'
+            path.write_text(json.dumps(self.data))
+            command = [sys.executable, CHECK, path, *args]
+            if before is not None:
+                old = path.with_name('before.json')
+                old.write_text(json.dumps(before))
+                command.extend(['--compare', old])
+            return subprocess.run(command, capture_output=True, text=True)
+
+    def test_completion_and_first_response_are_separate(self):
+        result = self.run_check('--p95', 'addViolin=16', '--p95', 'addViolinFull=85')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('OK 16 ms', result.stdout)
+        self.assertIn('OVER 85 ms', result.stdout)
+
+    def test_changed_renderer_and_coalesced_events(self):
+        old = copy.deepcopy(self.data)
+        for run in old['runs']:
+            run['report']['renderer'] = 'webgl'
+        old['summaryMs']['zoomPhasesFrameGap'].update(n=20, p95=28)
+        result = self.run_check('--p95', 'zoomPhasesFrameGap=25', before=old)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('webgl to 2d', result.stdout)
+        self.assertIn('-3.0', result.stdout)
+
+    def test_mismatched_results_and_limits_do_not_pass(self):
+        old = copy.deepcopy(self.data)
+        for run in old['runs']:
+            run['paths'] = ['Other']
+        self.assertIn('differ in chosen', self.run_check(before=old).stderr)
+        old['runs'][0]['paths'] = ['Parse']
+        self.assertIn('Inconsistent chosen', self.run_check(before=old).stderr)
+        for value in ('missing=10', 'addViolin=nan', 'addViolin=inf', 'addViolin=-1'):
+            self.assertEqual(self.run_check('--p95', value).returncode, 2, value)
+        self.data['summaryMs']['addViolinFull']['p95'] = float('nan')
+        self.assertEqual(self.run_check().returncode, 2)

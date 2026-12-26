@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Summarize tests/workload_bench.py results and check optional p95 limits in ms."""
+import argparse
+import json
+import math
+from pathlib import Path
+
+
+def read(path):
+    data = json.loads(path.read_text())
+    runs = data['runs']
+    if not runs or not data['summaryMs']:
+        raise ValueError(f'No measurements in {path}')
+    for action, sample in data['summaryMs'].items():
+        if not (sample['n'] > 0 and 0 <= sample['p50'] <= sample['p95'] < math.inf):
+            raise ValueError(f'Invalid measurement for {action} in {path}')
+    return data
+
+
+def conditions(data):
+    # A view can choose a different renderer after a code change. Report it,
+    # but compare the requested mode. Native wheel coalescing can vary too.
+    options = {k: data[k] for k in ('renderer', 'density', 'continuous', 'stress', 'suggest',
+                                    'extended', 'steps', 'edits', 'query', 'group', 'repeatPath')}
+    runs = data['runs']
+    options['runs'] = len(runs)
+    options['actions'] = set(data['summaryMs'])
+    for run in runs:
+        report = run['report']
+        actual = dict(browser=run['browser'], spans=report['spans'], units=report['units'],
+                      columns=report['columns'], roles=report['roles'], paths=report['index']['paths'],
+                      chosen=run['paths'], grouped=run['group'] and run['group']['paths'])
+        for key, value in actual.items():
+            if options.setdefault(key, value) != value:
+                raise ValueError(f'Inconsistent {key} across runs')
+    return options
+
+
+def budget(value):
+    action, _, amount = value.partition('=')
+    try:
+        ms = float(amount)
+    except ValueError:
+        ms = math.nan
+    if not action or not 0 <= ms < math.inf:
+        raise argparse.ArgumentTypeError('Expected ACTION=MS with a nonnegative finite limit')
+    return action, ms
+
+
+def check(data, before, limits):
+    current = conditions(data)
+    samples = data['summaryMs']
+    if before is not None:
+        prior = conditions(before)
+        changed = [key for key, value in current.items() if prior[key] != value]
+        if changed:
+            raise ValueError('Workloads differ in ' + ', '.join(changed))
+    missing = limits.keys() - samples.keys()
+    if missing:
+        raise ValueError('No measurements for ' + ', '.join(sorted(missing)))
+
+    def renderer(result):
+        return ', '.join(sorted({run['report']['renderer'] or 'none' for run in result['runs']}))
+
+    modes = (renderer(before) + ' to ' if before else '') + renderer(data)
+    print(f"Chromium {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes}")
+    title = f"{'Action':<27} {'N':>5} {'Median ms':>10} {'p95 ms':>10}"
+    print(title + (f"{'Old p95':>10} {'Change ms':>11}" if before else ''))
+    passed = True
+    for action, sample in samples.items():
+        p95 = sample['p95']
+        row = f"{action:<27} {sample['n']:>5} {sample['p50']:>10.1f} {p95:>10.1f}"
+        if before:
+            old = before['summaryMs'][action]['p95']
+            row += f" {old:>9.1f} {p95 - old:>+11.1f}"
+        if action in limits:
+            ok = p95 <= limits[action]
+            row += f"  {'OK' if ok else 'OVER'} {limits[action]:g} ms"
+            passed &= ok
+        print(row)
+    return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('results', type=Path)
+    parser.add_argument('--compare', type=Path, help='Earlier result on the same machine and workload')
+    parser.add_argument('--p95', type=budget, action='append', metavar='ACTION=MS', default=[],
+                        help='Fail if this action exceeds the limit, repeat for additional actions')
+    args = parser.parse_args()
+    limits = dict(args.p95)
+    if len(limits) != len(args.p95):
+        parser.error('Specify one limit per action')
+    try:
+        return 0 if check(read(args.results), args.compare and read(args.compare), limits) else 1
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
