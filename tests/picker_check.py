@@ -270,6 +270,54 @@ async def first_actions(browser,folder,errors):
     await page.close()
 
 
+async def pending_add(page):
+    """A canceled or stale picker edit must never win over the current layout."""
+    await page.evaluate("""()=>{
+      TX.layout.fresh();
+      TX.layout.resetHistory();
+      window.holdAdd=()=>{
+        const {batch}=TX.tasks, schedule=TX.yieldTask;
+        TX.tasks.batch=steps=>steps.next();
+        TX.yieldTask=()=>new Promise(resolve=>window.releaseAdd=resolve);
+        try {document.querySelector('#v-add [data-do=add]').click();}
+        finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
+      };
+    }""")
+    await page.locator('[data-add]').first.click()
+    menu=page.locator('#v-add')
+    left=menu.locator('[data-id="~pick:Left"]')
+    await left.check()
+    empty=await page.evaluate('TX.layout.state()')
+    for action in ['Cancel','Escape','Control+z']:
+        await page.evaluate('holdAdd()')
+        cancel=menu.get_by_role('button',name='Cancel')
+        assert await cancel.is_visible()
+        assert await page.evaluate('TX.layout.state()')==empty
+        if action=='Cancel':
+            await cancel.click()
+        else:
+            await page.keyboard.press(action)
+        await page.evaluate('releaseAdd()')
+        await page.wait_for_function('!TX.edit.adding')
+        assert await left.is_checked()
+        assert await page.evaluate('!TX.layout.canUndo && TX.layout.check()')
+        assert await page.evaluate('TX.layout.state()')==empty
+    await page.evaluate("()=>{holdAdd(); TX.layout.add(['~pick:Right']);}")
+    other=await page.evaluate('TX.layout.state()')
+    await page.evaluate('releaseAdd()')
+    await page.wait_for_function('!TX.edit.adding')
+    assert await page.evaluate('TX.layout.state()')==other
+    assert await left.is_checked()
+    await page.evaluate('()=>{holdAdd();releaseAdd();}')
+    await page.wait_for_function('!TX.edit.adding')
+    assert await menu.is_hidden()
+    assert await page.evaluate('TX.layout.check() && TX.layout.state().main.children.length===2')
+    await page.evaluate('TX.layout.undo()')
+    assert await page.evaluate('TX.layout.state()')==other
+    await page.evaluate('TX.layout.undo()')
+    assert await page.evaluate('TX.layout.state()')==empty
+
+
 async def main():
     with tempfile.TemporaryDirectory(prefix='violinoscope-picker-') as tmp:
         url = comparison(Path(tmp))
@@ -278,6 +326,7 @@ async def main():
             errors = []
             await first_actions(browser,Path(tmp),errors)
             page = await opened(browser, url, errors)
+            await pending_add(page)
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')

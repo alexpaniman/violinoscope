@@ -15,7 +15,7 @@
     mode = 'spans',
     at = null;
   const expanded = new Set(), collapsedMatches = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
-  let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=false;
+  let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=null;
   let highlightedPaths = new Set();
   let hoveredRoute = null, selectable = [], pickerSide = null;
   X.picked = new Set();
@@ -137,6 +137,10 @@
       }
     };
     menu.onclick = (e) => {
+      if (accepting) {
+        if (e.target.closest('[data-do=cancel]')) cancelAdd();
+        return;
+      }
       const zoom=e.target.closest('[data-graph-zoom]');
       if (zoom) {
         const factor=Number(zoom.dataset.graphZoom);
@@ -178,21 +182,11 @@
       }
       const action = e.target.closest('[data-do]')?.dataset.do;
       if (action==='close') {closeAdd(true);return;}
-      if (action==='add' || action==='one') safely(()=>{
-        // The layout emits a synchronous render. Rebuilding the picker for
-        // the new tree just before closing it can cost more than the edit.
-        // Keep the search and selection intact if the edit is rejected.
-        accepting=true;
-        try {
-          if (mode==='hidden') X.layout.add([...ticked],under);
-          else X.layout.addRoutes(under,ticked,action==='one');
-          closeAdd();
-        } finally {accepting=false;}
-      });
+      if (action==='add' || action==='one') accept(action==='one');
     };
     menu.onkeydown = (e) => {
       if (e.key === 'Escape') {
-        closeAdd(true);
+        if (!cancelAdd()) closeAdd(true);
         e.stopPropagation();
       }
     };
@@ -225,7 +219,45 @@
       syncBar();
     });
   }
+  function cancelAdd() {
+    if (!accepting) return false;
+    accepting.cancelled=true;
+    return true;
+  }
+  async function accept(group) {
+    // Keep the picker intact until the edit succeeds. Suppress the layout
+    // event's redundant render of a list that is about to be dismissed.
+    const request=accepting={cancelled:false};
+    let status;
+    try {
+      if (mode==='hidden') X.layout.add([...ticked],under);
+      else {
+        const work=X.layout.addRoutes(under,ticked,group,()=>request.cancelled);
+        if (work) {
+          for (const child of menu.children) child.inert=true;
+          status=document.createElement('div');
+          status.className='add-progress';
+          status.innerHTML='<span role="status">Adding violins…</span><button type="button" class="text-btn small" data-do="cancel">Cancel</button>';
+          menu.append(status);
+          status.querySelector('button').focus({preventScroll:true});
+          await work;
+        }
+      }
+      if (!request.cancelled) closeAdd();
+    } catch (error) {
+      X.toast(error.message);
+    } finally {
+      accepting=null;
+      if (status && !menu.hidden) {
+        status.remove();
+        for (const child of menu.children) child.inert=false;
+        renderList(false);
+        menu.querySelector('[data-do=add]')?.focus({preventScroll:true});
+      }
+    }
+  }
   function openAdd(id, rect, what, ancestors = null) {
+    if (accepting) return;
     delete menu.dataset.ancestors;
     if (ancestors) menu.dataset.ancestors = JSON.stringify(ancestors);
     under = id===X.ROOT ? X.layout.rootKey() : id;
@@ -597,6 +629,8 @@
     highlight,
     openHidden,
     closeAdd,
+    cancelAdd,
+    get adding() { return !!accepting; },
     pick,
     clearPicked,
     removePicked,

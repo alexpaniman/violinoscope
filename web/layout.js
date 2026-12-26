@@ -77,8 +77,7 @@
     return out;
   }
   let analysisCache=new Map(), prior=new Map();
-  function* recompute() {
-    const next=yield* M.update(tree,index,analysisCache,prior);
+  function cacheMeasurements(next) {
     if (!next) return;
     ({analyses:analysisCache,alternate:prior,metrics,plans}=next);
     for (const [id, value] of nodeCache) {
@@ -276,8 +275,9 @@
   const familyOf = id => families.get(isRest(id) ? id.slice(6) : id);
   // Phase preparation touches only this layout's private state. A staged
   // recording can yield here without leaking its new columns to any view.
-  function* prepare() {
-    yield* recompute();
+  function* prepare(measured) {
+    if (measured===undefined) measured=yield* M.update(tree,index,analysisCache,prior);
+    cacheMeasurements(measured);
     const {cols,N1} = displayColumns();
     families = X.phaseFamilies([...tree.state.main.children,...tree.state.projections],impact);
     for (const c of cols) c.family = familyOf(c.id);
@@ -406,7 +406,7 @@
     }
     return true;
   }
-  function change(fn, action = fn.name) {
+  function change(fn, action = fn.name, measured) {
     return (...args) => {
       const before = snapshot();
       try {
@@ -419,7 +419,7 @@
           tree.refresh();
           for (const id of factors().keys()) if (!tree.nodes.has(id)) factors().delete(id);
           V.validate(rootKey(),tree.state);
-          apply();
+          apply(X.tasks.finish(prepare(measured)));
         }
         past.push(before);
         if (past.length > 100) past.shift();
@@ -449,8 +449,8 @@
       }
     return true;
   }
-  const suggestName = (ids) => {
-    const names = ids.map((id) => V.picked(id) || label(id));
+  const suggestName = (ids, source=tree) => {
+    const names = ids.map((id) => V.picked(id) || source.label(normal(id)));
     let s = names[0] || 'Group';
     for (const n of names) while (!n.startsWith(s)) s = s.slice(0, -1);
     return s.trim().length >= 3 ? s.trim() : names[0] || 'Group';
@@ -482,6 +482,27 @@
   }
   function add(ids, parent) {
     return tree.add(ids, normal(parent || rootKey()));
+  }
+  // Measure picker edits against a private tree. Until publication every
+  // view, undo, and export sees the old tree and its matching measurements.
+  function addRoutes(parent,selected,group=false,cancelled) {
+    parent=normal(parent);
+    const branches=layout.author.selectedBranches(parent,selected);
+    if (!branches.length) return;
+    const revision=version, source=tree, draft=new V.Tree(rootKey(),paths,tree.state);
+    const {roots}=draft.addBranches(parent,branches);
+    if (group) draft.merge(roots,suggestName(roots,draft));
+    const steps=M.update(draft,index,analysisCache,prior);
+    function publish(measured) {
+      if (cancelled?.()) return;
+      if (X.layout!==layout || source!==tree || revision!==version)
+        throw Error('The layout changed while adding violins. Try again.');
+      change(()=>{tree=draft;},'add',measured)();
+    }
+    if (!cancelled) return publish(X.tasks.finish(steps));
+    const first=X.tasks.batch(steps);
+    if (first.done) return publish(first.value);
+    return X.tasks.prepare(steps,cancelled,first).then(publish);
   }
   function merge(ids, name) {
     if (ids.some((id) => V.picked(id) !== null)) ids = add(ids, ROOT2);
@@ -587,13 +608,7 @@
     }),
     add: change(add),
     addSubtree: change((parent,branch) => tree.addBranches(normal(parent),[branch]).added),
-    addRoutes: change((parent,selected,group=false) => {
-      parent=normal(parent);
-      const branches=X.layout.author.selectedBranches(parent,selected);
-      if (!branches.length) return;
-      const {roots}=tree.addBranches(parent,branches);
-      if (group) tree.merge(roots,suggestName(roots));
-    }),
+    addRoutes,
     hide: change((id) => tree.hide(normal(id))),
     unskip: change((id) => tree.reveal(id)),
     skippedAbove,

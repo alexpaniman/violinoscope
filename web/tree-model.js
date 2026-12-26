@@ -527,7 +527,13 @@
       return n.id;
     }
     // Compile a selector lookup and an owner for each actual call route. Recursion re-enters the upper selector.
-    plan(routes, analysis = this.unit, previous = null, changedRoutes = routes, scratch = null) {
+    plan(...args) {
+      const steps=this.planSteps(...args);
+      let step;
+      do {step=steps.next();} while (!step.done);
+      return step.value;
+    }
+    *planSteps(routes, analysis = this.unit, previous = null, changedRoutes = routes, scratch = null) {
       if (scratch) {
         for (const r of scratch.touched) {
           scratch.owners[r]=previous.owners[r];scratch.selected[r]=previous.selected[r];scratch.guards[r]=previous.guards[r];
@@ -556,7 +562,9 @@
         blocked = new Map(),
         selected = scratch?.selected || (previous ? Object.create(previous.selected) : sparse ? [] : new Uint8Array(routes.length)),
         guards = scratch?.guards || (previous ? Object.create(previous.guards) : sparse ? [] : new Array(routes.length));
+      let visited=0;
       for (const route of changedRoutes) {
+        if ((++visited&16383)===0) yield;
         // Previews only query selected routes. Skip inherited-only rows and
         // obtain their owner from the nearest route with a configured selector.
         const selectors=byName.get(route.name);

@@ -98,7 +98,7 @@ probe.arm=([type,settleOn,label])=>{
           const waiting=settleOn==='duration' ? TX.range.preparing :
             settleOn==='profile' ? TX.profileLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
-            !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
+            TX.edit.adding || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
             requestAnimationFrame(settle);
             return;
@@ -202,8 +202,11 @@ async def exercise(page, args):
     selected = set()
     for x, y in points:
         await perform('hoverDot', 'pointermove', page.mouse.move, x, y)
+        hovered = await page.evaluate('TX.S.hover')
         await perform('selectDot', 'click', page.mouse.click, x, y)
-        selected.add(await page.evaluate('TX.S.sel'))
+        unit = await page.evaluate('TX.S.sel')
+        assert unit is not None and unit==hovered, f'Expected dot {hovered} at {(x,y)}, selected {unit}'
+        selected.add(unit)
     assert None not in selected and len(selected) > 1, selected
     await page.evaluate("probe.mark('clearSelection')")
     await page.keyboard.press('Escape')

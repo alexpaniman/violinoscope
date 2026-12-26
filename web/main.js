@@ -330,12 +330,14 @@
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) X.layout.redo(); else X.layout.undo();
+        if (!X.edit.cancelAdd()) {
+          if (e.shiftKey) X.layout.redo(); else X.layout.undo();
+        }
         return;
       }
       if (e.key === 'Escape') {
         if (!$('rangecard').hidden) X.range.close();
-        else if (X.edit.closeAdd()) { /* closed the + list */ }
+        else if (X.edit.cancelAdd() || X.edit.closeAdd()) { /* canceled an edit or closed the + list */ }
         else if (X.violins.closeMenu()) { /* closed the factors */ }
         else if (S.card !== null) X.panel.closeCard();
         else if (X.edit.clearPicked()) { /* let the picked violins go */ }

@@ -57,7 +57,7 @@
   function* assign(tree,index,analysis) {
     const {routes,patterns}=index;
     const main=analysis===tree.unit;
-    const plan=tree.plan(routes,analysis);
+    const plan=yield* tree.planSteps(routes,analysis);
     const positions=new Map(plan.all.map((n,k)=>[n.id,k]));
     const ownedPatterns=new Int32Array(patterns.length).fill(-1);
     const independentPatterns=new Uint8Array(patterns.length);
@@ -153,7 +153,7 @@
 
   // An owner change affects exclusive time. Only the symmetric difference
   // of its ancestor chains gains or loses inclusive time.
-  function changes(before,after) {
+  function* changes(before,after) {
     const own=new Set(), coverage=new Set(), count=new Set();
     const previous=new Map(before?.plan.all.map((n,k)=>[n.id,before.details[k]]) || []);
     for (const n of after.plan.all) if (!previous.has(n.id)) {
@@ -161,14 +161,24 @@
     }
     if (before) {
       const owner=(a,k)=>k<0 ? null : a.plan.all[k].id;
+      // Many distinct paths transfer time between the same two owners.
+      // A repeated pair has the same two ancestor chains, even after a
+      // move. Include the unowned slot at index zero.
+      const compared=new Int32Array(after.plan.all.length+1).fill(-2);
       for (let p=0; p<after.ownedPatterns.length; p++) {
-        const now=owner(after,after.ownedPatterns[p]), old=owner(before,before.ownedPatterns[p]);
+        if ((p&32767)===0) yield;
+        const from=before.ownedPatterns[p], to=after.ownedPatterns[p];
+        if (compared[to+1]===from) continue;
+        compared[to+1]=from;
+        const now=owner(after,to), old=owner(before,from);
         if (now!==old) { if (now) own.add(now); if (old) own.add(old); }
         const a=after.plan.ancestors.get(now) || EMPTY, b=before.plan.ancestors.get(old) || EMPTY;
         for (const id of a) if (!b.includes(id)) coverage.add(id);
         for (const id of b) if (!a.includes(id)) coverage.add(id);
       }
       for (let r=0; r<after.countOwners.length; r++) {
+        if ((r&32767)===0) yield;
+        if (after.countOwners[r]===-1 && before.countOwners[r]===-1) continue;
         const now=owner(after,after.countOwners[r]), old=owner(before,before.countOwners[r]);
         if (now!==old) { if (now) count.add(now); if (old) count.add(old); }
       }
@@ -179,7 +189,7 @@
   function* measure(index,analysis,main,before,after) {
     const {plan,positions,ownedPatterns,countOwners}=after;
     const {units,eachRoute}=index, n=units.length;
-    const dirty=changes(before,after);
+    const dirty=yield* changes(before,after);
     const children=plan.all.map(node=>node.children.map(c=>positions.get(c.id)));
     const columns=set=>plan.all.map(node=>set.has(node.id));
     const own=columns(dirty.own), coverage=columns(dirty.coverage), count=columns(dirty.count);
