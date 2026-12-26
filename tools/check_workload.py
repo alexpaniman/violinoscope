@@ -25,6 +25,7 @@ def conditions(data):
     runs = data['runs']
     options['runs'] = len(runs)
     options['engine'] = data.get('engine', 'chromium')
+    options['startClock'] = data.get('startClock', 'event')
     options['actions'] = set(data['summaryMs'])
     for run in runs:
         report = run['report']
@@ -65,7 +66,7 @@ def check(data, before, limits):
 
     modes = (renderer(before) + ' to ' if before else '') + renderer(data)
     engine = {'chromium': 'Chromium', 'webkit': 'WebKit', 'firefox': 'Firefox'}[current['engine']]
-    print(f"{engine} {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes}")
+    print(f"{engine} {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes} · from {current['startClock']}")
     title = f"{'Action':<27} {'N':>5} {'Median ms':>10} {'p95 ms':>10}"
     print(title + (f"{'Old p95':>10} {'Change ms':>11}" if before else ''))
     passed = True

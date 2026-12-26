@@ -64,7 +64,10 @@ class Workloads(unittest.TestCase):
     def test_comparisons_require_the_same_engine(self):
         old = copy.deepcopy(self.data)
         self.data['engine'] = 'chromium'
+        self.data['startClock'] = 'event'
         self.assertEqual(self.run_check(before=old).returncode, 0)
+        self.data['startClock'] = 'capture'
+        self.assertIn('differ in startClock', self.run_check(before=old).stderr)
         self.data['engine'] = 'webkit'
         self.assertIn('WebKit 147', self.run_check().stdout)
         self.assertIn('differ in engine', self.run_check(before=old).stderr)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Replay local report interactions with trusted mouse, wheel and keyboard input.
 
-The latency proxy runs from the event timestamp to the second animation frame.
-This includes handlers and an opportunity to paint. Edits also record the next
+In Chromium, the latency proxy starts at the event timestamp. Other engines
+start at capture because injected events may use a different clock. The second
+animation frame includes handlers and a paint opportunity. Edits record the next
 paint opportunity after deferred dots are visible. This does not measure display
 scanout, OS input latency or completion of animations. Use a fresh browser for
 each run to avoid mixing local presets or JIT state between measurements.
@@ -24,6 +25,7 @@ from browser_check import ARGS, READY
 
 OBSERVE = """
 window.probe = {tasks:[], renderer:'unknown', steps:[], startupFrames:[]};
+probe.start=event=>event.timeStamp;
 // A navigation or a decoder promise can block frames without generating
 // a long-task entry. Record gaps independently until the first full paint.
 {
@@ -76,8 +78,9 @@ probe.stream=label=>{
     frame=requestAnimationFrame(sample);
   }
   function onWheel(e) {
+    const at=probe.start(e);
     events++;
-    requestAnimationFrame(()=>requestAnimationFrame(()=>latency.push(performance.now()-e.timeStamp)));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>latency.push(performance.now()-at)));
   }
   window.addEventListener('wheel',onWheel,{capture:true,passive:true});
   frame=requestAnimationFrame(sample);
@@ -101,7 +104,7 @@ probe.arm=([type,settleOn,label])=>{
     function start(event) {
       if (!event.isTrusted) return;
       window.removeEventListener(type,start,true);
-      const at=event.timeStamp;
+      const at=probe.start(event);
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
         const first=performance.now()-at;
         if (!settleOn) { clearTimeout(timer); resolve({first}); return; }
@@ -150,6 +153,8 @@ DOTS = """limit=>{
 
 
 def stats(values):
+    if not all(math.isfinite(value) and value >= 0 for value in values):
+        raise ValueError('The browser reported invalid elapsed times')
     ordered = sorted(values)
     return dict(n=len(ordered), p50=round(statistics.median(ordered), 1),
                 p95=round(ordered[math.ceil(.95*len(ordered))-1], 1), max=round(ordered[-1], 1))
@@ -501,7 +506,9 @@ async def run(pw, args, index):
             page.on('request', lambda r: errors.append('Unexpected web request') if r.url.startswith(('http:', 'https:')) else None)
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
-        await page.add_init_script(OBSERVE)
+        # Playwright WebKit can give injected mouse events timestamps far
+        # outside performance.now(). Use one clock for every action in a run.
+        await page.add_init_script(OBSERVE if args.engine == 'chromium' else OBSERVE + 'probe.start=()=>performance.now();')
         session = await page.context.new_cdp_session(page) if args.engine == 'chromium' else None
         begin = time.perf_counter()
         await page.goto(args.report.resolve().as_uri(), timeout=180000)
@@ -575,6 +582,7 @@ async def main():
         for label, series in result['actionsMs'].items():
             samples[label].extend(series)
     report = dict(engine=args.engine, renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
+                  startClock='event' if args.engine == 'chromium' else 'capture',
                   continuous=args.continuous,
                   steps=args.steps, edits=args.edits, query=args.query, group=args.group,
                   repeatPath=args.repeat_path, extended=args.extended,
