@@ -2,11 +2,9 @@
 (function () {
   'use strict';
   const R = window.ExplorerRender, M = window.ExplorerModel;
-  // As read, before the views add to it, for a page downloaded as one file.
-  const summaryText = JSON.stringify(window.EXPLORER_SUMMARY);
   const data = M.load(window.EXPLORER_SUMMARY);
   const meta = data.meta;
-  const X = window.TX = { R, M, data, meta, summaryText };
+  const X = window.TX = { R, M, data, meta };
 
   // Coalesce paint requests from scroll and resize observers in every view.
   const scheduled = new Set();

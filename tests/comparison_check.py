@@ -70,6 +70,7 @@ async def check(browser, path):
     page.on('pageerror', lambda e: errors.append(str(e)))
     await page.goto(make_report(path))
     await page.wait_for_function('window.TX?.violins?.G')
+    original = await page.evaluate('EXPLORER_SUMMARY')
     select = page.locator('#comparison-presets')
     assert await page.locator('#dataset-preset-name').inner_text() == 'Base'
     assert await page.locator('#dataset-roles [role=radiogroup]').count() == 4
@@ -173,7 +174,7 @@ async def check(browser, path):
     await page.select_option('#v-stat','median')
     await page.click('[data-phase-view=table]')
     assert await root.locator('td.num').all_inner_texts()==['45 ms','40 ms','1.54×','25 ms','1.6×']
-    original=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
+    original_order=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
     btn=overview.locator('[data-sort="right"]')
     for direction in ['descending','ascending','none']:
         await btn.click()
@@ -182,7 +183,7 @@ async def check(browser, path):
         assert ids.index('part') < ids.index('step')
         if direction=='descending': assert ids.index('parse') < ids.index('part') < ids.index('new')
         if direction=='ascending': assert ids.index('new') < ids.index('part') < ids.index('parse')
-        if direction=='none': assert ids==original
+        if direction=='none': assert ids==original_order
     await overview.locator('[data-sort="ratio:dataset:A"]').click()
     await overview.locator('[data-level="none"]').click()
     assert not await overview.locator('[data-phase="step"]').count()
@@ -279,12 +280,21 @@ async def check(browser, path):
     await page.locator('#range-resize').dblclick()
     await page.wait_for_function('([w,h])=>{const s=document.getElementById("range-svg");return s.clientWidth===w && s.clientHeight===h}',arg=[old_w,old_h])
     blob=await page.evaluate("async () => (await TX.download.build()).text()")
+    assert await page.evaluate('EXPLORER_SUMMARY') == original
     (path/'copy.html').write_text(blob)
     await page.goto((path/'copy.html').as_uri())
     await page.wait_for_function('window.TX?.violins?.G')
+    saved = await page.evaluate('EXPLORER_SUMMARY')
+    settings = {'datasetPresets', 'pathMatching', 'timeline', 'slabColors'}
+    edits = {key: saved['meta'][key] for key in settings}
+    assert saved == {**original, 'meta': {**original['meta'], **edits}}
     assert await page.get_by_label('P',exact=True).locator('input[value=rightOutlines]').is_checked()
     await select.click()
     assert await page.locator('[data-preset-load="1"]').inner_text()=='Graph'
+    await name('[data-preset-rename="1"]', 'Renamed')
+    assert await page.locator('[data-preset-load="1"]').inner_text()=='Renamed'
+    # Editing imported presets must leave the downloaded report's source data intact.
+    assert await page.evaluate('EXPLORER_SUMMARY') == saved
     # Empty preset libraries and all-disabled datasets still have one usable entry point.
     while await page.locator('[data-preset-delete]').count():
         await page.locator('[data-preset-delete]').last.click()

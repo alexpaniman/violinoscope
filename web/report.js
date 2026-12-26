@@ -91,16 +91,18 @@
     views.splice(index,0,view);select(id);persist();refresh();menuUI.edit(index);
   }
   function init() {
-    views = structuredClone(config?.views || []);
     let saved = X.meta.datasetPresets;
     try { saved = JSON.parse(localStorage.getItem(libraryKey)) || saved; } catch (_) {}
     if (saved && Array.isArray(saved.views) && saved.views.every(valid) &&
         new Set(saved.views.map(v => v.id)).size === saved.views.length &&
         valid({...saved.current, id:'current', name:'Current'})) {
-      views = saved.views;
+      views = structuredClone(saved.views);
       selected = views.some(v => v.id === saved.selected) ? saved.selected : null;
       apply(saved.current);
-    } else if (views.length) select(views[0].id, false);
+    } else {
+      views = structuredClone(config?.views || []);
+      if (views.length) select(views[0].id, false);
+    }
     menuUI=X.presetMenu({
       button:selector,menu:X.$('dataset-menu'),library:X.$('dataset-library'),title:'Presets',prefix:'preset',
       entries:()=>views,active:()=>matchId,choose:id=>{select(id);persist();},

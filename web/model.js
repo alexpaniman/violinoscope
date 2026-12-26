@@ -7,6 +7,8 @@
   const pctLabel = v => v === 0 ? '0' : v > 0 && v < .0005 ? '<0.1' : (v*100).toFixed(v < .095 ? 1 : 0);
   const msLabel = v => v === 0 ? '0' : v > 0 && v < .01 ? '<.01' : v.toFixed(v < 1 ? 2 : v < 10 ? 1 : 0);
 
+  // The downloaded page reuses the recorded summary. Treat its units and
+  // metadata as read-only and keep all view state on the returned object.
   function load(summary) {
     const {meta, units, failures = []} = summary;
     const groups = new Map();

@@ -34,11 +34,9 @@
   const inScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1');
   async function build(progress) {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
-    const summary = JSON.parse(X.summaryText);
-    summary.meta.datasetPresets = X.report.exportState();
-    summary.meta.pathMatching = X.alignment.spec;
-    summary.meta.timeline = X.nav.savedOrder();
-    summary.meta.slabColors = {...X.S.slabColors};
+    const meta = {...X.meta, datasetPresets:X.report.exportState(), pathMatching:X.alignment.spec,
+      timeline:X.nav.savedOrder(), slabColors:X.S.slabColors};
+    const summary = {...window.EXPLORER_SUMMARY, meta};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
     for (const style of document.querySelectorAll('style[data-v]')) head.push(`<style data-v>${style.textContent}</style>`);

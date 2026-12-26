@@ -35,9 +35,10 @@ async def inspect(browser, path, preset=None, screenshot=None):
       const state=TX.layout.state(),nodes=[],visit=n=>{nodes.push(n.id);n.children.forEach(visit);};
       visit(state.main);state.projections.forEach(visit);nodes.sort();
       const times=nodes.map(id=>TX.layout.msOf(id)),available=nodes.map(id=>TX.layout.availability(id));
-      // Older viewers reused u.s for derived measurements during startup.
-      // Only the original summary owns recording identities.
-      return JSON.stringify({nodes,units:JSON.parse(TX.summaryText).units.map((u,i)=>({id:JSON.stringify([u.ds,u.t,u.s||u.l]),
+      // Older viewers reused u.s for derived measurements and copied the
+      // original identities to summaryText. Current viewers keep units intact.
+      const {units}=TX.summaryText ? JSON.parse(TX.summaryText) : window.EXPLORER_SUMMARY;
+      return JSON.stringify({nodes,units:units.map((u,i)=>({id:JSON.stringify([u.ds,u.t,u.s||u.l]),
         values:nodes.map((id,k)=>[times[k][i],available[k][i]])}))});
     }'''
     before = await page.evaluate(snapshot)
