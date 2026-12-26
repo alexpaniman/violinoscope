@@ -33,6 +33,46 @@ new PerformanceObserver(list=>{
 // Long tasks can be reported after the next action. Record step boundaries
 // on the browser clock, including scripted work between real gestures.
 probe.mark=label=>probe.steps.push({label,at:performance.now()});
+// For continuous gestures, send the next wheel input without waiting for
+// two animation frames. Measure both input latency and the spacing between
+// frames with changed coordinates. Chromium can coalesce incoming events.
+probe.stream=label=>{
+  probe.mark(label);
+  const box=document.querySelector('#v-over').viewBox.baseVal;
+  const span=w=>w[1]-w[0];
+  const read={
+    zoomPhases:()=>box.width, panPhases:()=>box.x, scrollWide:()=>box.x,
+    zoomTimeline:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
+    zoomComparison:()=>span(TX.flame.heavyWindow()), panComparison:()=>TX.flame.heavyWindow()[0],
+    zoomSetup:()=>span(TX.setup.window()),
+    scrollSetupPaths:()=>document.querySelector('#setup-paths').scrollTop,
+    scrollWaterfall:()=>document.querySelector('#timeline').scrollTop,
+    scrollSpans:()=>document.querySelector('#spans').scrollTop
+  }[label];
+  const latency=[],gaps=[];
+  let latest=read(),frame,previous,events=0;
+  function sample() {
+    const position=read(),now=performance.now();
+    if (position!==latest) {
+      if (previous!==undefined) gaps.push(now-previous);
+      previous=now;
+      latest=position;
+    }
+    frame=requestAnimationFrame(sample);
+  }
+  function onWheel(e) {
+    events++;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>latency.push(performance.now()-e.timeStamp)));
+  }
+  window.addEventListener('wheel',onWheel,{capture:true,passive:true});
+  frame=requestAnimationFrame(sample);
+  probe.finish=async()=>{
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    window.removeEventListener('wheel',onWheel,true);
+    cancelAnimationFrame(frame);
+    return {latency,gaps,events,changes:gaps.length+Number(previous!==undefined)};
+  };
+};
 const context=HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext=function(mode,...args) {
   const result=context.call(this,mode,...args);
@@ -107,6 +147,7 @@ async def memory(session):
 
 async def exercise(page, args):
     measurements = defaultdict(list)
+    streams = []
     chosen = []
     settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
@@ -132,8 +173,20 @@ async def exercise(page, args):
         if zoom:
             await page.keyboard.down('Control')
         try:
-            for _ in range(args.steps):
-                await perform(label, 'wheel', page.mouse.wheel, dx, dy)
+            if args.continuous:
+                await page.evaluate('label=>probe.stream(label)', label)
+                for _ in range(args.steps):
+                    await page.mouse.wheel(dx, dy)
+                burst = await page.evaluate('probe.finish()')
+                assert burst['events'] == len(burst['latency']) and burst['changes'], (label, burst)
+                measurements[label].extend(round(v, 2) for v in burst.pop('latency'))
+                gaps = burst.pop('gaps')
+                if gaps:
+                    measurements[label+'FrameGap'].extend(round(v, 2) for v in gaps)
+                streams.append(dict(action=label, **burst))
+            else:
+                for _ in range(args.steps):
+                    await perform(label, 'wheel', page.mouse.wheel, dx, dy)
         finally:
             if zoom:
                 await page.keyboard.up('Control')
@@ -311,7 +364,7 @@ async def exercise(page, args):
         assert wide['end'] >= wide['travel']-1, (step, wide)
         await wheel('scrollWide', -step, 0)
         assert await page.evaluate(transform) <= 1
-    return dict(measurements), chosen, wide
+    return dict(measurements), chosen, wide, streams
 
 
 async def run(pw, args, index):
@@ -344,13 +397,13 @@ async def run(pw, args, index):
         initial = await memory(session)
         print(f'Run {index} opened in {elapsed} ms, {info["index"]["paths"]} paths', file=sys.stderr, flush=True)
         await page.evaluate('probe.tasks.length=0')
-        results, chosen, wide = await exercise(page, args)
+        results, chosen, wide, streams = await exercise(page, args)
         await page.wait_for_timeout(150)
         assert not errors, errors
         tasks = await page.evaluate('probe.tasks')
         return dict(browser=browser.version, report=info, openMs=elapsed,
                     startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks],
-                    longTasks=tasks,
+                    longTasks=tasks, streams=streams,
                     initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide)
     finally:
         await browser.close()
@@ -366,6 +419,7 @@ async def main():
     parser.add_argument('--suggest', action='store_true', help='Click Suggest layout on a fresh or unmatched recording')
     parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a draft and applied path rule')
     parser.add_argument('--stress', action='store_true', help='Scroll Setup, apply a path filter, then scroll 75 grouped paths')
+    parser.add_argument('--continuous', action='store_true', help='Send consecutive wheel inputs without waiting for paint')
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')
     parser.add_argument('--renderer', choices=('default', 'canvas', 'swiftshader'), default='default')
@@ -387,6 +441,7 @@ async def main():
         for label, series in result['actionsMs'].items():
             samples[label].extend(series)
     report = dict(renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
+                  continuous=args.continuous,
                   steps=args.steps, edits=args.edits, query=args.query,
                   repeatPath=args.repeat_path, extended=args.extended,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
