@@ -139,13 +139,23 @@
     for (let n=b;n.depth>=a.depth;n=n.parent) result.push(n);
     return result.at(-1)===a ? result.reverse() : [];
   }
-  function canMerge(selection,target) {
+  function canMerge(selection,target,branch=target) {
     if (!selection.length || !target?.mask || target.depth<1) return false;
     const top=selection[0], leaf=selection.at(-1);
     if (target.depth<top.depth || target.mask===leaf.mask) return false;
-    let branch=target;
     while (branch.depth>top.depth) branch=branch.parent;
     return branch.parent===top.parent && branch!==top;
+  }
+  // The graph is in preorder. Reuse the ancestor at the selected depth
+  // for its whole branch instead of climbing a deep stack for every row.
+  function destinations(graph,selection) {
+    const choices=[];
+    let branch;
+    for (const {node} of graph.chart.rects) {
+      if (node.depth<=selection[0].depth) branch=node;
+      if (canMerge(selection,node,branch)) choices.push(node);
+    }
+    return choices;
   }
   function configFor(config,id) {
     return Object.hasOwn(config,id) ? config[id] : {};
@@ -227,5 +237,5 @@
     if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,move,strict,configFor,put,compare};
+  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,destinations,move,strict,configFor,put,compare};
 })();

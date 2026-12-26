@@ -57,7 +57,6 @@
   function release() {
     model=rendered=selected=null;
     items=results=[];
-    body.replaceChildren();
   }
   function bind(graph,review,onChoose) {
     if (model===graph) return;

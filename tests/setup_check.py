@@ -343,7 +343,30 @@ async def run():
             await slab('Request / Common').click()
             assert await p.get_attribute('#setup-all','aria-pressed')=='true'
             assert 'Common' in await p.inner_text('.setup-path-row[aria-pressed=true]')
+            assert await p.locator('.setup-summary .setup-side').count()==2
+            assert await p.is_disabled('#setup-rename')
+            await p.fill('#setup-name','New')
+            assert await p.is_visible('#setup-combine')
+            assert await p.inner_text('#setup-rename')=='Merge'
+            await p.press('#setup-name','Escape')
+            assert await p.is_hidden('#setup-combine')
+            assert await p.inner_text('#setup-rename')=='Rename'
             await p.click('#setup-deselect')
+            # Keep the current preview visible during a long update, with
+            # both the mouse and keyboard locked out of the old mapping.
+            assert await p.evaluate("""async ()=>{
+              const {batch}=TX.tasks;
+              TX.tasks.batch=steps=>steps.next();
+              try {
+                const panel=document.querySelector('#setup'), rows=panel.querySelector('#setup-paths');
+                const old=rows.innerText;
+                TX.setRange([0,1e9]);
+                if (!TX.setup.preparing || rows.innerText!==old || !old ||
+                    !rows.closest('[inert]') || !panel.querySelector('.setup-editor').inert) return false;
+                while (TX.setup.preparing) await TX.yieldTask();
+                return !rows.closest('[inert]') && !panel.querySelector('.setup-editor').inert;
+              } finally {TX.tasks.batch=batch; TX.setRange(null);}
+            }""")
             # A duration filter changes the graph and badge, never the saved rules.
             await p.evaluate("TX.setRange([0,0.001])")
             assert await p.locator('#setup-clear').is_visible()

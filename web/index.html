@@ -83,9 +83,10 @@
           <button type="button" id="setup-datasets" class="text-btn small" hidden>Choose datasets…</button>
           <div class="setup-actions" id="setup-actions" hidden>
             <div class="setup-rename">
-              <input id="setup-name" aria-label="Span name" autocomplete="off" spellcheck="false">
+              <input id="setup-name" aria-label="Span name" aria-describedby="setup-combine" autocomplete="off" spellcheck="false">
               <button type="button" class="text-btn small" id="setup-rename">Rename</button>
             </div>
+            <p id="setup-combine" role="status" hidden></p>
             <div class="setup-buttons">
               <button type="button" class="text-btn small" id="setup-destination" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false">Merge into…</button>
               <button type="button" class="text-btn small" id="setup-move">Set path…</button>

@@ -91,7 +91,7 @@
     // duration order as the path browser, including subpixel destinations.
     const name=selection.at(-1).name;
     nodes=graph.nodes;base=selection[0].depth;
-    choices=graph.items.filter(n=>X.setupModel.canMerge(selection,n));
+    choices=X.setupModel.destinations(graph,selection);
     order=(a,b)=>Number(b.name===name)-Number(a.name===name) || X.setupModel.byDuration(a,b);
     accept=merge;input.value='';
   }

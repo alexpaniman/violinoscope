@@ -3,15 +3,22 @@
   'use strict';
   const X=window.TX, {$,esc,clamp}=X, M=X.setupModel, chart=X.setupChart;
   const {display,caption}=M;
-  const loading=$('setup-loading'), retry=$('setup-retry');
+  const panel=$('setup'), loading=$('setup-loading'), retry=$('setup-retry');
   let saved=null,draft=null,roles='',review,committed,graph,selection=[],win=[0,1];
   let delta,dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null,tap=null;
   let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null;
   const history=[],future=[];
+  function showLoading(show) {
+    if (show===!loading.hidden) return;
+    loading.hidden=!show;
+    // Keep the previous preview in place while preparing an edit. It
+    // cannot accept another gesture after its mapping has been released.
+    for (const child of panel.children) if (child!==loading) child.inert=show;
+  }
   function status() {
     if (!X.layout.ready) return;
     const active=X.alignment.spec, fills=X.viewKey();
-    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=null;loading.hidden=true;}
+    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=null;showLoading(false);}
     if (!busy && active!==saved) {
       saved=draft=active;history.length=future.length=0;dirty=false;delta=null;committed=null;
       selection=[];focusPath=null;extend=false;invalidate();
@@ -34,7 +41,7 @@
     review=graph=listed=pending=restoring=editing=tap=null;
     chart.release();
     X.setupPaths.release();
-    loading.hidden=true;
+    showLoading(false);
   }
   function* previewSteps() {
     const review=yield* X.alignment.review.steps(draft,X.S.side,X.S.range);
@@ -45,14 +52,14 @@
   // Leaving Setup or changing any of them invalidates its remaining work.
   async function resume(steps,first) {
     pending=steps;
-    loading.hidden=false;
+    showLoading(true);
     retry.hidden=true;
     loading.firstElementChild.textContent=dirty ? 'Updating the preview…' : 'Preparing span paths…';
     try {
       const next=await X.tasks.prepare(steps,()=>pending!==steps,first);
       if (pending!==steps) return;
       ({review,graph}=next);
-      pending=null;loading.hidden=true;
+      pending=null;showLoading(false);
       render();X.nav.draw();
     } catch (e) {
       if (pending!==steps) throw e;
@@ -151,8 +158,7 @@
   }
   function translate(to) {
     const n=leaf();if (!n || busy) return;
-    const full=X.S.range ? X.alignment.review(draft,X.S.side) : review;
-    stage(M.move(draft,full,n,to),to,to?'':'Children moved to '+caption(n.parent.path)+'.');
+    stage(M.move(draft,review,n,to),to,to?'':'Children moved to '+caption(n.parent.path)+'.');
   }
   function merge(n) {
     if (M.canMerge(selection,n)) translate(n.path);
@@ -171,6 +177,21 @@
     browse(source,false);
     $('setup-match').scrollIntoView({block:'nearest'});
   }
+  function pathStats(n) {
+    const metric=(side,us)=>'<span class="setup-side" data-fill="'+side+'">'+
+      (review.paired ? M.presence[side] : 'Total')+' '+X.fmtUs(us/1000)+'</span>';
+    return (n.mask&1 ? metric(1,n.left) : '')+(n.mask&2 ? metric(2,n.right) : '');
+  }
+  function renameStatus() {
+    const n=leaf(), value=$('setup-name').value.trim(), button=$('setup-rename');
+    const changed=n && value && value!==n.name;
+    const existing=changed && graph.find([...n.parent.path,value]);
+    button.disabled=busy || !changed;
+    button.textContent=existing ? 'Merge' : 'Rename';
+    const warning=$('setup-combine');
+    warning.hidden=!existing;
+    warning.textContent=existing ? 'This name already exists here. Merging combines the paths and their children.' : '';
+  }
   function controls() {
     const n=leaf(), readonly=busy || !n, selected=$('setup-selected'), help=$('setup-help');
     const canChoose=X.data.groups.length>1;
@@ -183,12 +204,13 @@
       const grouped=n.datasets.some(X.alignment.isGrouped);
       const applied=(grouped?'Applies to all groups in ':'Applies to ')+n.datasets.map(X.groupName).join(', ');
       selected.innerHTML='<span class="setup-full" title="'+esc(display(n.path))+'">'+esc(caption(n.path.slice(0,-1)))+' / <strong>'+esc(n.name)+'</strong></span>'+
-        '<span class="setup-sources">'+esc(applied)+'</span>';
+        '<span class="setup-summary"><span class="setup-sources">'+esc(applied)+'</span>'+pathStats(n)+'</span>';
       const names=selected.firstElementChild;
       names.scrollTop=names.scrollHeight;
       help.textContent=extend ? 'Select an ancestor or descendant in the chart to move the end of the chain.' :
         selection.length>1 ? 'Merge moves the last span and its children. The parent spans stay in place.' :
-        'Skip removes this span and moves its children up one level.';
+        n.kids ? 'Skip moves children up one level.' :
+        'Skip leaves this span out of the analysis. Timeline keeps the original call.';
     } else {
       selected.textContent=filteredSide ? 'The time range hides one side of the comparison.' :
         !graph.items.length && graph.chart.rects.length ?
@@ -213,7 +235,8 @@
     const target=selection.length===1 && !extend && suggestions?.pairs.get(n);
     match.hidden=!target;
     if (target) {
-      match.querySelector('p').textContent='Same name on the '+(target.mask===1?'left':'right')+'. Check that the work is the same.';
+      match.querySelector('p').textContent='Same name on the '+(target.mask===1?'left':'right')+
+        ' ('+X.fmtUs((target.left+target.right)/1000)+'). Check that the work is the same.';
       match.querySelector('strong').textContent=caption(target.path);
       match.title=display(target.path);
       $('setup-next').hidden=count<2;
@@ -230,6 +253,7 @@
     $('setup-fit').disabled=$('setup-find').disabled=!graph.chart.rects.length;
     $('setup-jump-find').hidden=!graph.items.length;
     for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
+    renameStatus();
     $('setup-undo').disabled=busy || !history.length;
     $('setup-redo').disabled=busy || !future.length;
     $('setup-discard').disabled=$('setup-apply').disabled=busy || !dirty;
@@ -247,11 +271,12 @@
     }
   }
   function render() {
-    $('setup').style.top=X.contentTop()+'px';
+    loading.style.top=panel.style.top=X.contentTop()+'px';
     // Publishing the new recording emits a layout update. The same turn
     // finishes Apply and refreshes the editor with its committed counts.
     if (busy && X.alignment.spec!==saved) return;
     if (!model()) return;
+    panel.dataset.ready='';
     const restore=restoring;
     if (restore) {
       restoring=null;
@@ -280,7 +305,7 @@
       e.preventDefault();$('setup-cancel-path').click();return true;
     }
     if (e.key==='Escape' && e.target.closest('#setup input')) {
-      if (e.target===$('setup-name')) e.target.value=leaf()?.name || '';
+      if (e.target===$('setup-name')) {e.target.value=leaf()?.name || '';renameStatus();}
       if (e.target.type!=='search' || !e.target.value) e.target.blur();
       return true;
     }
@@ -330,7 +355,7 @@
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
   }
   function init() {
-    retry.onclick=()=>{loading.hidden=true;render();X.nav.draw();};
+    retry.onclick=()=>{showLoading(false);render();X.nav.draw();};
     const box=$('setup-frames');
     window.addEventListener('blur',cancelDrag);
     window.addEventListener('resize',cancelDrag);
@@ -418,6 +443,7 @@
       reviewPair(sources.at((sources.indexOf(source)+1)%sources.length));
     };
     $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
+    $('setup-name').oninput=renameStatus;
     $('setup-rename').onclick=rename;
     $('setup-extend').onclick=()=>{extend=!extend;controls();note('');};
     $('setup-destination').onclick=()=>{
@@ -449,8 +475,7 @@
     };
     $('setup-limits').onchange=e=>{
       const el=e.target;if (!el.matches('input') || busy) return;
-      const all=el.checked && X.S.range ? X.alignment.review(draft,X.S.side) : review;
-      stage(M.strict(draft,el.dataset.id,el.checked,all),null,'Path filter changed.');
+      stage(M.strict(draft,el.dataset.id,el.checked,review),null,'Path filter changed.');
     };
   }
   X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown,apply,

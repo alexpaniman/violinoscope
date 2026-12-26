@@ -71,6 +71,7 @@
       this.index=index;
       this.kids=null;
       this.mask=0;
+      this.fullMask=0;
       this.datasets=noDatasets;
       this.left=0;
       this.right=0;
@@ -90,8 +91,9 @@
   }
 
   // Keep the destination inherited by the children of each recorded path.
-  // A skipped row passes its children on to another parent. A hole means
-  // the source was outside the range. Expand edit records only on demand.
+  // A skipped row passes its children on to another parent. Retain the
+  // entire mapping when the preview is filtered, since editing a visible
+  // path must also rebase rules on descendants outside the duration range.
   class Mapping {
     constructor(recording,rules,root) {
       this.recording=recording;
@@ -106,7 +108,7 @@
     // short list of matches can be cheaper than thousands of exclusions.
     matchedFilter() {
       const {recording,targets,skipped,rules}=this, boundaries=[];
-      const shared=i=>!skipped?.[i] && targets[i]?.mask===3;
+      const shared=i=>!skipped?.[i] && targets[i]?.fullMask===3;
       let explicit=0, inherited=0;
       for (const n of recording.nodes) {
         if (!n.depth) continue;
@@ -228,8 +230,7 @@
     return {paths,rows};
   }
   function* inRange(recordings,roles,[lo,hi]) {
-    // Keep presence separate from elapsed time. The third bit records a
-    // path that belongs to the range even when its dataset is disabled.
+    // Keep presence separate from elapsed time so a zero is observable.
     const totals=new Map();
     for (const root of recordings.paths.values()) {
       const n=root.nodes.length;
@@ -238,15 +239,15 @@
     for (let i=0;i<X.NU;i++) {
       if ((i&127)===127) yield;
       const u=X.data.units[i];
-      if (u.ms<lo || u.ms>hi) continue;
+      const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
+      if (!bit || u.ms<lo || u.ms>hi) continue;
       const {ids,dur,root}=recordings.rows[i], {lookup}=root;
       const {seen,left,right}=totals.get(root);
-      const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 4;
-      const times=bit===1 ? left : bit===2 ? right : null;
+      const times=bit===1 ? left : right;
       for (let j=0;j<ids.length;j++) {
         const k=lookup ? (lookup instanceof Map ? lookup.get(ids[j]) : lookup[ids[j]])-1 : ids[j];
         seen[k]|=bit;
-        if (times) times[k]+=dur[j];
+        times[k]+=dur[j];
       }
     }
     return totals;
@@ -302,7 +303,6 @@
       // skipped span hands its children the translated parent, or promoteTo.
       for (const node of recording.nodes) {
         if ((node.index&8191)===8191) yield;
-        if (samples && !samples.seen[node.index]) continue;
         const prev=node.parent.index;
         const parent=targets[prev] || root;
         const hit=plan && (matches[node.index]=match(prev<0 ? plan.root : matches[prev],node.name));
@@ -317,18 +317,20 @@
           continue;
         }
         targets[node.index]=dest;
+        // A matched-path filter captures the whole comparison, even if a
+        // temporary duration filter hides all recordings from one side.
         let mask=0;
         function add(group,us) {
-          if (roles[group]==='left') {mask|=1;dest.left+=us;}
-          if (roles[group]==='right') {mask|=2;dest.right+=us;}
+          if (roles[group]==='left') {mask|=1;if (!samples) dest.left+=us;}
+          if (roles[group]==='right') {mask|=2;if (!samples) dest.right+=us;}
         }
+        add(node.group,node.total);
+        if (node.groups) for (const [group,us] of node.groups) add(group,us);
+        dest.fullMask|=mask;
         if (samples) {
-          mask=samples.seen[node.index]&3;
+          mask=samples.seen[node.index];
           dest.left+=samples.left[node.index];
           dest.right+=samples.right[node.index];
-        } else {
-          add(node.group,node.total);
-          if (node.groups) for (const [group,us] of node.groups) add(group,us);
         }
         if (!mask) continue;
         if (mask&1) members[0].add(id);
@@ -348,6 +350,7 @@
       if ((virtual || i===0) && n.kids) for (const j of n.kids.values()) {
         const c=nodes[j];
         n.mask|=c.mask;
+        n.fullMask|=c.fullMask;
         for (const id of c.datasets) include(n,id);
         if (!(recorded & 1)) n.left+=c.left;
         if (!(recorded & 2)) n.right+=c.right;

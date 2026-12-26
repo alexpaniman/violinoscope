@@ -47,6 +47,15 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
     for (const role of ['left','right','off']) {
       roles.a=role;
       const seen=review(config,roles,range), expected=new Map();
+      if (range) {
+        // A temporary view can hide one side or even all results. The
+        // set saved by the filter must be identical to the full report.
+        const full=review(config,roles);
+        for (const n of seen.nodes) if (n.depth>=0)
+          assert.equal(n.fullMask,full.find(n.path).mask);
+        for (const id of ['First','Second']) if (!config[id]?.only)
+          assert.deepEqual(M.strict(config,id,true,seen),M.strict(config,id,true,full));
+      }
       if (!range && !config.First?.only && seen.paired) {
         const grouped=M.strict(config,'First',true,seen);
         const admitted=Array.from(seen.paths.get('First').values())
@@ -74,18 +83,32 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
       const actual=new Map();
       for (const n of seen.nodes) if (n.mask && n.depth>=0) actual.set(M.display(n.path),n.mask);
       assert.deepEqual(actual,expected);
+      const graph=X.tasks.finish(M.graph(seen));
+      for (const n of graph.items) for (const selected of [[n],M.chain(n.path.length>2 ? n.parent : n,n)]) {
+        const drag=graph.items.filter(target=>M.canMerge(selected,target));
+        assert.deepEqual(new Set(M.destinations(graph,selected)),new Set(drag));
+      }
       if (!range && !config.First && role==='left') {
         assert.equal(seen.find(['Request','Wrapper','Parse']).left,25);
         assert.equal(seen.find(['Request','Zero']).left,0);
       }
       if (!range && config.Second?.rules && role==='left') {
-        const graph=X.tasks.finish(M.graph(seen)), hit=M.search(graph,'Request / Old / Leaf').exact;
+        const hit=M.search(graph,'Request / Old / Leaf').exact;
         assert.equal(M.display(hit.path),'Request / Wrapper / SQL / Leaf');
         assert.equal(hit.mask,config.First ? 2 : 3);
       }
       checked++;
     }
   }
+}
+{
+  const review=X.pathReview(u=>u.ds,()=>false);
+  const config={First:{rules:[{from:['Request','Wrapper','SQL'],to:['Request','Wrapper','New']}]}};
+  const filtered=review(config,{a:'left',b:'left',c:'right'},[0,.1]);
+  const wrapper=filtered.find(['Request','Wrapper']);
+  assert.equal(filtered.find(['Request','Wrapper','New']).mask,0);
+  const renamed=M.move(config,filtered,wrapper,['Request','Renamed']);
+  assert.equal(M.display(renamed.First.rules[0].to),'Request / Renamed / New');
 }
 const spec={First:{rules:[skip,move]}};
 assert.equal(M.compare(spec,{First:{only:false,rules:[move,{to:null,from:skip.from}]}}).edits.length,0);
@@ -115,5 +138,10 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
   const hits=M.matching(deep,'same / '.repeat(19999)+'last');
   assert.equal(hits.indexOf(1),20000);
   assert.equal(M.chain(deep[20000],deep[1]).length,20000);
+  for (const n of deep) n.mask=1;
+  const peer=add('Other',unit);
+  peer.mask=2;
+  const graph={chart:{rects:[...deep,peer].map(node=>({node}))}};
+  assert.equal(M.destinations(graph,[peer]).length,20000);
 }
 console.log(`Setup preview matched ${checked} applied path sets, including imports and filtered role changes`);

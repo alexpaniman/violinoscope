@@ -55,7 +55,6 @@
   next.onclick=()=>page(start+size);
   // Renaming a recorded span does not rewrite a saved phase selector.
   // Show only names that disappear entirely, including off-view datasets.
-  // A range-filtered preview cannot establish that a name has disappeared.
   function phaseImpact(nodes) {
     const selectors=[], missing=new Set();
     const {main,projections}=X.layout.state();
@@ -115,7 +114,7 @@
       impact.textContent='Unmatched '+change('unmatched')+' · Shared '+change('shared');
     }
     const phases=$('setup-phases');
-    phases.textContent=names.length && !X.S.range ? phaseImpact(after.nodes) : '';
+    phases.textContent=names.length ? phaseImpact(after.nodes) : '';
     phases.hidden=!phases.textContent;
     $('setup-scope').textContent=X.S.range ?
       'This preview follows the duration filter. Rules apply to every recording in each affected dataset.' :
