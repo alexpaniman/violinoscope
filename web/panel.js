@@ -4,10 +4,12 @@
   const X = window.TX, S = X.S, data = X.data;
   const { $, esc, clamp, n1 } = X;
 
-  let chip, card, anchorLeft, chipHtml, cardKey;
+  let chip, card, anchorLeft, chipHtml, cardKey, pendingOpen;
 
   function init() {
     chip = $('sel-chip'); card = $('card-pop');
+    document.addEventListener('pointerdown',cancelOpen,true);
+    window.addEventListener('blur',cancelOpen);
     // Below the plot's minimum height, the viewport can resize while the stage stays the same size.
     window.addEventListener('resize', () => { if (S.card !== null) placeCard(); });
     chip.addEventListener('click', (e) => {
@@ -125,7 +127,22 @@
   // ---------------------------------------------------------------------------------------------------------
   // The part card.
 
-  function openCard(id, anchor) {
+  function cancelOpen() {
+    if (!pendingOpen) return false;
+    clearTimeout(pendingOpen);
+    pendingOpen=null;
+    return true;
+  }
+  function openCard(id, anchor, delay=0) {
+    cancelOpen();
+    if (delay) {
+      const chart=X.violins.G;
+      pendingOpen=setTimeout(()=>{
+        pendingOpen=null;
+        if (S.view==='violins' && X.violins.G===chart && !$('violins').inert) openCard(id,anchor);
+      },delay);
+      return;
+    }
     S.card = id;
     card.dataset.part = id;
     card.hidden = false;
@@ -153,10 +170,12 @@
     card.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }
   function closeCard() {
-    if (S.card === null) return;
+    const pending=cancelOpen();
+    if (S.card === null) return pending;
     S.card = null;
     card.hidden = true;
     X.violins.drawHover();
+    return true;
   }
 
   // The card describes measured time across visible units. It is

@@ -118,6 +118,20 @@ async def phase_details(page):
     expected=dict(totals=[['A · 1 of 3 observed','20 ms · 20%'],['B · 2 of 3 observed','8.0 ms · 20%']],
                   share='20%',dots=3)
     assert observed==dict(filled=expected,other=expected),observed
+    # A name click waits briefly for a second click to rename. Navigating
+    # or pressing Escape during that wait must also dismiss the future card.
+    await page.evaluate("""()=>{
+      window.clickName=()=>document.querySelector('#v-over [data-col="1"]').dispatchEvent(
+        new MouseEvent('click',{bubbles:true,detail:1}));
+      clickName();
+    }""")
+    await page.locator('#card-pop').wait_for(state='visible')
+    await page.keyboard.press('Escape')
+    for action in ("TX.go('setup')", "document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"):
+        await page.evaluate('()=>{clickName();'+action+'}')
+        await page.wait_for_timeout(300)
+        assert await page.is_hidden('#card-pop'),action
+        await page.evaluate("TX.go('violins')")
 
 
 async def transitions(page):

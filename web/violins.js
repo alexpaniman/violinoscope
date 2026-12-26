@@ -781,7 +781,7 @@
     return true;
   }
 
-  let cardSoon = 0, press = null;
+  let press = null;
   function click(e, px, py) {
     // A click can truncate fractional pointer coordinates. In dense clouds
     // even a fraction of a CSS pixel can change which dot was under the tip.
@@ -814,10 +814,7 @@
     if (colEl) {
       const col = G.p.cols[Number(colEl.dataset.col)];
       // A click alone opens its card, a moment later, so that a double-click renames it instead.
-      clearTimeout(cardSoon);
-      if (e.detail > 1) return;
-      const rect = colEl.getBoundingClientRect();
-      cardSoon = setTimeout(() => X.openCard(col.id, rect), 220);
+      if (e.detail<=1) X.openCard(col.id,colEl.getBoundingClientRect(),220);
       return;
     }
     if (hit) { X.select(hit.unit); return; }
@@ -939,7 +936,6 @@
   function down(e, px, py) {
     cancelDetails();
     cancelAnimationFrame(fitFrame);
-    clearTimeout(cardSoon);
     press={px,py};
     dragged = false;
     const name = e.target.closest && e.target.closest('[data-col]');
@@ -1023,7 +1019,6 @@
       X.hideTip();
       pill.hidden = true;
       X.edit.showHide(null, true);
-      clearTimeout(cardSoon);
     }
     const [lx, ly] = toLayer(px, py), cols = G.p.cols;
     const from = lift.columns.includes(lift.c) ? cols[lift.c] : cols[lift.columns[0]];
@@ -1158,7 +1153,6 @@
   function dbl(e, px, py) {
     const name = e.target.closest && e.target.closest('[data-col]');
     if (name) {
-      clearTimeout(cardSoon);
       const col = G.p.cols[Number(name.dataset.col)];
       if (!col.root) { X.panel.closeCard(); X.edit.rename(col.id); }
       return;

@@ -340,7 +340,7 @@
         if (!$('rangecard').hidden) X.range.close();
         else if (X.edit.cancelAdd() || X.edit.closeAdd()) { /* canceled an edit or closed the + list */ }
         else if (X.violins.closeMenu()) { /* closed the factors */ }
-        else if (S.card !== null) X.panel.closeCard();
+        else if (X.panel.closeCard()) { /* dismissed a phase or its pending click */ }
         else if (X.edit.clearPicked()) { /* let the picked violins go */ }
         else if (S.view === 'flame' && X.flame.back()) { /* back within the profile */ }
         else if (X.nav.back()) { /* back to where the time views were before a jump in */ }
