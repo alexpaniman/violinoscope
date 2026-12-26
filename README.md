@@ -70,4 +70,10 @@ Use **Layouts** to save or import a layout. Pass `--layout overview.layout.json`
 
 For repeatable comparisons, use a [report manifest and persistent preset](docs/reports.md). Run `python3 violinoscope.py --help` for options. Query text is omitted unless `--with-text` is given.
 
+## Large recordings
+
+Opening a report indexes all recorded calls. Start with a few phases and add detail where you see a difference. The number of distinct paths affects the first visit to Setup and Flame graph. More units and visible phases increase the cost of drawing dots. [See timings for 10–25 million spans and run the same checks on your traces](docs/development.md#interactive-results).
+
+Use `--split-data -o out-report` to write the recording separately. Open `out-report/index.html` and keep its `data/` directory alongside it. Use the default single HTML file when you need to share a portable report.
+
 [Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development and performance](docs/development.md) · [MIT license](LICENSE)
