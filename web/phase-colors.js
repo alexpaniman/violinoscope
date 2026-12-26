@@ -81,11 +81,11 @@
       flows.set(route,out);
       return out;
     }
-    function firstRun(list,start) {
+    function firstRun(list,start,project) {
       let lo=0,hi=list.length/3;
       while (lo<hi) {
-        const mid=(lo+hi)>>>1;
-        if (list[mid*3+1]<=start) lo=mid+1;
+        const mid=(lo+hi)>>>1, end=list[mid*3+1];
+        if ((project ? project(end) : end)<=start) lo=mid+1;
         else hi=mid;
       }
       return lo*3;
@@ -106,7 +106,7 @@
       }
     }
     // The visitor receives microseconds in the unit clock. Gaps retain the neutral fill.
-    function visit(i,r,start,end,emit,raw=X.rawSpans(i)) {
+    function visit(i,r,start,end,emit,raw=X.rawSpans(i),project) {
       if (!(end>start) || !units[i]) return;
       const {flow}=raw;
       if (!flow.main[r] && !projections.length) return;
@@ -114,8 +114,20 @@
       end=Math.min(end,flow.hi[r]);
       if (!(end>start)) return;
       const route=flow.main[r] ? -1 : flowRoutes[units[i].rowRoute[raw.recorded ? X.alignedRow(i,r) : r]], list=runs(i,route);
-      for (let j=firstRun(list,start);j<list.length && list[j]<end;j+=3)
-        emit(Math.max(start,list[j]),Math.min(end,list[j+1]),list[j+2]);
+      let j=firstRun(list,start);
+      while (j<list.length && list[j]<end) {
+        const hi=Math.min(end,list[j+1]);
+        emit(Math.max(start,list[j]),hi,list[j+2]);
+        // Only a caller supplying a monotone boundary transform can
+        // discard runs that collapse to the same edge. Probe eight runs
+        // ahead so sparse views stay linear in their visible intervals.
+        const ahead=j+8*3;
+        j+=3;
+        if (project && ahead<list.length && list[ahead]<end) {
+          const edge=project(hi);
+          if (project(list[ahead+1])===edge) j=firstRun(list,edge,project);
+        }
+      }
     }
     function accumulate(target,i,r,raw=X.rawSpans(i)) {
       const start=raw.flat[r*5+2], dur=raw.flat[r*5+3];

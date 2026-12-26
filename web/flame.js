@@ -707,7 +707,7 @@
             X.layout.colors.visit(i,r,(start-a)*1000/scale,(stop-a)*1000/scale,(lo,hi,part)=>{
               extend(Math.min(stop,snap(a+lo*scale/1000)),fill);
               extend(Math.min(stop,snap(a+hi*scale/1000)),hollow ? shade(T,T.cols[part]) : T.cols[part]);
-            },sp);
+            },sp,us=>pixel(a+us*scale/1000));
             extend(stop,fill);
             if (until>from) {ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
           } else if (bw<1) {

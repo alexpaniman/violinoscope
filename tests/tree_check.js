@@ -1282,6 +1282,33 @@ test('generated recursive and overlapping traces agree with cold recomputation',
     }
   }
 });
+test('a dense timeline can skip collapsed phase edges without changing colors or exact visits',()=>{
+  const n=24000, rows=[0,-1,0,n,0];
+  for (let r=0;r<n;r++) rows.push(1+r%2,0,r,r%7 ? 1 : .25,0);
+  const {T,X}=fixture({names:['Compile','Read','Write'],rows});
+  T.add([pick('Read'),pick('Write')],'Compile');
+  const raw=X.rawSpans(0);
+  for (const [a,b] of [[0,n],[432.25,15000.5],[561.031,700.5]]) {
+    for (const density of [1,1.25,2]) {
+      const edge=t=>Math.ceil(((t-a)*137/(b-a))*density+.375-.5);
+      function draw(reduce) {
+        const colors=new Int32Array(edge(b)).fill(-1);
+        let visits=0;
+        T.colors.visit(0,0,a,b,(start,end,part)=>{
+          colors.fill(part,edge(start),edge(end));
+          visits++;
+        },raw,reduce ? edge : undefined);
+        return {colors,visits};
+      }
+      const fast=draw(true), exact=draw(false);
+      assert.deepEqual(fast.colors,exact.colors);
+      if (!a) {
+        assert.equal(exact.visits,n);
+        assert.ok(fast.visits<3*fast.colors.length);
+      }
+    }
+  }
+});
 test('slab colors follow exclusive time, Rest, collapse and independent flow scope', () => {
   const {T,X}=fixture(), prepare=T.add([pick('Prepare')],'Compile')[0],
     io=T.add([pick('Annotate IO')],prepare)[0], rest='~rest:'+prepare;
