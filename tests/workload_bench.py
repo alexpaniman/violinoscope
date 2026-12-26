@@ -57,6 +57,8 @@ probe.stream=label=>{
     zoomTimeline:()=>span(TX.nav.win()), zoomSelected:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
     zoomComparison:()=>span(TX.flame.heavyWindow()), panComparison:()=>TX.flame.heavyWindow()[0],
     zoomSetup:()=>span(TX.setup.window()),
+    scrollPicker:()=>document.querySelector('#v-add .add-list').scrollTop,
+    zoomPicker:()=>document.querySelector('#v-add .picker-plot').offsetWidth,
     scrollSetupPaths:()=>document.querySelector('#setup-paths').scrollTop,
     scrollWaterfall:()=>document.querySelector('#timeline').scrollTop,
     scrollSpans:()=>document.querySelector('#spans').scrollTop
@@ -164,10 +166,11 @@ async def exercise(page, args):
     streams = []
     chosen = []
     settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'searchPicker': 'picker',
+              'browsePicker': 'picker', 'broadSearch': 'picker', 'openPickerGraph': 'picker',
               'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup', 'showAllSetupPaths': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
-              'applyFilter': 'setup', 'openProfile': 'view', 'openComparison': 'view',
+              'applyFilter': 'setup', 'openProfile': 'view', 'colorThrough': 'view', 'openComparison': 'view',
               'openTimeline': 'view', 'openSpans': 'view', 'openDuration': 'duration'}
 
     async def perform(label, event, action, *params):
@@ -259,6 +262,27 @@ async def exercise(page, args):
         await perform('undoViolin', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('JSON.stringify(TX.layout.state())') == initial, 'Undo changed the layout'
 
+    if args.stress:
+        # A first keystroke can match most of the recording. Keep that
+        # search active when switching from the tree to the flame graph.
+        await click('browsePicker', '#v-over [data-add]')
+        await perform('broadSearch', 'input', page.locator('#v-add [data-filter]').fill, 'a')
+        picker = page.locator('#v-add .add-list')
+        await picker.hover()
+        start = await picker.evaluate('el=>el.scrollTop')
+        await wheel('scrollPicker', 0, 112)
+        await page.wait_for_function('!TX.picker.preparing')
+        assert await picker.evaluate('el=>el.scrollTop') > start, 'The stress workload needs enough matching paths'
+        assert 0 < await picker.locator('.tree-row').count() < 100
+        await click('openPickerGraph', '#v-add [data-mode=flame]')
+        plot = picker.locator('.picker-plot')
+        await plot.hover()
+        width = await plot.evaluate('el=>el.offsetWidth')
+        await wheel('zoomPicker', 0, -24, True)
+        assert await plot.evaluate('el=>el.offsetWidth') > width
+        await page.keyboard.press('Escape')
+        assert await page.evaluate('!TX.picker.open && JSON.stringify(TX.layout.state())') == initial
+
     if args.extended:
         target = await page.evaluate("""()=>{
           const g=TX.violins.G, {left,top}=document.querySelector('#stage').getBoundingClientRect();
@@ -338,6 +362,10 @@ async def exercise(page, args):
     assert 0 < await page.locator('.tl-row').count() < 100
 
     await click('openProfile', '[data-tab=profile]')
+    if args.stress:
+        await page.locator('#timeline-order summary').click()
+        await click('colorThrough', '[data-slab-color=through]')
+        assert await page.evaluate("TX.S.slabColors.profile==='through' && !!TX.flame.profileModel().sync.strip")
     if args.extended and await page.locator('[data-prof=compare]').is_enabled():
         await click('openComparison', '[data-prof=compare]')
         assert await page.evaluate('!!TX.flame.profileModel().comparison')
@@ -476,7 +504,7 @@ async def main():
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
     parser.add_argument('--suggest', action='store_true', help='Click Suggest layout on a fresh or unmatched recording')
     parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a draft and applied path rule')
-    parser.add_argument('--stress', action='store_true', help='Scroll Setup, apply a path filter, then scroll 75 grouped paths')
+    parser.add_argument('--stress', action='store_true', help='Browse broad picker matches, zoom their graph, color the profile, scroll Setup, apply a path filter and scroll 75 grouped paths')
     parser.add_argument('--continuous', action='store_true', help='Send consecutive wheel inputs without waiting for paint')
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')

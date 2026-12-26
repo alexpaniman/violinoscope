@@ -33,28 +33,20 @@
         }
         return color;
       }
-      get mix() {
-        const values=new Map();
-        for (const [part,times] of colors) if (times[this.route]) values.set(part,times[this.route]);
-        return values;
+      eachPart(visit) {
+        for (const [part,times] of colors) if (times[this.route]) visit(times[this.route],part);
       }
     }
-    let total=0,visited=0;
-    for (let k=0;k<nodes.length;k++) {
-      if (!(++visited&8191)) yield;
+    let total=0;
+    yield* forest.timedSteps((k,r,weight)=>{
       const parent=nodes[k];
-      const children=yield* forest.childSteps(parent.route);
-      for (const r of children) {
-        if (!(++visited&8191)) yield;
-        const weight=forest.weight(r);
-        if (!weight) continue;
-        if (!k) total+=weight;
-        if (parent.kids===empty) parent.kids=[];
-        parent.kids.push(nodes.length);
-        nodes.push(new Frame(r,parent.depth+1,weight));
-      }
-    }
-    const chart=yield* chartSteps(nodes,0,k=>nodes[k].weight,1/(total||1));
+      if (!k) total+=weight;
+      if (parent.kids===empty) parent.kids=[];
+      parent.kids.push(nodes.length);
+      nodes.push(new Frame(r,parent.depth+1,weight));
+    });
+    const tieBreak=(a,b)=>forest.byName(nodes[a].route,nodes[b].route);
+    const chart=yield* chartSteps(nodes,0,k=>nodes[k].weight,1/(total||1),tieBreak);
     return {rects:chart.rects,strip:yield* phaseStripSteps(chart,{nodes})};
   }
   X.pickerFlameSteps = function* (scope,side) {

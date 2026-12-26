@@ -148,9 +148,10 @@
       const match=r=>!matches || matches[r]===2;
       const weight=r=>side==null ? left[r]+right[r] : side===0 ? left[r] : right[r];
       const canPick=r=>!!allowed[r] && !conflict(r);
-      const order=(a,b)=>weight(b)-weight(a) || compare(label(routes[a].name),label(routes[b].name)) ||
+      const byName=(a,b)=>compare(label(routes[a].name),label(routes[b].name)) ||
         comparePaths(routes[a].path,routes[b].path) ||
         Number(routes[a].independent)-Number(routes[b].independent);
+      const order=(a,b)=>weight(b)-weight(a) || byName(a,b);
       function row(r) {
         const name=routes[r].name;
         let c=first[r];
@@ -207,7 +208,23 @@
             return ids.slice(a,b).map((r,i)=>({...row(r),depth:depths[a+i],open:open(r)}));
           }};
       }
-      const result={row,rowSteps,weight,canPick,childSteps,
+      // The flame graph orders siblings itself. Supply timed paths once
+      // in parent-first order, with index 0 reserved for its virtual root.
+      function* timedSteps(visit) {
+        const slots=new Uint32Array(n);
+        let count=0;
+        for (let r=0;r<n;r++) {
+          if (r && !(r&8191)) yield;
+          if (!visible(r)) continue;
+          const value=weight(r);
+          if (!value) continue;
+          const p=routes[r].parent;
+          if (mask[p] && !slots[p]) continue;
+          slots[r]=++count;
+          visit(slots[p] || 0,r,value);
+        }
+      }
+      const result={row,rowSteps,weight,canPick,timedSteps,byName,
         children:p=>X.tasks.finish(childSteps(p)),label:r=>label(routes[r].name)};
       if (!needle) views.set(side,result);
       return result;

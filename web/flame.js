@@ -9,7 +9,7 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const { chartSteps, phaseStrip, timeIndex, sampleRows, visibleRows } = X.flameGeometry;
+  const { chartSteps, phaseStrip, phaseStripSteps, timeIndex, sampleRows, visibleRows } = X.flameGeometry;
   X.flameWindow = {
     zoom(d0, d1, fraction, factor, extent) {
       const span = d1 - d0, at = d0 + fraction * span, size = X.clamp(span * factor, 1e-6, extent * 1.2);
@@ -147,14 +147,19 @@
   }
   const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),profileKey(),S.sel,profileUnit()]);
   function* profileSteps(key) {
-    if (profile?.key===key) return profile;
-    cancelAnimationFrame(anim);
-    hot=null;
-    profile=yield* mergeHeavy();
-    profile.key=key;
-    heavyWin={d0:0,d1:profile.extent};
-    heavyBack=[];
-    scrollY=0;
+    if (profile?.key!==key) {
+      cancelAnimationFrame(anim);
+      hot=null;
+      profile=yield* mergeHeavy();
+      profile.key=key;
+      heavyWin={d0:0,d1:profile.extent};
+      heavyBack=[];
+      scrollY=0;
+    }
+    if (!profile.comparison && S.slabColors.profile==='through') {
+      yield* phaseStripSteps(profile.sync,profile);
+      for (const track of profile.tracks) yield* phaseStripSteps(track,profile);
+    }
     return profile;
   }
   function profileModel() {

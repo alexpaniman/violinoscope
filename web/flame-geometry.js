@@ -268,49 +268,48 @@
   // track gives every ancestor (and the minimap) the same horizontal boundaries.
   function* phaseStripSteps(chart,h) {
     if (chart.strip) return chart.strip;
-    const runs=[], mix=k=>h.nodes[k].mix, pending=[];
-    let cursor=0;
+    const runs=[], pending=[];
+    let cursor=0,visited=0;
+    const eachPart=(node,visit)=>node.eachPart ? node.eachPart(visit) : node.mix?.forEach(visit);
     function append(end,part) {
       const last=runs.at(-1);
       if (last?.part===part) last.end=end;
       else runs.push({end,part});
     }
-    function finish(bar,x) {
-      if (x<bar.x1) {
-        const solid=bar.node.solidPart;
-        if (solid!==undefined) {
-          append(bar.x1,solid);
-          return bar.x1;
-        }
-        const own=mix(bar.k);
-        if (!bar.node.kids.size && !bar.node.kids.length && own?.size===1) {
-          append(bar.x1,own.keys().next().value);
-          return bar.x1;
-        }
-        const self=new Map(own);
-        for (const child of bar.node.kids.values())
-          for (const [part,us] of mix(child) || []) self.set(part,(self.get(part)||0)-us);
-        const parts=[...self].filter(([,us])=>us>0).sort(([a],[b])=>a-b);
-        const total=parts.reduce((sum,[,us])=>sum+us,0), width=bar.x1-x;
-        if (!total) append(bar.x1,bar.node.part);
-        for (let j=0;j<parts.length;j++) {
-          const [part,us]=parts[j];
-          x=Math.min(bar.x1,x+width*us/total);
-          append(j===parts.length-1 ? bar.x1 : x,part);
-        }
+    function* finishMixed(bar,x) {
+      const self=new Map();
+      eachPart(bar.node,(us,part)=>self.set(part,us));
+      const subtract=(us,part)=>self.set(part,(self.get(part)||0)-us);
+      for (const child of bar.node.kids.values()) {
+        if (!(++visited&8191)) yield;
+        eachPart(h.nodes[child],subtract);
       }
-      return bar.x1;
+      const parts=[...self].filter(([,us])=>us>0).sort(([a],[b])=>a-b);
+      const total=parts.reduce((sum,[,us])=>sum+us,0), width=bar.x1-x;
+      if (!total) append(bar.x1,bar.node.part);
+      for (let j=0;j<parts.length;j++) {
+        const [part,us]=parts[j];
+        x=Math.min(bar.x1,x+width*us/total);
+        append(j===parts.length-1 ? bar.x1 : x,part);
+      }
     }
     // Chart order is preorder. The last child's end is the start of its
-    // parent's self time. Keep this stack off the JS call stack.
-    let visited=0;
-    for (const bar of chart.rects) {
+    // parent's self time. A final step at depth zero closes the last stack.
+    for (let i=0;i<=chart.rects.length;i++) {
       if (!(++visited&8191)) yield;
-      while (pending.length>bar.depth) cursor=finish(pending.pop(),cursor);
-      pending.push(bar);
-      cursor=bar.x0;
+      const next=chart.rects[i];
+      while (pending.length>(next?.depth || 0)) {
+        if (!(++visited&8191)) yield;
+        const bar=pending.pop();
+        if (cursor<bar.x1) {
+          const part=bar.node.solidPart;
+          if (part===undefined) yield* finishMixed(bar,cursor);
+          else append(bar.x1,part);
+        }
+        cursor=bar.x1;
+      }
+      if (next) {pending.push(next);cursor=next.x0;}
     }
-    while (pending.length) cursor=finish(pending.pop(),cursor);
     chart.strip=runs;
     return runs;
   }

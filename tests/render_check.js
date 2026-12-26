@@ -24,6 +24,25 @@ const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
   for (let j=1;j<rects.length;j++) assert.equal(rects[j-1].x1,rects[j].x0);
 }
 {
+  // A mixed caller can have many single-color children. Subtract their
+  // contributions in batches without expanding their compact storage.
+  const n=20000, kids=Array.from({length:n},(_,i)=>i+2);
+  let visits=0;
+  const child={depth:1,solidPart:1,eachPart(visit){visits++;visit(1,1);},
+    get mix(){throw Error('Expanded a single-color call');}};
+  const nodes=[{kids:[1],depth:-1},{depth:0,kids,mix:new Map([[1,n+1],[2,2]])},...kids.map(()=>child)];
+  const chart=X.flameGeometry.chartTree(nodes,0,i=>i===1 ? n+3 : 1,1);
+  const steps=X.flameGeometry.phaseStripSteps(chart,{nodes});
+  while (!visits) assert.equal(steps.next().done,false);
+  assert.ok(visits<n);
+  assert.equal(chart.strip,undefined);
+  const strip=X.tasks.finish(steps);
+  assert.equal(visits,n);
+  assert.deepEqual(Array.from(strip,s=>[s.part,s.end]),[[1,n+1],[2,n+3]]);
+  assert.equal(X.flameGeometry.phaseStrip(chart,{nodes}),strip);
+  assert.equal(visits,n);
+}
+{
   const place=X.flameGeometry.laneAllocator(), ends=[];
   // Compare to first-fit in display order, including ties and zeroes.
   for (let i=0;i<20000;i++) {

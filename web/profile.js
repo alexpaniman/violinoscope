@@ -129,13 +129,17 @@
         this.singlePart=part;
         this.singleUs+=us;
       } else {
-        const mix=this.mix;
+        const mix=this.parts ||= this.mix;
         mix.set(part,(mix.get(part)||0)+us);
       }
     }
     get mix() {
-      if (!this.parts) this.parts=this.singleUs ? new Map([[this.singlePart,this.singleUs]]) : new Map();
-      return this.parts;
+      return this.parts || (this.singleUs ? new Map([[this.singlePart,this.singleUs]]) : new Map());
+    }
+    // Reading a single-color child must leave it in the compact form.
+    eachPart(visit) {
+      if (this.parts) this.parts.forEach(visit);
+      else if (this.singleUs) visit(this.singleUs,this.singlePart);
     }
     get solidPart() {
       return this.singleUs && !this.parts ? this.singlePart : undefined;
