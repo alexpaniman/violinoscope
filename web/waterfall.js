@@ -258,7 +258,7 @@
     // A wide parent can have hundreds of thousands of children. Walk
     // them in place, sorting row IDs only for unordered recordings.
     let order;
-    if (!t.flow.ordered) {
+    if (t.flow.timeOrder) {
       order=[];
       for (let q=r+1;q<t.n && f[5*q+1]===r;q=t.end(q)) if (!t.flow.start[q]) order.push(q);
       order.sort((x,y)=>f[x*5+2]-f[y*5+2]);

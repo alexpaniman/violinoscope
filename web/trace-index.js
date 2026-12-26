@@ -110,8 +110,9 @@
         else out.push(at,end,p);
         at = end;
       }
-      for (let r=1; r<rowRoute.length; r++) {
-        if (!(r&65535)) yield;
+      for (let j=1; j<rowRoute.length; j++) {
+        if (!(j&65535)) yield;
+        const r=flow.timeOrder ? flow.timeOrder[j] : j;
         const parent = rows[5*r+1];
         while (top !== parent) {
           until(flow.hi[top]);
@@ -239,13 +240,12 @@
 
     // Retain totals, not a second copy of every path's interval lists. Only
     // the suggested layout needs the duration of their clipped union.
-    function* summarize(rows, flow, rowPath, derived, sorted, plain) {
+    function* summarize(rows, flow, rowPath, derived, order, plain) {
       const ids=[], cnt=[], flows=flow.asyncRows.length ? [] : null;
       const dur=[], self=[], mainUs=[], last=[];
       // Only a pass that finishes synchronously may borrow shared scratch
       // slots. A selection can start a second chunk while this one yields.
       const positions=rowPath.length>65536 ? [] : scratch;
-      const order = sorted ? null : yield* X.rows.indexOrder(rowPath.length,(a,b)=>flow.lo[a]-flow.lo[b]);
       for (let j=0; j<rowPath.length; j++) {
         if (j && !(j&65535)) yield;
         const r = order ? order[j] : j, path = rowPath[r];
@@ -333,7 +333,8 @@
       const rows = tree.rows, n = rows.length/5;
       if (rows[2]!==0) throw Error('A unit must start at zero on its own clock.');
       const rowPath = new Int32Array(n), rowRoute = new Int32Array(n);
-      let sameFlows = true, nested = true, ordered = true, top = 0;
+      const {timeOrder}=flow;
+      let sameFlows=true, nested=!timeOrder || timeOrder[0]===0, ordered=true, top=0;
       for (let r=0; r<n; r++) {
         if (r && !(r&16383)) yield;
         const parent = rows[5*r+1], independent = !flow.main[r];
@@ -355,19 +356,24 @@
         if (!r) continue;
         if (flow.lo[r] < flow.lo[r-1]) ordered = false;
         if (independent || flow.lo[r]!==rows[5*r+2] || flow.hi[r]!==spanEnd(rows,r)) sameFlows = false;
-        if (nested) {
-          while (top>parent) {
-            if (flow.hi[top]>flow.lo[r]) nested = false;
+        // A structural move can regroup disjoint siblings out of order.
+        // Validate the same chronological traversal used by stackSlices.
+        if (nested && sameFlows) {
+          const current=timeOrder ? timeOrder[r] : r, caller=rows[5*current+1];
+          while (top>caller) {
+            if (flow.hi[top]>flow.lo[current]) nested = false;
             top = rows[5*top+1];
           }
-          if (top!==parent) nested = false;
-          top = r;
+          if (top!==caller) nested = false;
+          top = current;
         }
       }
       const gap = routeFor(-1,rowRoute[0],false);
-      const stacked=sameFlows && nested && ordered;
-      const plain=stacked && !flow.asyncRows.length && !tree.derived;
-      const totals=yield* summarize(rows,flow,rowPath,tree.derived,ordered,plain);
+      const stacked=sameFlows && nested;
+      // The plain-unit measurement shortcut reads rows in recording order.
+      const plain=stacked && !timeOrder && !flow.asyncRows.length && !tree.derived;
+      const order=ordered ? null : sameFlows ? timeOrder : yield* X.rows.indexOrder(n,(a,b)=>flow.lo[a]-flow.lo[b]);
+      const totals=yield* summarize(rows,flow,rowPath,tree.derived,order,plain);
       const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,...totals};
       if (!plain && n>=65536 && totals.ids.length*2<n) unit.routeTotals=yield* routeTotals(rowRoute);
       if (stacked) {

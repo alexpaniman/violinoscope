@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const X={chartContext:canvas=>canvas.getContext('2d'),
   fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
-for (const name of ['tasks','rows','render','gl','flame-geometry'])
+for (const name of ['tasks','rows','flows','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
 const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
@@ -244,15 +244,14 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
 }
 console.log('Indexed timeline samples match 1000 full raster scans');
 
-// The sorted scratch buffer need not be the same as the level's storage.
+// The same time order used for self time supplies each Timeline level.
 {
-  const n=9000, flat=[], flow={root:new Uint8Array(n),depth:new Uint8Array(n),
-    mainDepth:0,ordered:false,lo:new Float64Array()};
+  const n=9000, flat=[0,-1,0,n+2,0];
   for (let i=0;i<n;i++) flat.push(0,0,n-i,2,0);
-  const {rows,reach}=X.flameGeometry.timeIndex(flat,flow,true);
+  const {rows,reach}=X.flameGeometry.timeIndex(flat,X.traceFlows({rows:flat}),true);
   for (let i=0;i<n;i++) {
-    assert.equal(rows[i],n-1-i);
-    assert.equal(reach[i],i+3);
+    assert.equal(rows[i+1],n-i);
+    assert.equal(reach[i+1],i+3);
   }
 }
 // Compare with an exhaustive chronological scan at each visible depth.
@@ -264,7 +263,7 @@ console.log('Indexed timeline samples match 1000 full raster scans');
   let seed=3412;
   const next=()=>seed=seed*16807%2147483647;
   for (const ordered of [true,false]) {
-    const flat=[], flow={root:[],depth:[],asyncRows:[],lo:new Float64Array(),ordered,mainDepth:5};
+    const flat=[], flow={root:[],depth:[],asyncRows:[],lo:new Float64Array(),mainDepth:5};
     let clock=-100;
     for (let r=0;r<3200;r++) {
       const other=next()%11===0;
@@ -275,6 +274,7 @@ console.log('Indexed timeline samples match 1000 full raster scans');
       const start=ordered ? clock : (next()%6000)-40;
       flat.push(0,0,start,next()%51 ? next()%5 : next()%250,0);
     }
+    if (!ordered) flow.timeOrder=X.tasks.finish(X.rows.indexOrder(flow.depth.length,(a,b)=>flat[5*a+2]-flat[5*b+2]));
     const sp={flat,flow};
     const lines=Array.from({length:6},(_,d)=>Array.from(flow.depth.keys())
       .filter(r=>!flow.root[r] && flow.depth[r]===d).sort((a,b)=>flat[5*a+2]-flat[5*b+2] || a-b));

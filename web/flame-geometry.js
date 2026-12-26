@@ -33,7 +33,7 @@
   // Both timeline painters need the same chronological row numbers per depth.
   // The input is parent-first and is usually already ordered by time.
   function* timeIndexSteps(flat,flow,wide=false) {
-    const {root,depth,mainDepth}=flow;
+    const {root,depth,mainDepth,timeOrder}=flow;
     const offsets=new Uint32Array(mainDepth+2);
     for (let r=0;r<root.length;r++) {
       if (r && !(r&65535)) yield;
@@ -43,12 +43,13 @@
     const Rows=root.length<=65536 ? Uint16Array : Uint32Array;
     const rows=new Rows(offsets.at(-1)), widths=new Float64Array(mainDepth+1);
     const ends=new Float64Array(mainDepth+1).fill(-Infinity);
-    const reach=wide && flow.ordered ? new flow.lo.constructor(rows.length) : null;
+    const reach=wide ? new flow.lo.constructor(rows.length) : null;
     let disjoint=true;
-    // Keep the large recording scan sequential, including prefix ends
-    // for a wide, ordered unit. Each offset advances to its bucket's end.
-    for (let r=0;r<root.length;r++) {
-      if (r && !(r&65535)) yield;
+    // Append in chronological order, including prefix ends for a wide
+    // unit. Each offset advances to its bucket's end.
+    for (let j=0;j<root.length;j++) {
+      if (j && !(j&65535)) yield;
+      const r=timeOrder ? timeOrder[j] : j;
       if (root[r]) continue;
       const d=depth[r], start=flat[r*5+2], dur=flat[r*5+3], k=offsets[d]++;
       rows[k]=r;
@@ -59,19 +60,7 @@
     }
     offsets.copyWithin(1,0);
     offsets[0]=0;
-    if (!disjoint && !flow.ordered) {
-      const compare=(a,b)=>flat[a*5+2]-flat[b*5+2] || a-b;
-      for (let d=0;d<=mainDepth;d++) {
-        if (d && !(d&4095)) yield;
-        if (offsets[d+1]-offsets[d]<2) continue;
-        const level=rows.subarray(offsets[d],offsets[d+1]);
-        const sorted=yield* window.TX.rows.sortSteps(level,compare);
-        if (sorted!==level) level.set(sorted);
-      }
-    }
-    const index={rows,offsets,disjoint,widths,reach};
-    if (wide && !reach) index.reach=yield* prefixEnds(index,flat,flow.lo.constructor);
-    return index;
+    return {rows,offsets,disjoint,widths,reach};
   }
   const timeIndex=(flat,flow,wide)=>window.TX.tasks.finish(timeIndexSteps(flat,flow,wide));
 

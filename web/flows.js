@@ -53,7 +53,9 @@
       if (r && !(r&65535)) yield;
       selfUs[r]/=scale;
     }
-    return {selfUs,outsideParent,overlappingSiblings};
+    // Keep a single stable permutation for unordered input. Setup and
+    // Timeline can visit by time while row IDs keep their original meaning.
+    return {selfUs,outsideParent,overlappingSiblings,timeOrder:order};
   }
   // Large inputs can contain just one thread. Yield within each pass,
   // and cache only a complete flow table for the immutable recording.
@@ -95,7 +97,7 @@
       hi[r]=main[r] && p>=0 ? Math.min(b,hi[p]) : b;
     }
     const times=yield* selfTimes(f,ordered,Time);
-    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,ordered,missingPrerequisites,...times};
+    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,missingPrerequisites,...times};
     cache.set(tree,result);
     return result;
   };
