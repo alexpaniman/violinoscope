@@ -71,3 +71,13 @@ class Workloads(unittest.TestCase):
         self.data['engine'] = 'webkit'
         self.assertIn('WebKit 147', self.run_check().stdout)
         self.assertIn('differ in engine', self.run_check(before=old).stderr)
+
+    def test_memory_diagnostics_stay_separate_from_uninterrupted_edits(self):
+        old = copy.deepcopy(self.data)
+        self.data['memoryEvery'] = 1
+        for run in self.data['runs']:
+            run['editMiB'] = [dict(edit=1, usedSize=35.1, backingStorageSize=21.4, nodes=4200)]
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Run 2 · edit 1 · heap 35.1 MiB · backing storage 21.4 MiB · 4,200 DOM nodes', result.stdout)
+        self.assertIn('differ in memoryEvery', self.run_check(before=old).stderr)

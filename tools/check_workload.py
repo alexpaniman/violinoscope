@@ -26,6 +26,7 @@ def conditions(data):
     options['runs'] = len(runs)
     options['engine'] = data.get('engine', 'chromium')
     options['startClock'] = data.get('startClock', 'event')
+    options['memoryEvery'] = data.get('memoryEvery', 0)
     options['actions'] = set(data['summaryMs'])
     for run in runs:
         report = run['report']
@@ -66,7 +67,14 @@ def check(data, before, limits):
 
     modes = (renderer(before) + ' to ' if before else '') + renderer(data)
     engine = {'chromium': 'Chromium', 'webkit': 'WebKit', 'firefox': 'Firefox'}[current['engine']]
-    print(f"{engine} {current['browser']} · {current['spans']:,} spans · {current['runs']} runs · {modes} · from {current['startClock']}")
+    runs = '1 run' if current['runs'] == 1 else f"{current['runs']} runs"
+    print(f"{engine} {current['browser']} · {current['spans']:,} spans · {runs} · {modes} · from {current['startClock']}")
+    if current['memoryEvery']:
+        print('Memory diagnostic with forced garbage collection between edits')
+        for index, run in enumerate(data['runs'], 1):
+            for sample in run['editMiB']:
+                print(f"Run {index} · edit {sample['edit']} · heap {sample['usedSize']} MiB · "
+                      f"backing storage {sample['backingStorageSize']} MiB · {sample['nodes']:,} DOM nodes")
     title = f"{'Action':<27} {'N':>5} {'Median ms':>10} {'p95 ms':>10}"
     print(title + (f"{'Old p95':>10} {'Change ms':>11}" if before else ''))
     passed = True

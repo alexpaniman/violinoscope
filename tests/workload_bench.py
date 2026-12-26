@@ -169,7 +169,7 @@ async def memory(session):
             for k in ('usedSize', 'backingStorageSize', 'embedderHeapUsedSize')}
 
 
-async def exercise(page, args):
+async def exercise(page, args, after_edit=None):
     measurements = defaultdict(list)
     streams = []
     chosen = []
@@ -286,6 +286,8 @@ async def exercise(page, args):
         assert await page.evaluate('JSON.stringify(TX.layout.state())') != initial, 'No violin added'
         await perform('undoViolin', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('JSON.stringify(TX.layout.state())') == initial, 'Undo changed the layout'
+        if after_edit:
+            await after_edit(edit+1)
 
     group = None
     if args.group:
@@ -532,14 +534,27 @@ async def run(pw, args, index):
         initial = await memory(session)
         print(f'Run {index} opened in {elapsed} ms, {info["index"]["paths"]} paths', file=sys.stderr, flush=True)
         await page.evaluate('probe.tasks.length=0')
-        results, chosen, wide, streams, group = await exercise(page, args)
+        edit_samples = []
+
+        async def sample_memory(completed):
+            if completed not in (1, args.edits) and completed % args.memory_every:
+                return
+            # Wait out pending UI timers before collecting. Mark the pause
+            # separately so it is never charged to the previous Undo.
+            await page.evaluate("probe.mark('diagnosticGC')")
+            await page.wait_for_timeout(300)
+            stats = await memory(session)
+            counters = await session.send('Memory.getDOMCounters')
+            edit_samples.append(dict(stats, edit=completed, nodes=counters['nodes']))
+
+        results, chosen, wide, streams, group = await exercise(page, args, sample_memory if args.memory_every else None)
         await page.wait_for_timeout(150)
         assert not errors, errors
         tasks = await page.evaluate('probe.hasLongTasks ? probe.tasks : null')
         return dict(browser=browser.version, report=info, openMs=elapsed,
                     startupFrameGapsMs=stats(frames),
                     startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks] if tasks is not None else None,
-                    longTasks=tasks, streams=streams,
+                    longTasks=tasks, streams=streams, editMiB=edit_samples,
                     initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide, group=group)
     finally:
         await browser.close()
@@ -551,6 +566,8 @@ async def main():
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--steps', type=int, default=12)
     parser.add_argument('--edits', type=int, default=3)
+    parser.add_argument('--memory-every', metavar='N', type=int, default=0,
+                        help='Chromium diagnostic. Collect garbage and sample memory after the first, last and every Nth undo')
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
     parser.add_argument('--suggest', action='store_true', help='Click Suggest layout on a fresh or unmatched recording')
     parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a draft and applied path rule')
@@ -570,6 +587,8 @@ async def main():
         parser.error('Choose one query to repeat a path')
     if args.runs < 1 or args.steps < 2 or args.edits < 1:
         parser.error('Use at least one run, two steps and one edit')
+    if args.memory_every < 0 or (args.memory_every and args.engine != 'chromium'):
+        parser.error('Use --memory-every with a positive interval and Chromium')
     if not math.isfinite(args.density) or args.density <= 0:
         parser.error('Choose a positive display density')
     if args.engine != 'chromium' and args.renderer != 'default':
@@ -583,7 +602,7 @@ async def main():
             samples[label].extend(series)
     report = dict(engine=args.engine, renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
                   startClock='event' if args.engine == 'chromium' else 'capture',
-                  continuous=args.continuous,
+                  continuous=args.continuous, memoryEvery=args.memory_every,
                   steps=args.steps, edits=args.edits, query=args.query, group=args.group,
                   repeatPath=args.repeat_path, extended=args.extended,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
