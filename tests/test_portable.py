@@ -1,13 +1,17 @@
 import json
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import layouts
+import report_io
 import violinoscope
 from tools.write_page import read_report, refresh
 from trace_store import grouped_traces
@@ -176,13 +180,81 @@ class Portable(unittest.TestCase):
         data.mkdir()
         violinoscope.write_js(data/'summary.js', 'EXPLORER_SUMMARY', {'units': [{'k': 0}, {'k': 1}]})
         violinoscope.write_js(data/'layout.js', 'EXPLORER_LAYOUT', None)
-        (data/'trees-0000.js').write_text('window.EXPLORER_CHUNKS[0]={};')
+        violinoscope.write_chunk(data, {'chunk': 0, 'names': ['Request'], 'trees': [{'rows': [0,-1,0,1,0]}]})
         target = self.folder / 'index.html'
         target.write_text('old report')
         with self.assertRaises(FileNotFoundError):
             violinoscope.write_page(self.folder)
         self.assertEqual(target.read_text(), 'old report')
         self.assertEqual(set(self.folder.iterdir()), {data, target})
+
+    def test_failed_directory_rebuild_restores_files_and_success_removes_stale_text(self):
+        source = self.folder/'many.jsonl'
+        output = self.folder/'out'
+        data = output/'data'
+        spans = [{**self.root, 'traceId':f'{i+1:032x}', 'attributes':[
+            {'key':'db.query.text','value':{'stringValue':'old query text'}}]} for i in range(201)]
+        source.write_text('\n'.join(map(json.dumps,spans)))
+        args = [str(source), '--split-data', '-o', str(output)]
+        first = self.run_cli(*args, '--with-text')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn('old query text', (data/'trees-0001.js').read_text())
+        (data/'trees-9999.js').write_text('unrelated')
+        (output/'notes.txt').write_text('keep')
+
+        def contents():
+            return {p.relative_to(output): p.read_bytes() for p in output.rglob('*') if p.is_file()}
+
+        previous = contents()
+        source.write_text(source.read_text().replace('Request','Changed'))
+        write_chunk = violinoscope.write_chunk
+        replace = Path.replace
+
+        def interrupt_write(folder, chunk):
+            if chunk['chunk'] == 1:
+                raise OSError('simulated disk full')
+            write_chunk(folder,chunk)
+
+        def interrupt_install(path, other):
+            if path.name == 'summary.js' and path.parent != data and path.parent.name == 'data':
+                raise OSError('simulated rename failure')
+            return replace(path,other)
+
+        for failure in (patch.object(violinoscope,'write_chunk',interrupt_write),
+                        patch.object(Path,'replace',interrupt_install)):
+            errors = StringIO()
+            with failure, patch.object(sys,'argv',['violinoscope.py',*args]), redirect_stderr(errors):
+                with self.assertRaises(SystemExit):
+                    violinoscope.main()
+            self.assertIn('simulated', errors.getvalue())
+            self.assertEqual(contents(), previous)
+        source.write_text(json.dumps(self.root))
+        latest = self.run_cli(*args)
+        self.assertEqual(latest.returncode, 0, latest.stderr)
+        self.assertFalse((data/'trees-0001.js').exists())
+        self.assertNotIn('old query text', (data/'trees-0000.js').read_text())
+        self.assertEqual((data/'trees-9999.js').read_text(),'unrelated')
+        self.assertEqual((output/'notes.txt').read_text(),'keep')
+
+    def test_directory_refresh_checks_chunk_identity_and_tree_count(self):
+        (self.folder/'source.json').write_text(json.dumps(self.root))
+        result = self.run_cli('source.json','-o','report')
+        self.assertEqual(result.returncode,0,result.stderr)
+        folder = self.folder/'report'
+        target = folder/'index.html'
+        original = target.read_bytes()
+        chunk = folder/'data/trees-0000.js'
+        valid = chunk.read_text()
+        for text in (valid[:110], valid.replace('[0]=','[2]='), valid.replace('"chunk":0','"chunk":1'),
+                     valid.replace('"trees":[','"trees":[{"rows":[0,-1,0,1,0]},')):
+            with self.subTest(data=text[:100]):
+                chunk.write_text(text)
+                with self.assertRaises(ValueError):
+                    report_io.write_page(folder)
+                self.assertEqual(target.read_bytes(),original)
+        for invalid in ([1],[0,2],[0,1,0],[-1]):
+            with self.assertRaises(ValueError):
+                report_io.chunk_sizes({'units':[{'k':k} for k in invalid]})
 
     def test_refresh_portable_report_from_its_recording(self):
         source = self.folder / 'sample.html'

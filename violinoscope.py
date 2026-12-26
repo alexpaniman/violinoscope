@@ -20,18 +20,17 @@ import os
 import re
 import sys
 import time
-import tempfile
 from pathlib import Path
 
 import layouts
 import reports
+from report_io import report_output, write_chunk, write_js, write_page
 from trace_formats import chrome_spans, perf_profiles, perf_spans, profile_spans
 from trace_store import BlockStore, grouped_traces
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE_UNITS = 500       # the page's time frames are on a 1/PAGE_UNITS grid of each unit's span
 CHUNK = 200            # maximum units per span tree file
 CHUNK_BYTES = 8 * 1024 * 1024  # target size of packed inputs before interning names
@@ -298,7 +297,11 @@ def failure_detail(spans, root):
 def build(args):
     with BlockStore() as trees:
         unit, records, failures, runs = collect(args, trees)
-        write_bundle(args, unit, records, failures, runs, trees)
+        with report_output(args.output) as (out, html):
+            write_bundle(args, out, unit, records, failures, runs, trees)
+            write_page(out, split_data=args.split_data, output=html, validate=False)
+    target = html or Path(args.output) / 'index.html'
+    print(f"{len(records)} units of {unit}, {len(failures)} failed -> {target}", file=sys.stderr)
 
 
 def trace_units(args, spans_by_id):
@@ -489,9 +492,7 @@ def tree_chunks(records, byte_limit=CHUNK_BYTES):
         yield first, len(records)
 
 
-def write_bundle(args, unit, records, failures, runs, store):
-    out = args.output
-    os.makedirs(os.path.join(out, 'data'), exist_ok=True)
+def write_bundle(args, out, unit, records, failures, runs, store):
     records.sort(key=lambda r: (r['dataset'], r['group'], natural(r['label']), r['trace'], r['span']))
 
     # Store only whole milliseconds in the epoch. Keep the remainder in
@@ -573,8 +574,8 @@ def write_bundle(args, unit, records, failures, runs, store):
         if doc['unit'] != unit:
             raise ValueError(f"Layout is for {doc['unit']!r}, not {unit!r}")
         doc['saved'] = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
-    write_js(os.path.join(out, 'data', 'summary.js'), 'EXPLORER_SUMMARY', summary)
-    write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', doc)
+    write_js(out / 'data' / 'summary.js', 'EXPLORER_SUMMARY', summary)
+    write_js(out / 'data' / 'layout.js', 'EXPLORER_LAYOUT', doc)
     track_ids = {track["name"]: i for i, track in enumerate(tracks)}
     for k, (first, last) in enumerate(ranges):
         chunk_names, chunk_index = [], {}
@@ -591,81 +592,12 @@ def write_bundle(args, unit, records, failures, runs, store):
             index = timeline_index(tree, units[i]['ms'], track_ids, lane_of, i)
             trees.append({'rows': rows, 'timeline': index, 'links': links, 'text': r.get('text', '')})
             del tree, rows
-        write_chunk(Path(out) / 'data', {'chunk': k, 'names': chunk_names, 'trees': trees})
+        write_chunk(out / 'data', {'chunk': k, 'names': chunk_names, 'trees': trees})
         del trees
-
-    write_page(out, split_data=args.split_data, output=getattr(args, 'html_output', None))
-    print(f"{len(records)} units of {unit}, {len(failures)} failed -> {getattr(args, 'html_output', None) or out + '/index.html'}", file=sys.stderr)
-
-
-def write_chunk(data, chunk):
-    k = chunk['chunk']
-    with (data / f'trees-{k:04d}.js').open('w', encoding='utf-8') as f:
-        f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k}]=')
-        f.write(json.dumps(chunk, separators=(',', ':')))
-        f.write(';\n')
-
-
-def embedded_chunks(data):
-    """Encode one chunk at a time. Ignore stale chunks from earlier conversions."""
-    summary = json.loads((data / 'summary.js').read_text().split('=', 1)[1].rstrip().rstrip(';'))
-    count = max((u['k'] for u in summary['units']), default=-1) + 1
-    del summary
-    for k in range(count):
-        path = data / f'trees-{k:04d}.js'
-        _, marker, payload = path.read_bytes().partition(b']=')
-        if not marker or not payload.strip():
-            raise ValueError(f'Invalid span chunk in {path}')
-        compressed = gzip.compress(payload.rstrip(b'; \t\r\n'), compresslevel=6, mtime=0)
-        encoded = base64.b64encode(compressed).decode('ascii')
-        yield f'<script type="application/octet-stream" data-chunk="{k}" data-gzip>\n{encoded}</script>\n'
-
-
-def write_page(out, split_data=False, output=None):
-    """Stream code, styles and data to an atomic, self-contained report."""
-    web = Path(HERE) / 'web'
-    page = (web / 'index.html').read_text()
-
-    def script(code, marker=''):
-        code = re.sub(r'</(script)', r'<\\/\1', code, flags=re.I)
-        return f'<script{marker}>\n{code}</script>'
-
-    def inline(match):
-        src = match[1]
-        if src.startswith('data/'):
-            return match[0] if split_data else script((Path(out) / src).read_text())
-        return script((web / src).read_text(), f' data-v="{src[:-3]}"')
-
-    page = re.sub(r'<link rel="stylesheet" href="([^"]+)">',
-                  lambda m: f'<style data-v>\n{(web / m[1]).read_text()}</style>', page)
-    target = Path(output) if output else Path(out) / 'index.html'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    f = tempfile.NamedTemporaryFile('w', dir=target.parent, delete=False, encoding='utf-8')
-    temporary = Path(f.name)
-    try:
-        with f:
-            pos = 0
-            for match in re.finditer(r'<script src="([^"]+)"></script>', page):
-                f.write(page[pos:match.start()])
-                if match[1] == 'core.js' and not split_data:
-                    f.writelines(embedded_chunks(Path(out) / 'data'))
-                f.write(inline(match))
-                pos = match.end()
-            f.write(page[pos:])
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def natural(s):
     return [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', s or '')]
-
-
-def write_js(path, name, value):
-    with open(path, 'w') as f:
-        f.write(f'window.{name}=')
-        json.dump(value, f, separators=(',', ':'))
-        f.write(';\n')
 
 
 def main():
@@ -716,16 +648,10 @@ def main():
         ap.error('--skip-label requires --label-attr')
     if args.jaeger and not args.service:
         ap.error('--jaeger requires --service')
+    if args.split_data and args.output.lower().endswith(('.html', '.htm')):
+        ap.error('--split-data requires directory output')
     try:
-        if args.output.lower().endswith(('.html', '.htm')):
-            if args.split_data:
-                ap.error('--split-data requires directory output')
-            args.html_output = args.output
-            with tempfile.TemporaryDirectory(prefix='violinoscope-') as folder:
-                args.output = folder
-                build(args)
-        else:
-            build(args)
+        build(args)
     except (ValueError, OSError, KeyError, TypeError) as error:
         ap.exit(1, f'error: {error}\n')
 

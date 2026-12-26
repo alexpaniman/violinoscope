@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import violinoscope  # noqa: E402
+import report_io  # noqa: E402
 
 
 class ReportReader(HTMLParser):
@@ -23,6 +23,7 @@ class ReportReader(HTMLParser):
         self.attrs = None
         self.metadata = {}
         self.count = 0
+        self.sizes = []
 
     def handle_starttag(self, tag, attrs):
         if tag == 'script':
@@ -41,8 +42,7 @@ class ReportReader(HTMLParser):
                 raise ValueError('Expected consecutive compressed chunks')
             if self.consume:
                 chunk = json.loads(gzip.decompress(base64.b64decode(text)))
-                if chunk['chunk'] != self.count:
-                    raise ValueError('Chunk number disagrees with its header')
+                self.sizes.append(report_io.check_chunk(chunk, self.count))
                 self.consume(chunk)
             self.count += 1
         else:
@@ -60,8 +60,11 @@ def read_report(path, consume=None):
     if reader.metadata.keys() != {'SUMMARY', 'LAYOUT'}:
         raise ValueError('Expected a self-contained Violinoscope report')
     summary = reader.metadata['SUMMARY']
-    if reader.count != max((u['k'] for u in summary['units']), default=-1) + 1:
+    sizes = report_io.chunk_sizes(summary)
+    if reader.count != len(sizes):
         raise ValueError('Missing or extra recording chunks')
+    if consume and reader.sizes != sizes:
+        raise ValueError('Recording tree counts disagree with the unit list')
     return summary, reader.metadata['LAYOUT']
 
 
@@ -71,10 +74,10 @@ def refresh(path, output):
     with tempfile.TemporaryDirectory() as folder:
         data = Path(folder) / 'data'
         data.mkdir()
-        summary, layout = read_report(path, lambda chunk: violinoscope.write_chunk(data, chunk))
-        violinoscope.write_js(data / 'summary.js', 'EXPLORER_SUMMARY', summary)
-        violinoscope.write_js(data / 'layout.js', 'EXPLORER_LAYOUT', layout)
-        violinoscope.write_page(folder, output=output)
+        summary, layout = read_report(path, lambda chunk: report_io.write_chunk(data, chunk))
+        report_io.write_js(data / 'summary.js', 'EXPLORER_SUMMARY', summary)
+        report_io.write_js(data / 'layout.js', 'EXPLORER_LAYOUT', layout)
+        report_io.write_page(folder, output=output, validate=False)
 
 
 if __name__ == '__main__':
@@ -82,9 +85,12 @@ if __name__ == '__main__':
     parser.add_argument('source', type=Path)
     parser.add_argument('-o', '--output', type=Path, help='HTML destination, required for HTML input')
     args = parser.parse_args()
-    if args.source.is_dir():
-        violinoscope.write_page(args.source, output=args.output)
-    elif args.output:
-        refresh(args.source, args.output)
-    else:
-        parser.error('For portable reports, specify an HTML file with --output')
+    try:
+        if args.source.is_dir():
+            report_io.write_page(args.source, output=args.output)
+        elif args.output:
+            refresh(args.source, args.output)
+        else:
+            parser.error('For portable reports, specify an HTML file with --output')
+    except (ValueError, KeyError, TypeError, OSError, EOFError) as error:
+        parser.exit(1, f'error: {error}\n')

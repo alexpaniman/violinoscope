@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import violinoscope as viewer
+import report_io as viewer
 from tools.write_page import read_report
 
 
@@ -57,7 +57,7 @@ def finish(out, summary, layout):
     data = out / 'data'
     viewer.write_js(data / 'summary.js', 'EXPLORER_SUMMARY', summary)
     viewer.write_js(data / 'layout.js', 'EXPLORER_LAYOUT', layout)
-    viewer.write_page(out)
+    viewer.write_page(out, validate=False)
 
 
 def build(out, copies, unique_every=0, stride=1):
