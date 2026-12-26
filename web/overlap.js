@@ -138,19 +138,23 @@
   X.overlapIndex=function (patterns,routes) {
     const clocks=[];
     let byRoute, guarded=false;
-    function slices({at,events,rows,rowRoute,flow,gap,priority,sameFlows,main,projection}) {
+    function* slices({at,events,time,rows,rowRoute,flow,gap,priority,sameFlows,main,projection}) {
       // The sweep has already emitted the prefix before 'at'. Use a
       // common time grid for the remaining main and projection clocks.
       const times=[at], pos=new Map([[at,0]]);
-      for (const [t] of events) if (t>at && !pos.has(t)) {
+      for (let i=0;i<events.length;i++) {
+        if (i && !(i&16383)) yield;
+        const t=time(events[i]);
+        if (t<=at || pos.has(t)) continue;
         pos.set(t,times.length);
         times.push(t);
       }
       const m=rowRoute.length,n=times.length-1;
       const starts=new Uint32Array(m), ends=new Uint32Array(m), count=new Int32Array(n+1);
-      const order=[], gaps=[];
-      let missing=false;
+      const active=new Uint32Array(m);
+      let missing=false,size=0,gaps=0;
       for (let r=0;r<m;r++) {
+        if (r && !(r&16383)) yield;
         const a=rows[5*r+2], b=Math.round((a+rows[5*r+3])*1000)/1000;
         if (b<=at || b<=a) continue;
         const start=starts[r]=a<=at ? 0 : pos.get(a), end=ends[r]=pos.get(b);
@@ -158,24 +162,32 @@
         if (routes[rowRoute[r]].parent>=0 && (start<starts[parent] || end>ends[parent])) missing=true;
         count[start]++;
         count[end]--;
-        order.push(r);
+        active[size++]=r;
       }
-      order.sort(priority);
+      const order=yield* X.rows.sortSteps(active.subarray(0,size),priority);
       for (let i=0;i<n;i++) {
+        if (i && !(i&65535)) yield;
         if (i) count[i]+=count[i-1];
-        if (count[i]===1 && starts[0]<=i && i<ends[0]) gaps.push(m+gaps.length);
+        if (count[i]===1 && starts[0]<=i && i<ends[0]) gaps++;
       }
       // The virtual gap is eligible only when the root is the sole
       // recorded call, even when independent work is excluded from main.
-      const ids=new Uint32Array(m+gaps.length);
+      const ids=new Uint32Array(m+gaps);
       ids.set(rowRoute);
       ids.fill(gap,m);
-      const sorted=Uint32Array.from(gaps.concat(order));
-      function add(target,clip) {
+      const sorted=gaps ? new Uint32Array(gaps+size) : order;
+      if (gaps) {
+        for (let i=0;i<gaps;i++) sorted[i]=m+i;
+        sorted.set(order,gaps);
+      }
+      function* add(target,clip) {
         const lo=new Uint32Array(ids.length), hi=new Uint32Array(ids.length);
         let parents=null;
         if (clip) {
-          for (const r of order) if (flow.main[r] && flow.hi[r]>at && flow.hi[r]>flow.lo[r]) {
+          for (let i=0;i<size;i++) {
+            if (i && !(i&16383)) yield;
+            const r=order[i];
+            if (!flow.main[r] || flow.hi[r]<=at || flow.hi[r]<=flow.lo[r]) continue;
             lo[r]=flow.lo[r]<=at ? 0 : pos.get(flow.lo[r]);
             hi[r]=pos.get(flow.hi[r]);
           }
@@ -187,18 +199,21 @@
             for (let r=0;r<m;r++) parents[r]=rows[5*r+1];
           }
         }
+        // Reserve a contiguous block before yielding. A different chunk
+        // can intern patterns while the rest of this clock is prepared.
         const clock=new Clock(patterns.length,n,sorted,ids,lo,hi,parents);
+        for (let i=0;i<n;i++) patterns.push(clock);
         clocks.push(clock);
         let g=m;
         for (let i=0;i<n;i++) {
+          if (i && !(i&16383)) yield;
           const inside=starts[0]<=i && i<ends[0];
           if (inside && count[i]===1) {lo[g]=i;hi[g++]=i+1;}
-          if (clip ? inside : count[i]) target.push(times[i],times[i+1],patterns.length);
-          patterns.push(clock);
+          if (clip ? inside : count[i]) target.push(times[i],times[i+1],clock.offset+i);
         }
       }
-      add(main,!sameFlows);
-      if (!sameFlows) add(projection,false);
+      yield* add(main,!sameFlows);
+      if (!sameFlows) yield* add(projection,false);
     }
     function ranges() {
       if (!clocks.length) return null;

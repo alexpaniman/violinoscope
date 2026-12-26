@@ -3,7 +3,7 @@
 // boundary must not detach the recorded child from its waterfall parent.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const X={},window={TX:X}, trees=[];
-for (const name of ['tasks','flows','waterfall'])
+for (const name of ['tasks','rows','flows','waterfall'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 let reads=0;
 X.recordedSpans=i=>{

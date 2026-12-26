@@ -1,9 +1,10 @@
-// Fixed-height lists share a bounded native scroll rail. Row indices and
-// row heights remain logical pixels even when the CSS height would overflow.
+// Row ordering and virtualized access. The trace index needs the complete
+// order, while a visible list only needs the rows around its viewport.
 (function () {
   'use strict';
   const X=window.TX;
   const maxHeight=16000000;
+  // Row heights remain logical pixels even when CSS height would overflow.
   function rail(count,height,viewport) {
     const total=count*height, size=Math.min(maxHeight,total);
     const view=Math.max(1,viewport);
@@ -85,5 +86,43 @@
       },
     };
   }
-  X.rows={rail,ordered};
+  // Takes ownership of a typed array and returns the sorted buffer, which
+  // can be different. Both the native runs and the merging are stable.
+  function* sortSteps(ids,compare) {
+    const n=ids.length, size=8192;
+    if (n<=size) return ids.sort(compare);
+    for (let i=0;i<n;i+=size) {
+      ids.subarray(i,i+size).sort(compare);
+      yield;
+    }
+    let dest=new ids.constructor(n);
+    for (let step=size;step<n;step*=2) {
+      for (let start=0;start<n;start+=2*step) {
+        const mid=Math.min(n,start+step), end=Math.min(n,mid+step);
+        if (mid===end || compare(ids[mid-1],ids[mid])<=0) {
+          dest.set(ids.subarray(start,end),start);
+        } else {
+          let a=start,b=mid,k=start;
+          while (a<mid && b<end) {
+            dest[k++]=compare(ids[a],ids[b])<=0 ? ids[a++] : ids[b++];
+            if (!(k&65535)) yield;
+          }
+          if (a<mid) dest.set(ids.subarray(a,mid),k);
+          if (b<end) dest.set(ids.subarray(b,end),k);
+        }
+        yield;
+      }
+      const source=ids; ids=dest; dest=source;
+    }
+    return ids;
+  }
+  function* indexOrder(n,compare) {
+    const ids=new Uint32Array(n);
+    for (let i=0;i<n;i++) {
+      if (i && !(i&65535)) yield;
+      ids[i]=i;
+    }
+    return yield* sortSteps(ids,compare);
+  }
+  X.rows={rail,ordered,sortSteps,indexOrder};
 })();

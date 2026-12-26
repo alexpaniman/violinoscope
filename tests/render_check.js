@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const X={chartContext:canvas=>canvas.getContext('2d'),
   fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
-for (const name of ['tasks','render','gl','flame-geometry'])
+for (const name of ['tasks','rows','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
 const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
@@ -244,6 +244,17 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
 }
 console.log('Indexed timeline samples match 1000 full raster scans');
 
+// The sorted scratch buffer need not be the same as the level's storage.
+{
+  const n=9000, flat=[], flow={root:new Uint8Array(n),depth:new Uint8Array(n),
+    mainDepth:0,ordered:false,lo:new Float64Array()};
+  for (let i=0;i<n;i++) flat.push(0,0,n-i,2,0);
+  const {rows,reach}=X.flameGeometry.timeIndex(flat,flow,true);
+  for (let i=0;i<n;i++) {
+    assert.equal(rows[i],n-1-i);
+    assert.equal(reach[i],i+3);
+  }
+}
 // Compare with an exhaustive chronological scan at each visible depth.
 // Include unordered, overlapping, asynchronous and zero-duration calls.
 // Only the first subpixel tick in a column survives. A wider frame starting

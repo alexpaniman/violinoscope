@@ -130,17 +130,21 @@
     // endpoints once. Clipping to ancestors only chooses existing endpoints.
     // In particular, a main-flow gap covered by async work is not uncovered.
     function* eventSlices(rows, flow, rowRoute, gap, sameFlows) {
-      const events = [], main = [], projection = [];
+      const n=rowRoute.length, ids=new Int32Array(2*n), main=[], projection=[];
+      const ends=sameFlows ? flow.hi : new flow.lo.constructor(n);
+      let count=0;
       for (let r=0; r<rowRoute.length; r++) {
         if (r && !(r&65535)) yield;
-        const a = rows[5*r+2], b = spanEnd(rows,r);
-        if (b > a) events.push([a,r],[b,~r]);
+        if (!sameFlows) ends[r]=spanEnd(rows,r);
+        if (ends[r]>rows[5*r+2]) {ids[count++]=r;ids[count++]=~r;}
       }
       // Only the highest-priority occurrence of a route under the same
       // parent occurrence can win. They have identical guards and flow
       // eligibility while active. Keep the others linked for later ends.
       // For simultaneous starts, push the shortest call last.
-      events.sort(([t,a],[u,b]) => t-u || (a<0 || b<0 ? a-b : rows[5*b+3]-rows[5*a+3] || b-a));
+      const time=event=>event<0 ? ends[~event] : rows[5*event+2];
+      const events=yield* X.rows.sortSteps(ids.subarray(0,count),
+        (a,b)=>time(a)-time(b) || (a<0 || b<0 ? a-b : rows[5*b+3]-rows[5*a+3] || b-a));
       const active=new Uint8Array(rowRoute.length), previous=new Int32Array(rowRoute.length);
       const winners=new Map(), stride=routes.length;
       const group = Number.isSafeInteger(stride*rowRoute.length)
@@ -155,10 +159,11 @@
       }
       const chain=(r,a,b)=>r>=0 && flow.main[r] && flow.lo[r]<=a && flow.hi[r]>=b &&
         paths[path(r)].depth+1===winners.size;
-      let at = events[0]?.[0], end, lastMain, lastProjection, top=-1;
+      let at = count ? time(events[0]) : 0, end, lastMain, lastProjection, top=-1;
       let remaining=Math.max(4096,4*rowRoute.length);
       let visited=0;
-      for (const [t,event] of events) {
+      for (const event of events) {
+        const t=time(event);
         if (!(++visited&16383)) yield;
         if (t > at && winners.size) {
           // A single irregular call must not expand every ordinary stack
@@ -169,8 +174,8 @@
           if (!chain(top,at,t)) {
             // Bound the total number of explicit route entries per unit.
             // A dense fan-out gets one range per call for the suffix.
-            if (winners.size>16 && (remaining-=winners.size)<0) {
-              overlaps.slices({at,events,rows,rowRoute,flow,gap,priority,sameFlows,main,projection});
+            if (winners.size>16 && (winners.size>4096 || (remaining-=winners.size)<0)) {
+              yield* overlaps.slices({at,events,time,rows,rowRoute,flow,gap,priority,sameFlows,main,projection});
               break;
             }
             ordered=[...winners.values()].sort(priority);
@@ -238,7 +243,7 @@
       // Only a pass that finishes synchronously may borrow shared scratch
       // slots. A selection can start a second chunk while this one yields.
       const positions=rowPath.length>65536 ? [] : scratch;
-      const order = sorted ? null : Array.from(rowPath.keys()).sort((a,b) => flow.lo[a]-flow.lo[b]);
+      const order = sorted ? null : yield* X.rows.indexOrder(rowPath.length,(a,b)=>flow.lo[a]-flow.lo[b]);
       for (let j=0; j<rowPath.length; j++) {
         if (j && !(j&65535)) yield;
         const r = order ? order[j] : j, path = rowPath[r];

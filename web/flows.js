@@ -27,7 +27,7 @@
   // of children per span. Unordered inputs take one extra sort.
   function* selfTimes(rows, ordered, Time) {
     const n=rows.length/5, selfUs=new Time(n), cursor=new Float64Array(n);
-    const order=ordered ? null : Array.from(selfUs.keys()).sort((a,b)=>rows[a*5+2]-rows[b*5+2]);
+    const order=ordered ? null : yield* X.rows.indexOrder(n,(a,b)=>rows[a*5+2]-rows[b*5+2]);
     const scale=Time===Uint32Array ? 1 : 1000;
     for (let r=0; r<n; r++) {
       if (r && !(r&65535)) yield;

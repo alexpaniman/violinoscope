@@ -60,8 +60,14 @@
     offsets.copyWithin(1,0);
     offsets[0]=0;
     if (!disjoint && !flow.ordered) {
-      for (let d=0;d<=mainDepth;d++) rows.subarray(offsets[d],offsets[d+1]).sort(
-        (a,b)=>flat[a*5+2]-flat[b*5+2] || a-b);
+      const compare=(a,b)=>flat[a*5+2]-flat[b*5+2] || a-b;
+      for (let d=0;d<=mainDepth;d++) {
+        if (d && !(d&4095)) yield;
+        if (offsets[d+1]-offsets[d]<2) continue;
+        const level=rows.subarray(offsets[d],offsets[d+1]);
+        const sorted=yield* window.TX.rows.sortSteps(level,compare);
+        if (sorted!==level) level.set(sorted);
+      }
     }
     const index={rows,offsets,disjoint,widths,reach};
     if (wide && !reach) index.reach=yield* prefixEnds(index,flat,flow.lo.constructor);

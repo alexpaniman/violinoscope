@@ -46,6 +46,7 @@ function fixture(extra = {}) {
   };
   const context = { window: { TX: X }, localStorage: { getItem: () => null, setItem: () => {} } };
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tasks.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/rows.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/flows.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/definition-model.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tree-model.js`, 'utf8'), context);

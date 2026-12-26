@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 global.window = {TX:{}};
 vm.runInThisContext(fs.readFileSync(require.resolve('../web/tasks.js'),'utf8'));
+vm.runInThisContext(fs.readFileSync(require.resolve('../web/rows.js'),'utf8'));
 vm.runInThisContext(fs.readFileSync(require.resolve('../web/flows.js'),'utf8'));
 const critical = require('../web/critical.js');
 const run = (rows, links=[]) => { const tree = {rows:rows.flat(), links}; return critical(tree, window.TX.traceFlows(tree)); };

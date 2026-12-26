@@ -3,10 +3,25 @@ const fs=require('node:fs'),vm=require('node:vm');
 const {fixture,assert}=require('./tree_fixture');
 const source=name=>fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8');
 const window={TX:{}};
+vm.runInNewContext(source('tasks'),{window});
 vm.runInNewContext(source('rows'),{window});
-const {ordered,rail}=window.TX.rows;
+const {ordered,rail,sortSteps,indexOrder}=window.TX.rows;
+const {finish}=window.TX.tasks;
 let seed=111;
 const rand=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296*n)|0;
+for (const n of [0,1,8192,8193,65536,100123]) {
+  const keys=Array.from({length:n},()=>rand(64));
+  const input=keys.map((_,i)=>i&1 ? i : ~i);
+  const compare=(a,b)=>keys[a<0 ? ~a : a]-keys[b<0 ? ~b : b];
+  const actual=finish(sortSteps(Int32Array.from(input),compare));
+  const order=finish(indexOrder(n,compare));
+  const expected=input.slice().sort(compare);
+  for (let i=0;i<n;i++) {
+    assert.equal(actual[i],expected[i]);
+    assert.equal(input[order[i]],expected[i]);
+  }
+}
+console.log('Stable full row order across signed IDs, equal times and partial runs passed');
 for (const n of [200,8193,31000,101011]) {
   const raw=Array.from({length:n},()=>rand(401));
   const times=ordered(raw.slice(),(a,b)=>a-b);
