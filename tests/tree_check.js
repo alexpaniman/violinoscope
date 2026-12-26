@@ -70,6 +70,23 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
   assert.notDeepEqual(current.units[1].ids,prior.units[1].ids);
   for (const key of ['cnt','dur','self','mainUs']) assert.equal(current.units[1][key],prior.units[1][key]);
 });
+test('a shared rename keeps mixed clocks only if timing priority and track identity are unchanged',()=>{
+  const {X}=fixture();
+  const build=(start,names=['Compile','Read','Decode'])=>{
+    const index=X.traceIndex(1);
+    X.tasks.finish(index.addSteps(0,{rows:[0,-1,0,20,0, 1,0,0,10,0, 2,0,start,10,1]},names));
+    index.finish();
+    return index;
+  };
+  const alias=source=>new Map([[source,{from:['Compile',source],name:'Z'}]]);
+  const old=build(1), next=old.relabel(alias('Read')), fresh=build(1,['Compile','Z','Decode']);
+  assert.equal(next.units,old.units);
+  assert.equal(old.paths[1].name,'Read');
+  for (const key of ['paths','routes','units','routesByName']) assert.deepEqual(next[key],fresh[key]);
+  assert.equal(next.relabel(new Map()).paths[1].name,'Read');
+  assert.equal(old.relabel(alias('Decode')),null);
+  assert.equal(build(0).relabel(alias('Read')),null);
+});
 test('a concurrent selection cannot reuse the scratch slots of a suspended long thread',()=>{
   const {X}=fixture(), names=['Root','Parse','Read'];
   const n=131080, rows=[0,-1,0,n,0];

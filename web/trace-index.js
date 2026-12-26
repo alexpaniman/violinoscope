@@ -15,6 +15,7 @@
     const roots={kids:noChildren,depth:-1}, branches=[], scratch=[];
     const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
     const nestedPatterns = [];
+    let orderUsesNames=false;
 
     // Interned siblings have distinct names. Compare the first differing
     // components without allocating or escaping full path strings.
@@ -155,6 +156,7 @@
         const order = paths[path(b)].depth - paths[path(a)].depth ||
           rows[5*b+2] - rows[5*a+2] || rows[5*a+3] - rows[5*b+3];
         if (order) return order;
+        if (path(a)!==path(b)) orderUsesNames=true;
         return comparePaths(path(a),path(b)) || a-b;
       }
       const chain=(r,a,b)=>r>=0 && flow.main[r] && flow.lo[r]<=a && flow.hi[r]>=b &&
@@ -494,17 +496,19 @@
         selfPatterns[p]=paths[p].selfPattern;
       }
     }
-    // A one-to-one name change on a nested recording leaves every path ID
-    // and interval intact. Overlaps can use names to break ties, so they
-    // always take the full indexing path. Never mutate the published maps.
+    // Reuse a one-to-one name change only when every pattern is self-
+    // contained and its priority is independent of the recorded names.
+    // Dense clocks, missing ancestors and derived routes have their own
+    // index-local tables. Never mutate or reuse those on a relabel.
     function relabel(changes) {
-      if (!units.every(u=>u.nestedFlow)) return null;
+      if (orderUsesNames || overlaps.size || variants.length || derivedRoutes.size) return null;
       const byName=new Map(routesByName), nextPaths=paths.slice(), nextRoutes=routes.slice();
       function rename(before,after,from) {
         const ids=byName.get(before);
         if (ids?.length!==1 || byName.has(after)) return false;
         const r=ids[0], id=nextRoutes[r].path;
-        if (id<=0) return false;
+        // A separate track still refers to its original recorded name.
+        if (id<=0 || nextPaths[id].flow) return false;
         if (from) {
           let p=id;
           for (let j=from.length-1; j>=0; j--) {

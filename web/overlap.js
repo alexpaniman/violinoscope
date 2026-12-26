@@ -262,6 +262,6 @@
       }
       return a<spans.length && spans[a][0]<=p;
     }
-    return {slices,ranges,merge,contains,accumulate,get guarded(){return guarded;}};
+    return {slices,ranges,merge,contains,accumulate,get size(){return clocks.length;},get guarded(){return guarded;}};
   };
 })();
