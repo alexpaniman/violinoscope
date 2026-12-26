@@ -8,6 +8,7 @@ import sys
 import tempfile
 from playwright.async_api import async_playwright
 from browser_check import ARGS, READY
+from perf_script import write_samples
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +31,9 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
     cc other (/compiler)
     bb main (/compiler)
 ''')
-        for name,pattern in [('chrome','unit-*.json'),('perf','cpu.perf.txt')]:
+        with (folder/'many.perf.txt').open('w') as stream:
+            write_samples(stream,threads=1401,samples=1)
+        for name,pattern in [('chrome','unit-*.json'),('perf','cpu.perf.txt'),('many','many.perf.txt')]:
             subprocess.run([sys.executable,str(ROOT/'violinoscope.py'),f'{name}={folder/pattern}',
                             '--timeline','unit','-o',str(folder/f'{name}.html')],check=True,capture_output=True)
         async with async_playwright() as p:
@@ -41,6 +44,16 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
                 page.on('pageerror',lambda e:errors.append(str(e)))
                 if not workers:
                     await page.add_init_script('window.Worker=undefined')
+                elif name=='many':
+                    await page.add_init_script("""window.starts=window.reads=0;
+                      window.Worker=class extends Worker {
+                        constructor(url) {
+                          starts++;
+                          if (BLOCKED) throw Error('Worker disabled');
+                          super(url);
+                        }
+                        postMessage(...args) {reads++;super.postMessage(...args);}
+                      }""".replace('BLOCKED',json.dumps(workers=='blocked')))
                 await page.goto((folder/f'{name}.html').as_uri())
                 await page.wait_for_function(READY)
                 return page
@@ -52,10 +65,24 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             (folder/'large.html').write_text(source.replace(marker,marker+' '*(4*1024*1024),1))
             for workers in (True,False):
                 page=await opened('large',workers)
-                assert await page.evaluate('TX.recordedChunk(0).trees[0].rows instanceof Float64Array')==workers
+                assert await page.evaluate('TX.recordedChunk(0).trees[0].rows instanceof Int32Array')==workers
                 assert await page.evaluate("TX.profile.focusTree('main').callees.dur")==3
                 archived=await page.evaluate('async()=>(await TX.download.build()).text()')
                 assert archived.split(marker,1)[1].split('</script>',1)[0].strip()==payload.strip()
+                await page.close()
+            # One decoder handles a stream of small parts. An unavailable
+            # worker falls back once. Both preserve fractional clocks.
+            for workers in (True,'blocked'):
+                page=await opened('many',workers)
+                state=await page.evaluate("""()=>{
+                  const [a,b]=TX.recordedChunk(0).trees.map(t=>t.rows);
+                  return [TX.chunkCount,starts,reads,a.constructor.name,a[3],b[3],
+                    ArrayBuffer.isView(a) && a.buffer===b.buffer && b.byteOffset===a.byteLength,
+                    TX.chunksLoaded(),TX.recordedChunk(7).trees.length];
+                }""")
+                typed=workers is True
+                assert state==[8,1,8 if typed else 0,'Float64Array' if typed else 'Array',
+                               1000.001,1000.002,typed,8,1],state
                 await page.close()
             page = await opened('chrome')
             assert await page.evaluate('TX.data.units.length')==2

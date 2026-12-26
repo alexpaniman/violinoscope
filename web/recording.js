@@ -26,15 +26,20 @@
   });
   X.recordedChunk = k => chunks.get(k);
   X.chunk = k => X.alignment && chunks.has(k) ? X.alignment.chunk(k) : chunks.get(k);
+  const embeddedChunk=k=>document.querySelector(`script[data-chunk="${k}"]`);
   // A page downloaded as one file has them all in it already.
-  X.loadChunk = (k) => {
+  X.loadChunk = (k,preload=false) => {
     if (chunkLoads.has(k)) return chunkLoads.get(k);
     if (chunks.has(k)) return Promise.resolve(chunks.get(k));
-    const embedded = document.querySelector(`script[data-chunk="${k}"]`);
+    const embedded = embeddedChunk(k);
     const read = async () => {
       if (embedded) {
         (window.EXPLORER_CHUNKS ||= {})[k] = await X.chunkCodec.read(embedded);
         embedded.remove();
+        if (preload && X.chunkCodec.streaming()) {
+          const next=embeddedChunk(k+1);
+          if (next) X.chunkCodec.read(next);
+        }
       } else if (!(window.EXPLORER_CHUNKS || {})[k]) {
         await loadScript(`data/trees-${String(k).padStart(4, '0')}.js`);
       }
@@ -66,7 +71,7 @@
     try {
       for (; k<X.chunkCount; k++) {
         if (chunks.has(k) && !chunkLoads.has(k)) continue;
-        await X.loadChunk(k);
+        await X.loadChunk(k,true);
         retryDelay=500;
         await X.yieldTask();
       }
@@ -74,7 +79,7 @@
       X.emit('loadError',{k,error});
       // Split reports may be served over an intermittent connection. Keep
       // retrying failed transfers, while allowing an immediate manual retry.
-      if (!document.querySelector(`script[data-chunk="${k}"]`) && !window.EXPLORER_CHUNKS?.[k]) {
+      if (!embeddedChunk(k) && !window.EXPLORER_CHUNKS?.[k]) {
         retryTimer=setTimeout(X.prefetchChunks,retryDelay);
         retryDelay=Math.min(30000,retryDelay*2);
       }

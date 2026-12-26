@@ -2,7 +2,7 @@
 // can be a single call tree with tens of millions of recorded occurrences.
 (function () {
   'use strict';
-  const original=new WeakMap();
+  const original=new WeakMap(), pending=new WeakMap();
   async function decode(text) {
     let bytes;
     if (Uint8Array.fromBase64) bytes=Uint8Array.fromBase64(text);
@@ -14,52 +14,85 @@
     const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(stream).text());
   }
-  // These two functions also run in an offline worker. Numeric rows
-  // transfer by ownership, avoiding a second main-thread copy of the tree.
+  // decode and receive also run in an offline worker. Transfer one buffer
+  // per part. Fractions and times outside the signed range keep all bits.
   async function receive({data}) {
     try {
-      const chunk=await decode(data), transfers=[];
-      for (const tree of chunk.trees) {
-        const input=tree.rows, output=new Float64Array(input.length);
-        for (let i=0;i<input.length;i++) {
-          if (typeof input[i]!=='number') throw Error('A span row must contain numbers.');
-          output[i]=input[i];
+      const chunk=await decode(data);
+      let size=0, Values=Int32Array;
+      for (const {rows} of chunk.trees) {
+        size+=rows.length;
+        for (let i=0;i<rows.length;i++) {
+          const value=rows[i];
+          if (typeof value!=='number') throw Error('A span row must contain numbers.');
+          if ((value|0)!==value) Values=Float64Array;
         }
-        tree.rows=output;
-        transfers.push(output.buffer);
       }
-      postMessage({chunk},transfers);
+      const values=new Values(size);
+      let at=0;
+      for (const tree of chunk.trees) {
+        const end=at+tree.rows.length;
+        values.set(tree.rows,at);
+        tree.rows=values.subarray(at,end);
+        at=end;
+      }
+      postMessage({chunk},[values.buffer]);
     } catch (error) {postMessage({error:error.message});}
   }
-  async function offThread(text) {
+  function start() {
     const source=new Blob([decode.toString(),'\nonmessage=',receive.toString()],{type:'text/javascript'});
     const url=URL.createObjectURL(source);
-    let worker;
+    try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
+  }
+  // During a long stream reuse the previous decoder. An out-of-order
+  // selection may start its own worker, but keep only one idle instance.
+  let idle, expiry, disabled=typeof Worker==='undefined';
+  async function offThread(text) {
+    clearTimeout(expiry);
+    const worker=idle ?? start();
+    idle=null;
     try {
-      worker=new Worker(url);
-      return await new Promise((resolve,reject)=>{
+      const result=await new Promise((resolve,reject)=>{
         worker.onmessage=({data})=>resolve(data);
         worker.onerror=e=>{e.preventDefault();reject(Error(e.message));};
         worker.postMessage(text);
       });
-    } finally {
-      worker?.terminate();
-      URL.revokeObjectURL(url);
-    }
+      if (!idle) {
+        worker.onmessage=worker.onerror=null;
+        idle=worker;
+        expiry=setTimeout(()=>{idle.terminate();idle=null;},1000);
+      }
+      return result;
+    } finally {if (worker!==idle) worker.terminate();}
   }
-  async function read(element) {
+  // Small reports need no worker startup. Longer recordings can decode
+  // the next part while the main thread builds the current index.
+  const streaming=()=>!disabled && window.TX.chunkCount>=8;
+  async function unpack(element) {
     const text=element.textContent;
     if (!element.hasAttribute('data-gzip')) return JSON.parse(text);
-    if (text.length<4*1024*1024) return decode(text);
+    if (!streaming() && text.length<4*1024*1024) return decode(text);
     // Some local file viewers disable blob workers. The same decoder
     // runs on the main thread if a worker cannot be started.
-    const result=await offThread(text).catch(()=>null);
+    let result;
+    if (!disabled) try {result=await offThread(text);}
+    catch (_) {disabled=true;}
     if (result?.error) throw Error(result.error);
     const chunk=result?.chunk ?? await decode(text);
     // A typed row table must never be serialized as a JSON object.
     // Preserve the immutable source for exact, bounded-memory re-export.
     original.set(chunk,new Blob([text]));
     return chunk;
+  }
+  function read(element) {
+    if (!pending.has(element)) {
+      const result=unpack(element);
+      pending.set(element,result);
+      // Speculative reads may fail before the loader asks for this part.
+      // Let the regular load path retry and surface the error to the user.
+      result.catch(()=>pending.delete(element));
+    }
+    return pending.get(element);
   }
   async function compressed(chunk) {
     if (original.has(chunk)) return original.get(chunk);
@@ -72,5 +105,5 @@
       parts.push(btoa(String.fromCharCode(...bytes.subarray(at,at+size))));
     return parts.join('');
   }
-  window.TX.chunkCodec={read,compressed};
+  window.TX.chunkCodec={read,compressed,streaming};
 })();
