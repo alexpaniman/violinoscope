@@ -56,7 +56,9 @@ Drag a violin to reorder it, group siblings or extract a span to a higher level.
 
 ## Match paths when instrumentation differs
 
-**Setup** is optional. Its badge counts paths that appear on only one side. Open **Unmatched** to find expensive differences first, or click a violin and choose **Find in Setup** to investigate its span name. Click a dataset heading to sort by its time. Select a row to see the full path and affected datasets, even if its bar is too small to click. If the same work was renamed or moved, choose **Merge into…**. Use **Skip span** to compare the children of an extra wrapper.
+**Setup** is optional. Its badge counts paths that appear on only one side. Start with **Unmatched** or click a violin and choose **Find in Setup**. The Clang example has 425 unmatched paths, yet the longest takes less than 0.1% of its side's total time.
+
+Click a dataset heading to sort by its time. Select a row to see the full path and affected datasets, even if its bar is too small to click. If the same work was renamed or moved, choose **Merge into…**. Use **Skip span** to compare the children of an extra wrapper. Leave genuine differences unmatched.
 
 Check the preview and **Review changes** before choosing **Apply rules**. Phases, Flame graph and Spans use the new paths. Timeline keeps the original calls. [Matching guide and examples](docs/reports.md#match-span-paths)
 
