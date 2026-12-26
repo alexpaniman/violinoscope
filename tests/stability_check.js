@@ -15,12 +15,21 @@ const state={v:7,unit:'Compile',main:{id:'Compile',span:'Compile',open:true,chil
 const doc={unit:'Compile',name:'Human preset',layout:state,view:{mode:'ms',linear:true,range:[0,200],axisMs:[0,150]}};
 assert.equal(JSON.stringify(F.decode(F.encode(doc))),JSON.stringify(doc));
 const encoded=F.encode(doc);
+const original=JSON.stringify(encoded);
+const imported=F.decode(encoded);
+assert.equal(JSON.stringify(encoded),original,'normalizing omitted child lists cannot mutate a saved preset');
+assert.equal(JSON.stringify(F.encode(imported)),original);
 encoded.tree.children.unshift({id:'unrelated',span:'Unrelated',children:[]});
 assert.equal(F.decode(encoded).layout.main.children[1].children[1].id,'metadata.wait');
 const old={format:'violinoscope-layout',version:4,unit:'Compile',tree:{span:'Compile',children:[{span:'Wait'}]}};
 const identity=F.decode(old).layout.main.children[0].id;
 old.tree.children.unshift({span:'Unrelated'});
 assert.equal(F.decode(old).layout.main.children[1].id,identity);
+const legacyGroups={...old,projections:['A','B'].map(span=>({group:'Stage',children:[{span}]}))};
+const migrated=F.decode(legacyGroups);
+assert.equal(migrated.layout.projections[1].children[0].id,
+  'legacy:'+JSON.stringify(['projections',['group','Stage',2],['span','B',1]]));
+assert.deepEqual(F.decode(F.encode(migrated)),migrated);
 const names=['Compile','Load','Wait','Unrelated','Zero'];
 const main={rows:[0,-1,0,100000,0,2,0,10000,20000,0,4,0,40000,0,0],links:[]};
 const candidate={rows:[0,-1,0,100000,0,1,0,0,70000,0,2,1,10000,20000,0],links:[]};

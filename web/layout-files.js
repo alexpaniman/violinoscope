@@ -1,4 +1,5 @@
-// Portable named layouts. Paths occur once; sN is a span and pN its projection.
+// Portable named layouts store the same tree and IDs as the editor.
+// Only older formats need stable IDs derived from paths or recipe migration.
 (function () {
   'use strict';
   const X = window.TX, SEP = '\u0001';
@@ -10,40 +11,61 @@
     if(v.mode!==undefined && !['share','parent','ms'].includes(v.mode))throw Error('Invalid measure');
     if(v.stat!==undefined && !['median','mean','total'].includes(v.stat))throw Error('Invalid statistic');
     if(v.linear!==undefined && typeof v.linear!=='boolean')throw Error('Invalid scale');
-    for(const key of ['range','axisMs'])if(v[key]!=null && (!Array.isArray(v[key]) || v[key].length!==2 || !v[key].every(Number.isFinite) || !(0<=v[key][0] && v[key][0]<=v[key][1]) || (key==='axisMs' && v[key][0]===v[key][1])))throw Error('Invalid '+key);
+    for (const key of ['range','axisMs']) {
+      const bounds=v[key];
+      if (bounds==null) continue;
+      if (!Array.isArray(bounds) || bounds.length!==2 || !bounds.every(Number.isFinite) ||
+          bounds[0]<0 || bounds[0]>bounds[1] || (key==='axisMs' && bounds[0]===bounds[1]))
+        throw Error('Invalid '+key);
+    }
     return clone(v);
   }
   const mapInput=(input,ref)=>({...input,...(input.span ? {span:ref(input.span)} : {violin:ref(input.violin)}),...(input.cuts ? {cuts:input.cuts.map(cut=>D.mapExpression(cut,ref))} : {})});
   function validate(doc) {
     if (!doc || typeof doc.unit !== 'string' || !doc.unit || !doc.layout) throw Error('Unsupported layout file');
-    const old=doc.layout.v===7?doc.layout:D.validate(doc.unit,doc.layout);
-    return {unit:doc.unit,name:typeof doc.name==='string'?doc.name:'Imported layout',layout:window.ViolinTree.migrate(doc.unit,old),...(doc.view?{view:view(doc.view)}:{})};
+    const {unit,layout}=doc;
+    const input=layout.v===7 ? layout : D.validate(unit,layout);
+    const name=typeof doc.name==='string' ? doc.name : 'Imported layout';
+    const result={unit,name,layout:window.ViolinTree.migrate(unit,input)};
+    if (doc.view!==undefined) result.view=view(doc.view);
+    return result;
+  }
+  function readTree(doc) {
+    const legacy=doc.version===4;
+    const oldFields=['span','group','name','children','hidden','open','rest'];
+    function children(list=[],path) {
+      if (!Array.isArray(list)) throw Error('A violin needs a child list');
+      if (!legacy) return list.map(child=>node(child));
+      const counts=new Map();
+      return list.map(child=>{
+        const kind=child?.span!==undefined ? 'span' : 'group';
+        const name=child?.[kind], key=JSON.stringify([kind,name]);
+        const nth=(counts.get(key) || 0)+1;
+        counts.set(key,nth);
+        return node(child,[...path,[kind,name,nth]]);
+      });
+    }
+    function node(n,path) {
+      if (!n || typeof n!=='object' || Array.isArray(n)) throw Error('Invalid tree node');
+      if (legacy) {
+        if (Object.keys(n).some(k=>!oldFields.includes(k))) throw Error('Invalid tree node');
+        n.id=path.length ? 'legacy:'+JSON.stringify(path) : doc.unit;
+      }
+      n.children=children(n.children,path);
+      return n;
+    }
+    const tree={v:7,unit:doc.unit,main:node(doc.tree,[]),projections:children(doc.projections,['projections'])};
+    if (doc.nextId!==undefined) tree.nextId=doc.nextId;
+    return tree;
   }
   function decode(input) {
-    const doc = typeof input==='string' ? JSON.parse(input) : clone(input);
+    // Work on an owned copy so normalizing children never mutates a preset.
+    const doc=typeof input==='string' ? JSON.parse(input) : clone(input);
+    if (!doc || typeof doc!=='object' || Array.isArray(doc)) throw Error('Expected a layout object');
     if (doc.format!=='violinoscope-layout') return validate(doc);
-    if(doc.version===4 || doc.version===5){
-      const fields=['span','group','name','children','hidden','open','rest',...(doc.version===5?['id','scope','sources','restIndex','color']:[])];
-      function children(list, path) {
-        if (list === undefined) return [];
-        if (!Array.isArray(list)) throw Error('A violin needs a child list');
-        const counts = new Map();
-        return list.map(child => {
-          if (!child || typeof child !== 'object') throw Error('Invalid tree node');
-          const kind = child.span !== undefined ? 'span' : 'group';
-          const key = JSON.stringify([kind,child[kind]]), nth = (counts.get(key) || 0)+1;
-          counts.set(key,nth);
-          return node(child,false,[...path,[kind,child[kind],nth]]);
-        });
-      }
-      function node(n, root=false, path=[]) {
-        if (!n || typeof n!=='object' || Array.isArray(n) || Object.keys(n).some(k=>!fields.includes(k)))
-          throw Error('Invalid tree node');
-        return {...n,id:doc.version===5?n.id:root?doc.unit:'legacy:'+JSON.stringify(path),children:children(n.children,path)};
-      }
-      return validate({unit:doc.unit,name:doc.name,...(doc.view?{view:doc.view}:{}),layout:{v:7,unit:doc.unit,
-        ...(doc.nextId!==undefined?{nextId:doc.nextId}:{}),main:node(doc.tree,true),projections:children(doc.projections,['projections'])}});
-    }
+    if (doc.version===4 || doc.version===5) return validate({...doc,layout:readTree(doc)});
+    // Versions 1–3 refer to a shared path table by span or projection ID.
+    if (doc.view!==undefined) view(doc.view);
     if (![1,2,3].includes(doc.version) || !Array.isArray(doc.paths)) throw Error('Unsupported layout format');
     const paths = doc.paths.map(p=>{
       if (!Array.isArray(p) || !p.length || p[0]!==doc.unit || p.some(n=>typeof n!=='string' || /[\u0001-\u0003]/.test(n))) throw Error('Invalid span path');
@@ -66,12 +88,30 @@
     s.next=1+Math.max(0,...s.groups.map(g=>Number(g[0].slice(1))));
     return validate({unit:doc.unit,name:doc.name,layout:s});
   }
-  function encode(input){
-    const doc=validate(input),node=n=>{const out={id:n.id,...(n.span?{span:n.span}:{group:n.group})};if(n.name)out.name=n.name;for(const key of ['scope','sources'])if(n[key])out[key]=clone(n[key]);for(const flag of ['open','hidden','rest','restIndex','color'])if(n[flag]!==undefined)out[flag]=n[flag];if(n.children.length)out.children=n.children.map(node);return out;};
-    return {format:'violinoscope-layout',version:5,name:doc.name,unit:doc.unit,...(doc.layout.nextId!==undefined?{nextId:doc.layout.nextId}:{}),...(doc.view?{view:doc.view}:{}),tree:node(doc.layout.main),...(doc.layout.projections.length?{projections:doc.layout.projections.map(node)}:{})};
+  function encode(input) {
+    const {name,unit,layout,view}=validate(input);
+    function node({children,...fields}) {
+      if (children.length) fields.children=children.map(node);
+      return fields;
+    }
+    const doc={format:'violinoscope-layout',version:5,name,unit};
+    if (layout.nextId!==undefined) doc.nextId=layout.nextId;
+    if (view) doc.view=view;
+    doc.tree=node(layout.main);
+    if (layout.projections.length) doc.projections=layout.projections.map(node);
+    return doc;
   }
-  const missing=doc=>{const names=new Set(),visit=n=>{if(n.span&&n.span!==window.ViolinTree.GAP&&!(n.sources||[n.span]).some(s=>X.layout.hasName(s)))names.add(n.span);n.children.forEach(visit);};const s=validate(doc).layout;visit(s.main);s.projections.forEach(visit);return [...names];};
-  const preserveMissing=(_,current)=>clone(current);
+  function missing(doc) {
+    const names=new Set(), {main,projections}=validate(doc).layout;
+    function visit(n) {
+      if (n.span && n.span!==window.ViolinTree.GAP && !(n.sources || [n.span]).some(s=>X.layout.hasName(s)))
+        names.add(n.span);
+      n.children.forEach(visit);
+    }
+    visit(main);
+    projections.forEach(visit);
+    return [...names];
+  }
   function stringify(doc) {
     const pretty=(value,depth=0)=>{
       if(!value || typeof value!=='object')return JSON.stringify(value);
@@ -85,5 +125,5 @@
     };
     return pretty(encode(doc))+'\n';
   }
-  X.layoutFiles={encode,decode,stringify,missing,preserveMissing};
+  X.layoutFiles={encode,decode,stringify,missing};
 })();

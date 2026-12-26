@@ -11,6 +11,8 @@
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const phaseHues = ['teal','violet','gold','rose','olive','cyan','mauve','coral'];
   const noGuards = Object.freeze([]);
+  const nodeFields = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest',
+    'restIndex', 'scope', 'sources', 'color']);
   function checkSize(count, depth=0) {
     if (count>20000) throw Error('A layout can have up to 20,000 nodes. Filter the paths or select fewer spans.');
     if (depth>150) throw Error('A layout can be up to 150 levels deep. Select fewer nested spans.');
@@ -72,8 +74,7 @@
         const members=new Set(n.children.flatMap(frontier));
         if(n.scope.some(name=>!members.has(name)))throw Error('Group scope must name a declared member');
       }
-      const allowed = new Set(['id', 'span', 'group', 'name', 'children', 'hidden', 'open', 'rest','restIndex','scope','sources','color']);
-      if (Object.keys(n).some((k) => !allowed.has(k))) throw Error('Unexpected layout state');
+      if (Object.keys(n).some((k) => !nodeFields.has(k))) throw Error('Unexpected layout state');
     }
     visit(value.main, 0);
     value.projections.forEach((n) => visit(n, 0));

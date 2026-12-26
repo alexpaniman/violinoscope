@@ -55,6 +55,7 @@ class Reports(unittest.TestCase):
             else:
                 doc['view']['axisMs'] = [10, 1]
             cases.append(doc)
+        cases.extend(dict(base, view=value) for value in (None, False, '', 0, []))
         script = """const fs=require('fs'),vm=require('vm'),c={window:{TX:{}}};
         for(const f of ['definition-model','tree-model','layout-files'])vm.runInNewContext(fs.readFileSync('web/'+f+'.js','utf8'),c);
         process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(d=>{try{return c.window.TX.layoutFiles.decode(d)}catch(e){return null}})));"""

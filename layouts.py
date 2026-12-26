@@ -129,8 +129,12 @@ def validate_tree(unit, state):
                 sources.update(selected)
         if 'scope' in n:
             def frontier(child):
-                return child.get('sources', [child['span']]) if 'span' in child else sum((frontier(c) for c in child['children']), [])
-            members = set(sum((frontier(c) for c in children), []))
+                if 'span' in child:
+                    yield from child.get('sources', [child['span']])
+                else:
+                    for descendant in child['children']:
+                        yield from frontier(descendant)
+            members = set(frontier(n))
             if not set(n['scope']) <= members:
                 raise ValueError('Group scope must name a declared member')
     node(state.get('main'))
@@ -146,27 +150,36 @@ def validate_tree(unit, state):
 
 def decode_tree(doc):
     unit = doc.get('unit')
-    def node(n, root=False, path=()):
-        fields = {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}
-        if doc['version'] == 5:
-            fields |= {'id', 'scope', 'sources', 'restIndex', 'color'}
-        if not isinstance(n, dict) or set(n) - fields:
-            raise ValueError('Invalid tree node')
-        identity = n.get('id') if doc['version'] == 5 else unit if root else 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':'))
-        counts = {}
-        children = []
-        entries = n.get('children', [])
+    legacy = doc['version'] == 4
+    old_fields = {'span', 'group', 'name', 'children', 'open', 'hidden', 'rest'}
+
+    def children(entries, path):
         if not isinstance(entries, list):
             raise ValueError('A violin needs a child list')
+        # Only v4 needs an identity derived from the path and sibling rank.
+        if not legacy:
+            return [node(child) for child in entries]
+        counts = {}
+        result = []
         for c in entries:
             if not isinstance(c, dict) or not isinstance(c.get('span', c.get('group')), str):
                 raise ValueError('Invalid tree node')
             key = ('span', c['span']) if 'span' in c else ('group', c['group'])
             counts[key] = counts.get(key, 0) + 1
-            children.append(node(c, path=(*path, (*key, counts[key]))))
-        return {**n, 'id': identity, 'children': children}
-    state = {'v': 7, 'unit': unit, 'main': node(doc.get('tree'), True),
-             'projections': node({'group': 'projections', 'children': doc.get('projections', [])}, path=('projections',))['children']}
+            result.append(node(c, (*path, (*key, counts[key]))))
+        return result
+
+    def node(n, path=()):
+        if not isinstance(n, dict) or (legacy and set(n) - old_fields):
+            raise ValueError('Invalid tree node')
+        result = dict(n)
+        if legacy:
+            result['id'] = 'legacy:' + json.dumps(path, ensure_ascii=False, separators=(',', ':')) if path else unit
+        result['children'] = children(n.get('children', []), path)
+        return result
+
+    state = {'v': 7, 'unit': unit, 'main': node(doc.get('tree')),
+             'projections': children(doc.get('projections', []), ('projections',))}
     if 'nextId' in doc:
         state['nextId'] = doc['nextId']
     return {'unit': unit, 'name': doc.get('name', 'Imported layout'), 'layout': validate_tree(unit, state),
