@@ -20,9 +20,15 @@
   let dismissedStart=false;
   function finishDots() {
     if (!pendingDots) return;
-    const draw = pendingDots;
+    X.tasks.finish(pendingDots);
     pendingDots = null;
-    draw();
+  }
+  async function paintDots(job) {
+    if (pendingDots!==job) return;
+    await X.tasks.prepare(job,()=>pendingDots!==job);
+    if (pendingDots!==job) return;
+    pendingDots=null;
+    drawHover();
   }
   // The zoom: a layer point p shows at (x, y) + z·p. Marks grow only as its square root, so zooming in pulls crowded
   // dots apart, and lines keep their width.
@@ -58,7 +64,7 @@
     });
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
     // The what-if pill waits for the pointer to move to where the violins are now.
-    X.on('layout', () => { pill.hidden = true; dismissedStart=false; });
+    X.on('layout', () => { pendingDots=null; pill.hidden = true; dismissedStart=false; });
     $('v-start-close').onclick=()=>{
       dismissedStart=true;
       $('v-start').hidden=true;
@@ -264,18 +270,22 @@
     }
     u.push('</g>');
 
-    const drawDots=()=>{
+    function* drawDots() {
+      const changed=yield* X.prepareStrips(p);
+      if (changed && deferDots) drawHeat();
       const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
       for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
       const {pos,rgba,size,pts,runs}=R.dotCloud(p.model,{
         half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
       });
-      G.pts=pts;
       dotView=view(W,H);
       points.resize(W,H,dotView,false);
-      points.set(pos,rgba,size,G.pad,glide,runs);
+      const paint=points.set(pos,rgba,size,G.pad,glide,runs,true);
+      if (paint) yield* paint;
+      // Only a fully painted cloud may participate in hit testing.
+      G.pts=pts;
       $('v-dots').hidden=false;
-    };
+    }
 
     // Over: axis, medians, the tree and its labels.
     const o = [];
@@ -405,12 +415,10 @@
     over.innerHTML = o.join('');
     const deferDots = G && G.layoutVersion !== X.layout.version;
     G = { W, H, header, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:[], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
-    pendingDots = drawDots;
+    const job=pendingDots=drawDots();
     if (deferDots) {
       $('v-dots').hidden = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (pendingDots === drawDots) { finishDots(); drawHover(); }
-      }));
+      requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
     } else finishDots();
     placeLayers();
     drawHeat();
@@ -448,7 +456,7 @@
     ctx.stroke();
     for (let c = 0; c < n; c++) {
       if (p.cols[c].root) continue;
-      const occ = p.model.cols[c].occupancy;
+      const occ = p.strips[c].values;
       for (const [hk, x0] of [['left', xOf(c) - half], ['right', xOf(c)]]) {
         const o = occ && occ[hk];
         if (!o) continue;

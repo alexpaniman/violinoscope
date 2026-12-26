@@ -166,7 +166,6 @@
         }
         col.series.push({key,side:0,samples,u,count:samples.length});
       }
-      col.occupancy=spec.occupancy ? {left:spec.occupancy(c,'left'),right:spec.occupancy(c,'right')} : null;
       model.cols.push(col);
       if (key!==null) {
         if (spec.cache.size>=160) spec.cache.delete(spec.cache.keys().next().value);

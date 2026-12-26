@@ -2,7 +2,7 @@
 // Exercise the dense software path without requiring an installed GPU.
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const X={fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
-for (const name of ['render','gl','flame-geometry'])
+for (const name of ['tasks','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
 {
@@ -171,8 +171,26 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
   assert.equal(check(930,450,1),2);
   assert.equal(check(414,420,1),0);
   assert.equal(check(414,420,.8),4);
+  const stage=()=>live.cloud.set(positions,rgba,diameters,clip,false,runs,true);
+  // Synchronous export drains the same pending work as the next frame.
+  const full=live.pixels.slice(), pending=stage();
+  assert.equal(pending.next().done,false);
+  X.tasks.finish(pending);
+  assert.deepEqual(live.pixels,full);
+  // No tile may leak from a stale job after a pan or another edit.
+  const panning=stage();
+  assert.equal(panning.next().done,false);
+  check(930,450,.8);
+  const panned=live.pixels.slice();
+  X.tasks.finish(panning);
+  assert.deepEqual(live.pixels,panned);
+  const undo=stage();
+  assert.equal(undo.next().done,false);
   rgba.fill(128);
   assert.equal(check(414,420,.8,true),4);
+  const changed=live.pixels.slice();
+  X.tasks.finish(undo);
+  assert.deepEqual(live.pixels,changed);
   console.log('Cached pans, tile boundaries, fractional scales and color changes agree with a full redraw');
 }
 

@@ -58,14 +58,27 @@
 
   // Match the shader's coverage and source-over blending. The horizontal
   // bounds of each column skip whole runs of points outside this tile.
-  function tile(ctx,state,colors,sizes,left,top,w,h) {
+  function* tile(ctx,state,colors,sizes,left,top,w,h) {
     const {view:v,to}=state, scale=v.s, dotScale=scale*(v.mark || 1);
     const image=ctx.createImageData(w,h), data=image.data;
     const clamp=a=>Math.min(1,Math.max(0,a));
+    let remaining=8192;
     for (const run of state.runs) {
       const pad=run.radius*dotScale+1;
       if (run.right*scale+pad<left || run.left*scale-pad>left+w) continue;
-      plot(run.start,run.end);
+      for (let begin=run.start;begin<run.end;) {
+        const end=Math.min(run.end,begin+remaining);
+        plot(begin,end);
+        remaining-=end-begin;
+        begin=end;
+        if (!remaining) {
+          yield;
+          // A pan, resize or another edit owns the canvas now. Never
+          // publish an old tile over the newer viewport.
+          if (state.view!==v || state.to!==to) return;
+          remaining=8192;
+        }
+      }
     }
     return image;
     function plot(start,end) {
@@ -105,7 +118,7 @@
   // tiles. Keep at most 32 MiB for one cloud at one scale, independently
   // of the size of the full chart. Clip to the actual plot at the edges.
   const TILE=512;
-  function raster(ctx,state,colors,sizes) {
+  function* raster(ctx,state,colors,sizes) {
     const {view:v,clip}=state, s=v.s;
     const x0=Math.round(v.x*s), y0=Math.round(v.y*s);
     const x1=Math.floor(clip.x*s), x2=Math.ceil((clip.x+clip.w)*s);
@@ -120,7 +133,12 @@
       const key=x+','+y;
       let image=images.get(key);
       if (image) images.delete(key);
-      else image=tile(ctx,state,colors,sizes,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
+      else {
+        image=yield* tile(ctx,state,colors,sizes,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
+        if (!image) return;
+        yield;
+        if (state.view!==v || state.cache?.images!==images) return;
+      }
       if (images.size>=32) images.delete(images.keys().next().value);
       images.set(key,image);
       ctx.putImageData(image,x-x0,y-y0);
@@ -181,7 +199,7 @@
       gl.vertexAttribPointer(l, size, type, norm, 0, 0);
     }
 
-    function draw() {
+    function draw(staged=false) {
       const { n, clip } = state, v = state.view, dpr = v.s;
       if (gl) {
         gl.viewport(0, 0, canvas.width, canvas.height);
@@ -212,7 +230,9 @@
       ctx.clearRect(v.x, v.y, v.w, v.h);
       if (!n) return;
       if (n>=16384 && state.t===1 && clip && dpr*(v.mark || 1)<=3) {
-        raster(ctx,state,colors,sizes);
+        const steps=raster(ctx,state,colors,sizes);
+        if (staged) return steps;
+        X.tasks.finish(steps);
         return;
       }
       ctx.save();
@@ -247,7 +267,7 @@
       },
       // positions: Float32Array of x, y pairs; glide from the dots' current places when `glide` holds and the counts
       // match.
-      set(positions, rgba, size, clip, glide, runs) {
+      set(positions, rgba, size, clip, glide, runs, staged=false) {
         cancelAnimationFrame(state.anim);
         const previous=state.n;
         state.n=positions.length/2;
@@ -266,7 +286,7 @@
           if (from!==positions) upload(bufFrom,from);
           upload(bufTo,positions); upload(bufColor,rgba); upload(bufSize,size);
         }
-        if (from === positions) { state.t = 1; draw(); return; }
+        if (from === positions) { state.t = 1; return draw(staged); }
         const start = performance.now(), D = 240;
         const step = (now) => {
           const k = Math.min(1, (now - start) / D);

@@ -133,15 +133,30 @@
     };
   };
 
-  // Occupancy depends only on which units are in view and the columns, so it is kept across measures and scenarios.
+  // The "When it runs" strips depend on intervals and the units in view,
+  // independently of the distribution scale, measure or scenario.
   const occCache = new Map();
-  const occupancyOf = (base, units, unitsKey) => {
-    const key = `${unitsKey}|${X.layout.sig(data.columns[base].id)}`;
+  function strip(col,vk) {
+    if (col.root) return null;
+    const key = `${vk}|${X.layout.sig(col.id)}`;
     if (!occCache.has(key)) {
-      if (occCache.size > 600) occCache.clear();
-      occCache.set(key, M.occupancy(data, base, units));
+      if (occCache.size >= 300) occCache.delete(occCache.keys().next().value);
+      occCache.set(key,{});
     }
     return occCache.get(key);
+  }
+  X.prepareStrips = function* ({strips,cols,view}) {
+    let changed=false;
+    for (let c=0;c<strips.length;c++) {
+      const strip=strips[c];
+      if (!strip || strip.values) continue;
+      const left=yield* M.occupancySteps(data,cols[c].base,view.left);
+      const right=yield* M.occupancySteps(data,cols[c].base,view.right);
+      strip.values={left,right};
+      changed=true;
+      yield;
+    }
+    return changed;
   };
 
   const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
@@ -165,10 +180,9 @@
     const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${prefix === 'm' ? '' : projectedKey}`;
     const spec = {
       columns: cols, value, scale, left: view.left, right: view.right, markers, cache: colCache, colKey: keyOf('m'),
-      occupancy: (c, half) => (cols[c].root ? null : occupancyOf(cols[c].base, half === 'left' ? view.left : view.right, `${vk}|${half}`)),
     };
     const model = R.prepareViolins(spec);
-    const simulated = scenario ? R.prepareViolins({...spec, value:scenario, markers:[], points:false, occupancy:null, colKey:keyOf('scenario')}) : null;
+    const simulated = scenario ? R.prepareViolins({...spec, value:scenario, markers:[], points:false, colKey:keyOf('scenario')}) : null;
     const outlines = [];
     for (const [id, units] of view.outlines) {
       const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
@@ -189,7 +203,8 @@
       });
       outlines.push({id, columns});
     }
-    const P = {key, cols, scale, model, simulated, outlines, view, vk, mode};
+    const strips=cols.map(col=>strip(col,vk));
+    const P = {key, cols, scale, model, simulated, outlines, strips, view, vk, mode};
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
     prepared.set(key, P);
     return P;

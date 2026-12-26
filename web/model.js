@@ -38,7 +38,7 @@
 
   // Mean busy fraction per bin. Charge the two partial edges and accumulate
   // fully covered bins with a prefix sum, even for long, solid intervals.
-  function occupancy(data, col, units) {
+  function* occupancySteps(data, col, units) {
     const B=R.BINS, acc=new Float64Array(B), changes=new Int32Array(B);
     if (!units.length) return acc;
     function add(start,end) {
@@ -50,7 +50,10 @@
         if (left+1<right) { changes[left+1]++; changes[right]--; }
       }
     }
-    for (const i of units) visitFrames(data,col,i,add);
+    for (let j=0;j<units.length;j++) {
+      visitFrames(data,col,units[j],add);
+      if ((j&2047)===2047) yield;
+    }
     let whole=0;
     for (let k=0; k<B; k++) {
       whole+=changes[k];
@@ -78,5 +81,5 @@
     return 'wall';
   }
 
-  window.ExplorerModel = { initialTimeline, GAP_MIN, load, visitFrames, occupancy, pctLabel, msLabel };
+  window.ExplorerModel = { initialTimeline, GAP_MIN, load, visitFrames, occupancySteps, pctLabel, msLabel };
 })();

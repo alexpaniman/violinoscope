@@ -9,7 +9,7 @@ test('strip occupancy matches a per-bin reference including subpixel edges and c
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/model.js`,'utf8'),{window});
   const iv=[[0,1000],[-1,10.5,10.501,11,120,501,800,2300],[999.5,999.7],[],[0,101]],
     data={units:iv.map((_,i)=>({ms:i===4 ? 0 : 1})),meta:{units:200},measuredColumns:[{iv}]};
-  const indices=iv.map((_,i)=>i), actual=window.ExplorerModel.occupancy(data,0,indices);
+  const indices=iv.map((_,i)=>i), actual=X.tasks.finish(window.ExplorerModel.occupancySteps(data,0,indices));
   const expected=new Float64Array(BINS);
   for (const i of indices) {
     if (!data.units[i].ms) continue;
