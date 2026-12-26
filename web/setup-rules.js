@@ -5,7 +5,7 @@
   const nav=$('setup-rule-nav'), input=nav.querySelector('input'), size=20;
   const [prev,next]=nav.querySelectorAll('button');
   const pending=$('setup-pending'), title=$('setup-rules-title');
-  let delta, members, rows=[], filtered=[], start=0, reviewing=false;
+  let delta, members, rows=[], filtered=[], start=0, reviewing=false, missing=[];
   const destination=r=>r.to ? M.caption(r.to) : r.promoteTo ? 'Skip · Children under '+M.caption(r.promoteTo) : 'Skip and promote children';
   function ruleHtml({id,i,r,changed,before,filter}) {
     const dataset=esc(X.groupName(id)), from=(r || before)?.from;
@@ -53,28 +53,33 @@
   input.oninput=()=>filter(0);
   prev.onclick=()=>page(start-size);
   next.onclick=()=>page(start+size);
-  // Renaming a recorded span does not rewrite a saved phase selector.
-  // Show only names that disappear entirely, including off-view datasets.
-  function phaseImpact(nodes) {
-    const selectors=[], missing=new Set();
+  // A phase is missing only when none of its alternate names appear in
+  // any dataset. Distinguish missing names from losses caused by this draft.
+  function phaseImpact(nodes,dirty) {
+    const selectors=[], absent=new Set();
     const {main,projections}=X.layout.state();
     function inspect(n) {
       if (n.span && n.span!==window.ViolinTree.GAP) {
         const names=n.sources || [n.span];
-        if (names.some(X.layout.hasName)) {
-          selectors.push({id:n.id,names});
-          for (const name of names) missing.add(name);
-        }
+        const present=names.some(X.layout.hasName);
+        if (dirty || !present) selectors.push({id:n.id,names,present});
+        if (dirty) for (const name of names) absent.add(name);
       }
       n.children.forEach(inspect);
     }
     main.children.forEach(inspect);
     projections.forEach(inspect);
-    for (const node of nodes) {
-      if (!missing.size) return '';
-      missing.delete(node.name);
+    if (dirty) for (const node of nodes) {
+      if (!absent.size) break;
+      absent.delete(node.name);
     }
-    const lost=selectors.filter(s=>s.names.every(name=>missing.has(name)));
+    const lost=[], options=new Map();
+    for (const s of selectors) {
+      if (dirty && !s.names.every(name=>absent.has(name))) continue;
+      if (s.present) lost.push(s);
+      for (const name of s.names) if (!options.has(name)) options.set(name,X.layout.label(s.id));
+    }
+    missing=Array.from(options,([name,label])=>({name,label}));
     if (!lost.length) return '';
     const labels=lost.slice(0,2).map(s=>'“'+X.layout.label(s.id)+'”');
     if (lost.length>2) labels.push(X.fmtInt(lost.length-2)+' more');
@@ -114,11 +119,11 @@
       impact.textContent='Unmatched '+change('unmatched')+' · Shared '+change('shared');
     }
     const phases=$('setup-phases');
-    phases.textContent=names.length ? phaseImpact(after.nodes) : '';
+    phases.textContent=phaseImpact(after.nodes,names.length>0);
     phases.hidden=!phases.textContent;
     $('setup-scope').textContent=X.S.range ?
       'This preview follows the duration filter. Rules apply to every recording in each affected dataset.' :
-      'Apply rules to update Phases, Flame graph and Spans. Timeline keeps the original calls.';
+      'Apply rules to update Phases, Flame graph and Spans. '+X.recordingHint;
     const limited=X.alignment.datasets.filter(id=>M.configFor(draft,id).only);
     $('setup-limits').hidden=!limited.length && X.data.groups.length<2;
     $('setup-limits').querySelector('summary').textContent='Keep only matched paths'+(limited.length?' · '+limited.length:'');
@@ -131,5 +136,5 @@
         esc(id)+'"'+(checked?' checked':'')+(available?'':' disabled')+'>'+esc(X.groupName(id))+'</label>';
     }).join('');
   }
-  X.setupRules={render};
+  X.setupRules={render,get missing(){return missing;}};
 })();

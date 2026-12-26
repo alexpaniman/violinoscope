@@ -17,6 +17,7 @@
 
   let root, pill, pills, menu, under, over, heat, hover, pad, points;
   let G = null, lastKey = null, pendingDots = null;
+  let dismissedStart=false;
   function finishDots() {
     if (!pendingDots) return;
     const draw = pendingDots;
@@ -57,7 +58,13 @@
     });
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
     // The what-if pill waits for the pointer to move to where the violins are now.
-    X.on('layout', () => { pill.hidden = true; });
+    X.on('layout', () => { pill.hidden = true; dismissedStart=false; });
+    $('v-start-close').onclick=()=>{
+      dismissedStart=true;
+      $('v-start').hidden=true;
+      root.removeAttribute('data-guide');
+      $('v-scale').focus({preventScroll:true});
+    };
     X.on('scenario', () => { pill.hidden = true; });
     $('v-scroll').addEventListener('scroll',scrollLayers);
     $('v-scroll-y').addEventListener('scroll',scrollLayers);
@@ -69,11 +76,25 @@
 
   // A fresh layout otherwise has just the root and two small + controls.
   // Keep the user's choice of layout explicit, including after Clear.
-  function startActions(n, top, height) {
+  function startActions(cols, plot, header, width, height) {
     const section=$('v-start');
-    const empty=n===1, filtered=!X.allInView().length;
-    section.hidden=!empty && !filtered;
+    const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
+    let elsewhere=false;
+    section.hidden=dismissedStart || (!empty && !filtered && cols.some(col=>{
+      if (col.root) return false;
+      // An observed zero is a match even when a ratio has no denominator.
+      const observed=X.layout.availability(col.id);
+      if (!observed.includes(1)) return false;
+      elsewhere=true;
+      return units.some(i=>observed[i]);
+    }));
+    // Keep the guidance inside the empty plot, clear of the median row and
+    // branch controls. On a small screen let the user reveal the whole chart.
+    const alone=width<=560 || plot.y1-plot.y0<190;
+    root.toggleAttribute('data-guide',alone && !section.hidden);
     if (section.hidden) return;
+    section.toggleAttribute('data-missing',!empty);
+    if (alone) {Z.z=1; Z.x=Z.y=0;}
     const main=$('v-start-main'), more=$('v-start-more');
     function show(title,description,label,run,alternative,other) {
       $('v-start-heading').textContent=title;
@@ -85,13 +106,24 @@
       more.onclick=other || null;
     }
     const add=button=>X.edit.openAdd(X.ROOT,button.getBoundingClientRect());
+    const setup=()=>X.go('setup');
+    const datasets=()=>$('comparison-presets').click();
     if (filtered) {
       const range=!!S.range;
       show('No spans in view',range ? 'Try a wider duration range or choose another dataset.' : 'Choose a dataset to show its recorded spans.',
         range ? 'Clear range' : 'Choose datasets',()=>$(range ? 'range-clear' : 'comparison-presets').click());
     } else if (X.layout.pathCount===1) {
-      show('No child spans','These recordings contain only the root span. View their durations on the timeline.',
-        'Open timeline',()=>X.go('timeline','chart'));
+      const open='Open '+X.timeViewTitle;
+      if (Object.keys(X.alignment.spec).length) show('No child paths remain','Review the path rules in Setup. '+X.recordingHint,
+        'Review in Setup',setup,open,()=>X.go('timeline','chart'));
+      else show('No child spans','These recordings contain only the root span. See its duration in '+X.timeViewTitle+'.',
+        open,()=>X.go('timeline','chart'));
+    } else if (elsewhere) {
+      show('No matching phases in view','These phases were recorded in other runs. Change which runs are shown.',
+        'Choose datasets',datasets,S.range && 'Clear range',()=>$('range-clear').click());
+    } else if (!empty) {
+      show('No matching phases','The visible phases in this layout have no matching spans. Create a new layout from this recording or match span names in Setup.',
+        'Suggest layout',X.layouts.suggest,'Review in Setup',setup);
     } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
         'Show hidden phases',()=>X.edit.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
@@ -100,7 +132,9 @@
       show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
         'Suggest layout',X.layouts.suggest,'Choose spans',()=>add(more));
     }
-    section.style.top=(top+(height-top)*.43)+'px';
+    const available=Math.max(0,height-header-12);
+    section.style.maxHeight=available+'px';
+    section.style.top=(alone ? header+(height-header)*.5 : (plot.y0+plot.y1)*.5)+'px';
   }
 
   function render(opts) {
@@ -122,7 +156,6 @@
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    startActions(n,TOP,H);
     const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL), END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + SIDE + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
@@ -157,8 +190,9 @@
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
     const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
-    clampZoom(W,H,header);
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
+    startActions(p.cols,V,header,W,H);
+    clampZoom(W,H,header);
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);
     const nodeY = (d) => TR.y0 + NODE0 + d * ROW;

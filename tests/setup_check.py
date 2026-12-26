@@ -94,6 +94,60 @@ async def rename_cases(browser, folder, errors):
     await page.close()
 
 
+async def missing_layout(browser, folder, errors):
+    """A missing preset name has a recovery path. A recorded zero is still a match."""
+    page=await opened(browser,(folder/'report.html').as_uri(),errors)
+    await page.set_viewport_size({'width':320,'height':568})
+    await page.evaluate("""()=>{
+      const state=TX.layout.state();
+      state.main.children=[{id:'empty',span:'Zero',children:[]}];
+      TX.layout.load(state);
+    }""")
+    assert await page.is_hidden('#v-start')
+    await page.evaluate("""()=>{
+      const state=TX.layout.state();
+      state.main.children=Array.from({length:85},(_,i)=>({
+        id:'name'+i,span:'Required '+i,name:'Layout label '+i,children:[]
+      }));
+      TX.layout.load(state);
+    }""")
+    assert await page.inner_text('#v-start-heading')=='No matching phases'
+    for width,height in [(1280,720),(844,390),(320,568)]:
+        await page.set_viewport_size({'width':width,'height':height})
+        await page.wait_for_function("TX.violins.G.W===innerWidth && TX.violins.G.H===innerHeight")
+        assert await page.locator('#v-start').evaluate("""s=>{
+          const b=s.getBoundingClientRect(), controls=document.querySelector('#controls').getBoundingClientRect();
+          const canvas=document.querySelector('#v-over'), plot=TX.violins.G.V;
+          if (innerWidth===1280 && (b.bottom>plot.y1 || b.top<plot.y0)) return false;
+          return b.left>=0 && b.top>=controls.bottom && b.bottom<=innerHeight && b.right<=innerWidth &&
+            (getComputedStyle(canvas).visibility==='visible')===(innerWidth===1280) &&
+            [...s.querySelectorAll('button')].every(button=>{
+              const {x,y,width,height}=button.getBoundingClientRect();
+              return document.elementFromPoint(x+width/2,y+height/2)?.closest('button')===button;
+            });
+        }"""),(width,height)
+    await page.click('#v-start-close')
+    assert await page.is_visible('#v-over') and await page.is_hidden('#v-start')
+    await page.evaluate("TX.layout.rename('name0','Another absent phase')")
+    await page.click('#v-start-more')
+    await page.fill('#setup-find','Request / Old')
+    await page.click('#setup-use-name')
+    await page.wait_for_selector('#setup-options [role=option]')
+    assert await page.locator('#setup-options [role=option]').count()==40
+    assert await page.is_hidden('#setup-enter-path')
+    await page.fill('#setup-search','Layout label 71')
+    await page.press('#setup-search','Enter')
+    assert await page.input_value('#setup-name')=='Required 71'
+    assert not await page.evaluate('TX.setup.dirty')
+    await page.press('#setup-name','Enter')
+    await page.click('#setup-apply')
+    await page.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    assert await page.evaluate("TX.layout.availability('name71').includes(1)")
+    await page.click('[data-tab=violins]')
+    assert await page.is_hidden('#v-start')
+    await page.close()
+
+
 async def download_cases(browser, folder, errors):
     """Portable reports contain exactly the rules the reader chose."""
     page=await opened(browser,(folder/'report.html').as_uri(),errors)
@@ -679,6 +733,7 @@ async def run():
             }""")
             assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
             await rename_cases(browser, folder, errors)
+            await missing_layout(browser, folder, errors)
             await download_cases(browser, folder, errors)
             await grouped_cases(browser, folder, errors)
             await scale_cases(browser, folder, errors)

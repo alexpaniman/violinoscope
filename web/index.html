@@ -17,6 +17,7 @@
       <div id="v-scroll" role="region" aria-label="Scroll phases horizontally" tabindex="0" hidden><div></div></div>
       <div id="v-scroll-y" role="region" aria-label="Scroll phases vertically" tabindex="0" hidden><div></div></div>
       <section id="v-start" aria-labelledby="v-start-heading" hidden>
+        <button type="button" class="quiet-btn" id="v-start-close" aria-label="Show chart" title="Show chart"><i data-icon="x"></i></button>
         <h2 id="v-start-heading"></h2>
         <p></p>
         <div>
@@ -92,6 +93,7 @@
               <button type="button" class="text-btn small" id="setup-move">Set path…</button>
               <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select a parent and descendant together (Shift-click)">Select chain</button>
               <button type="button" class="text-btn small" id="setup-skip" title="Remove this span and move its children up a level (Backspace)">Skip span</button>
+              <button type="button" class="text-btn small" id="setup-use-name" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false" hidden>Use layout name…</button>
             </div>
             <div id="setup-match" hidden aria-live="polite">
               <p></p><strong></strong>
@@ -102,6 +104,7 @@
               </div>
             </div>
             <div id="setup-choices" popover role="dialog" aria-label="Merge into">
+              <p id="setup-choice-help" hidden>These span names are missing from the preview. Choose one to fill the rename field. Check the caller before renaming.</p>
               <input id="setup-search" role="combobox" aria-controls="setup-options" aria-expanded="true" aria-autocomplete="list" aria-label="Find a destination" placeholder="Find a destination…" autocomplete="off" spellcheck="false">
               <div id="setup-options" role="listbox" aria-label="Destinations"></div>
               <div id="setup-more" hidden>

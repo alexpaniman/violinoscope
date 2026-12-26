@@ -22,6 +22,8 @@
   X.NU = data.units.length;
   // What one unit is: the name of its span. "6,576 Compile query spans".
   X.UNIT = meta.unit || 'Unit';
+  X.timeViewTitle = meta.sampled_cpu ? 'Samples' : 'Timeline';
+  X.recordingHint = meta.sampled_cpu ? 'The Samples tab keeps the recorded stacks.' : 'Timeline keeps the original calls.';
   X.nUnits = (n) => `${X.fmtInt(n)} ${X.UNIT} ${n === 1 ? 'span' : 'spans'}`;
   X.STOPS = [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3];
   const NAMES = new Map(Object.entries(meta.names || {}));

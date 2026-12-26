@@ -1,12 +1,12 @@
-// Merge destinations are the same nodes as the drop targets in the graph.
-// Paging keeps the focus order and the full set of destinations accessible
+// Merge destinations and missing layout names share one keyboard picker.
+// Paging keeps the focus order and the full set of choices accessible
 // without constructing a DOM node for every match on each keystroke.
 (function () {
   'use strict';
   const X=window.TX, {$,esc,clamp,highlightMatch}=X;
-  const dialog=$('setup-choices'), trigger=$('setup-destination');
+  const dialog=$('setup-choices'), destination=$('setup-destination');
   const input=$('setup-search'), list=$('setup-options'), more=$('setup-more'), pageSize=40;
-  let choices=[], results=[], active, accept, first, nodes, base, order;
+  let trigger=destination, results=[], active, accept, first, matches, option, empty;
   function place() {
     const rect=trigger.getBoundingClientRect();
     const below=innerHeight-rect.bottom-12, above=rect.top-12;
@@ -21,9 +21,8 @@
     list.innerHTML=results.slice(start,end).map((node,i)=>
       '<div role="option" aria-selected="false" id="setup-option-'+(start+i)+'" data-i="'+(start+i)+
       '" aria-setsize="'+results.length+'" aria-posinset="'+(start+i+1)+'">'+
-      '<span>'+highlightMatch(X.setupModel.display(node.path.slice(base)),q)+'</span><span class="setup-side" data-fill="'+
-      node.mask+'">'+esc(X.setupModel.presence[node.mask])+'</span></div>'
-    ).join('') || '<p>'+(choices.length?'No matching destination.':'No other branch here matches. Select a longer chain or enter a full path.')+'</p>';
+      option(node,q)+'</div>'
+    ).join('') || '<p>'+empty+'</p>';
     more.hidden=results.length<=pageSize;
     if (!more.hidden) {
       more.querySelector('span').textContent=(start+1)+'–'+end+' of '+X.fmtInt(results.length);
@@ -44,8 +43,7 @@
   }
   function filter() {
     const q=input.value.trim().toLowerCase();
-    const hits=q && X.setupModel.matching(nodes,q,base);
-    results=X.rows.ordered(q ? choices.filter(n=>hits[n.index]) : choices.slice(),order);
+    results=matches(q);
     page(0);select(0);
   }
   function close() {
@@ -82,18 +80,45 @@
     const shown=dialog.matches(':popover-open');
     trigger.setAttribute('aria-expanded',String(shown));
     if (shown) {filter();input.focus({preventScroll:true});}
-    else {nodes=null;choices=results=[];list.replaceChildren();}
+    else {matches=option=accept=null;results=[];list.replaceChildren();}
   });
   window.addEventListener('resize',()=>{if (dialog.matches(':popover-open')) place();});
-  for (const el of [$('setup'),trigger.closest('.setup-editor')]) el.addEventListener('scroll',close,{passive:true});
-  function prepare(graph,selection,merge) {
+  for (const el of [$('setup'),destination.closest('.setup-editor')]) el.addEventListener('scroll',close,{passive:true});
+  function prepare(button,choose) {
+    trigger.setAttribute('aria-expanded','false');
+    trigger=button;
+    accept=choose;
+    const merging=button===destination;
+    dialog.setAttribute('aria-label',merging ? 'Merge into' : 'Use layout name');
+    list.setAttribute('aria-label',merging ? 'Destinations' : 'Missing layout names');
+    const prompt=merging ? 'Find a destination' : 'Find a layout name';
+    input.setAttribute('aria-label',prompt);
+    input.placeholder=prompt+'…';
+    input.value='';
+    $('setup-choice-help').hidden=merging;
+    $('setup-enter-path').hidden=!merging;
+  }
+  function destinations(graph,selection,merge) {
+    prepare(destination,merge);
     // Same-name destinations first. Within each set use the same descending
     // duration order as the path browser, including subpixel destinations.
     const name=selection.at(-1).name;
-    nodes=graph.nodes;base=selection[0].depth;
-    choices=X.setupModel.destinations(graph,selection);
-    order=(a,b)=>Number(b.name===name)-Number(a.name===name) || X.setupModel.byDuration(a,b);
-    accept=merge;input.value='';
+    const base=selection[0].depth, choices=X.setupModel.destinations(graph,selection);
+    const order=(a,b)=>Number(b.name===name)-Number(a.name===name) || X.setupModel.byDuration(a,b);
+    matches=q=>{
+      const hits=q && X.setupModel.matching(graph.nodes,q,base);
+      return X.rows.ordered(q ? choices.filter(n=>hits[n.index]) : choices.slice(),order);
+    };
+    option=(node,q)=>'<span>'+highlightMatch(X.setupModel.display(node.path.slice(base)),q)+
+      '</span><span class="setup-side" data-fill="'+node.mask+'">'+esc(X.setupModel.presence[node.mask])+'</span>';
+    empty=choices.length?'No matching destination.':'No other branch here matches. Select a longer chain or enter a full path.';
   }
-  X.setupPicker={prepare,close};
+  function names(choices,use) {
+    prepare($('setup-use-name'),use);
+    matches=q=>q ? choices.filter(c=>c.name.toLowerCase().includes(q) || c.label.toLowerCase().includes(q)) : choices;
+    option=({name,label},q)=>'<span>'+highlightMatch(name,q)+
+      (label===name?'':'<br><small>'+highlightMatch(label,q)+'</small>')+'</span>';
+    empty='No matching layout name.';
+  }
+  X.setupPicker={destinations,names,close};
 })();

@@ -110,7 +110,7 @@
       await X.alignment.apply(draft,note);
       saved=draft;dirty=false;delta=listed=null;
       committed=review && {shared:review.shared,unmatched:review.unmatched};
-      note('Rules applied. Timeline keeps the original calls.');
+      note('Rules applied. '+X.recordingHint);
       return true;
     } catch (e) {note(e.message);return false;}
     finally {busy=false;status();if (X.S.view==='setup') render();}
@@ -195,6 +195,7 @@
   function controls() {
     const n=leaf(), readonly=busy || !n, selected=$('setup-selected'), help=$('setup-help');
     const canChoose=X.data.groups.length>1;
+    const missing=X.setupRules.missing;
     const filteredSide=X.S.range && scope.paired && !review.paired && graph.chart.rects.length;
     $('setup-edit-title').textContent=selection.length>1 ? 'Chain · '+selection.length+' spans' : n ? 'Selected path' : 'Path editor';
     $('setup-deselect').hidden=!n;
@@ -210,7 +211,7 @@
       help.textContent=extend ? 'Select an ancestor or descendant in the chart to move the end of the chain.' :
         selection.length>1 ? 'Merge moves the last span and its children. The parent spans stay in place.' :
         n.kids ? 'Skip moves children up one level.' :
-        'Skip leaves this span out of the analysis. Timeline keeps the original call.';
+        'Skip leaves this span out of the analysis. '+X.recordingHint;
     } else {
       selected.textContent=filteredSide ? 'The time range hides one side of the comparison.' :
         !graph.items.length && graph.chart.rects.length ?
@@ -225,6 +226,11 @@
         (matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
           'Drag a bar onto another color to merge. Shift-click to select a chain.') :
         canChoose ? 'Choose a left and a right dataset to compare paths.' : '';
+      if (graph.items.length && missing.length && !filteredSide) {
+        const count=missing.length;
+        help.textContent=(count===1 ? 'One layout name is' : X.fmtInt(count)+' layout names are')+
+          ' missing from the preview. Select a path to rename it using a layout name.';
+      }
     }
     const match=$('setup-match'), start=$('setup-review');
     const suggestions=graph.suggestions;
@@ -246,6 +252,7 @@
     $('setup-extend').hidden=!review.paired;
     $('setup-destination').hidden=!review.paired;
     $('setup-move').hidden=review.paired;
+    $('setup-use-name').hidden=!missing.length;
     $('setup-actions').hidden=!n;
     const name=$('setup-name');
     if (editing!==n) {name.value=n?.name||'';editing=n;}
@@ -449,7 +456,18 @@
     $('setup-destination').onclick=()=>{
       if (!leaf() || busy) return;
       $('setup-custom').hidden=true;
-      X.setupPicker.prepare(graph,selection,merge);
+      X.setupPicker.destinations(graph,selection,merge);
+    };
+    $('setup-use-name').onclick=()=>{
+      if (!leaf() || busy) return;
+      $('setup-custom').hidden=true;
+      X.setupPicker.names(X.setupRules.missing,({name})=>{
+        const input=$('setup-name');
+        input.value=name;
+        renameStatus();
+        input.focus();
+        input.select();
+      });
     };
     $('setup-enter-path').onclick=$('setup-move').onclick=()=>{
       X.setupPicker.close();

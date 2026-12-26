@@ -66,6 +66,8 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.locator('[data-tab="timeline"]').inner_text()=='Samples'
             await page.click('[data-tab="timeline"]')
             assert await page.evaluate('TX.S.tab')=='timeline'
+            assert await page.locator('#tl-modes').get_attribute('aria-label')=='Samples'
+            assert await page.locator('#timeline-order summary').get_attribute('aria-label')=='Samples options'
             await page.click('#timeline-order summary')
             assert await page.locator('#time-arrangement').is_hidden()
             assert await page.locator('[data-slab-color=through]').is_visible()
@@ -73,6 +75,9 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.evaluate('TX.S.flame')=='time'
             assert await page.evaluate('TX.nav.model().dMax-TX.nav.model().dMin')==3
             assert await page.evaluate('TX.nav.model().gaps.length')==0
+            await page.click('[data-tab="setup"]')
+            await page.wait_for_function("document.querySelector('#setup-scope').textContent.includes('Samples')")
+            assert 'Timeline' not in await page.locator('#setup').inner_text()
             await page.evaluate("TX.go('timeline','waterfall')")
             await page.wait_for_function('document.querySelectorAll(".tl-row").length>0')
             assert await page.locator('.tl-critical-toggle').is_hidden()

@@ -104,6 +104,7 @@
 #setup-choices { inset:auto; margin:0; width:min(440px,100vw - 16px); box-sizing:border-box; padding:7px; color:var(--ink);
   border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:var(--shadow); font-size:12px; }
 #setup-choices:popover-open { display:flex; flex-direction:column; gap:5px; }
+#setup-choice-help { padding:3px 6px; font-size:12px; line-height:1.4; }
 #setup-search { box-sizing:border-box; width:100%; flex:none; }
 #setup-options { max-height:250px; overflow:auto; overscroll-behavior:contain; }
 #setup-more { display:flex; align-items:center; justify-content:space-between; }

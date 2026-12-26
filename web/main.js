@@ -138,7 +138,7 @@
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView); });
     $('time-arrangement').hidden = S.tab !== 'timeline' || !!X.meta.sampled_cpu;
     $('timeline-order').hidden = S.tab !== 'timeline' && (S.tab !== 'profile' || S.prof === 'compare');
-    const options = S.tab === 'profile' ? 'Flame graph options' : 'Timeline options';
+    const options = S.tab === 'profile' ? 'Flame graph options' : X.timeViewTitle+' options';
     const summary = $('timeline-order').querySelector('summary');
     summary.title = options;
     summary.setAttribute('aria-label',options);
@@ -151,7 +151,7 @@
     if (S.name === null) return;
     const html = `<i class="span-glyph"></i><b>${esc(S.name)}</b>`;
     if ($('name-text').innerHTML !== html) $('name-text').innerHTML = html;
-    $('name-text').title = `${S.name}: picked, and marked in the table, the flame graph and the Timeline; click for its callers and callees`;
+    $('name-text').title = `${S.name} is highlighted in Spans, Flame graph and ${X.timeViewTitle}. Click to see callers and callees.`;
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -283,7 +283,7 @@
 
     const stage = $('stage');
     // By the path the event took, as its target may be gone by now: a card redrawn by its own click.
-    const OWN = '.plot-select, #v-scroll, #v-scroll-y, #v-start, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #setup, #keys, #toast, #load-error, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
+    const OWN = '.plot-select, #v-scroll, #v-scroll-y, #violins[data-guide], #v-start, #controls, #layout-menu, #dataset-menu, #overview, #rangecard, #tip, #card-pop, #spans, #timeline, #phase-overview, #setup, #keys, #toast, #load-error, #v-add, #v-merge, #v-hide, #v-actions, .name-edit';
     const own = (e) => e.composedPath().some((el) => el.matches && el.matches(OWN));
     const at = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     stage.addEventListener('pointermove', (e) => {
@@ -418,8 +418,9 @@
     X.setup.init();
     if (meta.sampled_cpu) {
       const tab = document.querySelector('[data-tab="timeline"]');
-      tab.textContent = 'Samples';
-      tab.title = 'Recorded stack order, weighted by sampled CPU time; gaps and waits are not measured';
+      tab.textContent = X.timeViewTitle;
+      tab.title = 'Stacks in recording order, weighted by sampled CPU time. Waits and gaps are excluded.';
+      $('tl-modes').setAttribute('aria-label',X.timeViewTitle);
     }
     X.tokens();
     X.violins.init();
