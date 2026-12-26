@@ -322,9 +322,9 @@
     const existing=!row.pick && row.addedId;
     if (existing===X.layout.rootKey()) return;
     const request=hover={route};
-    // Removing a phase can affect every path. Wait for the pointer to
-    // settle before simulating a removal as rows scroll past it.
-    if (existing) request.timer=setTimeout(()=>previewTransfers(request,row,existing),160);
+    // Let the pointer settle before simulating a removal or duplicating
+    // the table's unfinished preview as rows scroll past it.
+    if (existing || table?.busy) request.timer=setTimeout(()=>previewTransfers(request,row,existing),160);
     else previewTransfers(request,row);
   }
   async function previewTransfers(request,row,existing) {

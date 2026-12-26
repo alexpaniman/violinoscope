@@ -312,11 +312,27 @@ async def first_actions(browser,folder,errors):
       !document.querySelector('#v-add .add-list').innerText.includes('…')""")
     assert await page.evaluate("""()=>{
       const list=document.querySelector('#v-add .add-list');
+      const pair=el=>el.closest('.tree-row').querySelector('.picker-pair').textContent;
+      const visible=pair(pendingBox);
       list.scrollTop+=56;
       list.onscroll();
-      return !pendingBox.isConnected && document.activeElement.dataset.id===pendingBox.dataset.id &&
-        document.activeElement.checked;
+      // Another scroll in the same gesture retains completed values and
+      // focus. No trial for a new name should start until the list settles.
+      const author=TX.layout.author, preview=author.previewSteps, schedule=TX.yieldTask;
+      let trials=0, deferred=false;
+      author.previewSteps=function*(...args){trials++;return yield* preview(...args);};
+      TX.yieldTask=delay=>new Promise(resolve=>{deferred=delay>0;window.settleList=resolve;});
+      try {
+        list.scrollTop+=56;
+        list.onscroll();
+        return deferred && !trials && TX.picker.preparing && list.innerText.includes('…') &&
+          !pendingBox.isConnected && document.activeElement.dataset.id===pendingBox.dataset.id &&
+          document.activeElement.checked && pair(document.activeElement)===visible;
+      } finally {author.previewSteps=preview; TX.yieldTask=schedule;}
     }""")
+    await page.evaluate('settleList()')
+    await page.wait_for_function('!TX.picker.preparing')
+    assert '…' not in await scroller.inner_text()
     await page.evaluate('pauseScroll(14000)')
     await page.fill('#v-add [data-filter]','A task 0002')
     await page.wait_for_function('!TX.picker.preparing')

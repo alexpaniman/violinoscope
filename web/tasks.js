@@ -5,8 +5,8 @@
   const X=window.TX;
   // A boosted continuation can repeatedly run ahead of rendering when
   // indexing one huge thread. Return to the ordinary task queue instead.
-  X.yieldTask=()=>typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
-    new Promise(resolve=>setTimeout(resolve,0));
+  X.yieldTask=(delay=0)=>!delay && typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
+    new Promise(resolve=>setTimeout(resolve,delay));
   function batch(steps) {
     const deadline=typeof performance==='undefined' ? null : performance.now()+12;
     let result;
@@ -36,13 +36,17 @@
       active=null;
       setBusy(false);
     }
-    async function run(steps,publish) {
+    async function run(steps,publish,delay=0) {
       cancel();
-      const first=X.tasks.batch(steps);
-      if (first.done) {publish?.(first.value);return;}
+      const first=delay ? undefined : X.tasks.batch(steps);
+      if (first?.done) {publish?.(first.value);return;}
       active=steps;
       setBusy(true);
       try {
+        if (delay) {
+          await X.yieldTask(delay);
+          if (active!==steps) return;
+        }
         const result=await prepare(steps,()=>active!==steps,first);
         if (active===steps) {cancel();publish?.(result);}
       } finally {

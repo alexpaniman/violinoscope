@@ -7,7 +7,7 @@
     const body=list.querySelector('.add-rows'), header=list.querySelector('.add-columns');
     const timings=X.tasks.latest(busy=>body.setAttribute('aria-busy',String(busy)));
     const mounted=new Map();
-    let frame;
+    let frame, lastScroll=-Infinity;
     function paint() {
       const rail=X.rows.rail(rows.length,height,(list.clientHeight||320)-header.offsetHeight);
       // Reveal a deeply nested match once, keeping its callers in view.
@@ -16,6 +16,11 @@
       const next=rail.frame(scroll), {first,end,top}=next;
       if (frame && first===frame.first && end===frame.end && top===frame.top) return;
       const items=rows.slice(first,end);
+      // One name can match thousands of paths. Keep completed timings
+      // for overlapping rows and defer new trials during fast scrolling.
+      const now=performance.now(), moving=frame && now-lastScroll<64;
+      if (frame) lastScroll=now;
+      if (author) for (const r of items) r.timing=mounted.get(r.route)?.timing;
       // Tabbing past the viewport scrolls the list. Keep the newly focused
       // control if its row is still mounted after the scroll.
       const active=document.activeElement;
@@ -33,7 +38,16 @@
         body.querySelectorAll('.add-row')[index-first].querySelector(target)?.focus({preventScroll:true});
       }
       if (show) list.scrollTop=scroll;
-      if (author && sideName) timings.run(fillTimes(items)).catch(error=>{
+      if (!author || !sideName) return;
+      const elements=body.querySelectorAll('.tree-row');
+      let missing=false;
+      for (let j=0;j<items.length;j++) {
+        const r=items[j];
+        if (r.timing) writeTime(elements[j],r.timing);
+        else if (r.match) missing=true;
+      }
+      if (!missing) {timings.cancel();return;}
+      timings.run(fillTimes(items,elements),null,moving ? 48 : 0).catch(error=>{
         if (frame!==next) return;
         for (const cell of body.querySelectorAll('.picker-pair .pct'))
           if (cell.textContent==='…') cell.textContent='—';
@@ -45,26 +59,29 @@
       body.style.height='';
       timings.cancel();
     }
-    // Rows follow the scrollbar immediately. A broad search can make
-    // individual previews expensive, so fill their cells in place. Replacing
-    // the window cancels its work without resetting focus or checked paths.
-    function* fillTimes(items) {
+    // Fill cells in place without resetting focus or checked paths.
+    function writeTime(row,{recorded,violin,owner,error}) {
+      const pair=row.querySelector('.picker-pair');
+      pair.firstElementChild.textContent=recorded;
+      pair.lastElementChild.textContent=violin;
+      if (owner) pair.lastElementChild.title=owner;
+      if (error) row.querySelector('.nm').title=error;
+    }
+    function* fillTimes(items,elements) {
       const {mode,stat}=X.S, side=sideName==='right' ? 1 : 0;
       const value=v=>Number.isFinite(v) ? X.phaseStats.format(v,mode) : '—';
-      const elements=body.querySelectorAll('.tree-row');
       for (let j=0;j<items.length;j++) {
         const r=items[j];
-        if (!r.match) continue;
+        if (!r.match || r.timing) continue;
         const preview=r.pick ? yield* author.previewSteps(parent,r.name) : null;
         const current=!r.pick && r.addedId;
         const violin=current ? author.current(X.layout.parentOf(current) ?? X.ROOT2,current,mode,stat) : preview?.display?.(mode,stat);
         const recorded=author.recorded(parent,r,mode,stat);
         const retained=preview?.retained.filter(m=>m.ms[side]>0).map(m=>m.label);
-        const pair=elements[j].querySelector('.picker-pair');
-        pair.firstElementChild.textContent=value(recorded[side]);
-        pair.lastElementChild.textContent=value(violin?.[side]);
-        if (retained?.length) pair.lastElementChild.title='Time stays in '+retained.join(', ');
-        if (preview?.error && !r.conflict) elements[j].querySelector('.nm').title=preview.error;
+        r.timing={recorded:value(recorded[side]),violin:value(violin?.[side]),
+          owner:retained?.length ? 'Time stays in '+retained.join(', ') : '',
+          error:!r.conflict && preview?.error};
+        writeTime(elements[j],r.timing);
         yield;
       }
     }
