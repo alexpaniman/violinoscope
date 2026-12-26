@@ -211,7 +211,7 @@
         for (const i of indices) {
           const u=X.data.units[i];
           const {ids,dur}=translated
-            ? recordedTotals(root,X.recordedChunk(u.k),i-u.k*X.meta.chunk)
+            ? recordedTotals(root,X.recordedChunk(u.k),i-X.chunkStart(u.k))
             : X.layout.pathsOf(i);
           for (let j=0;j<ids.length;j++) {
             const k=ids[j];

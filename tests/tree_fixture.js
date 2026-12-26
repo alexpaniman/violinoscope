@@ -39,6 +39,7 @@ function fixture(extra = {}) {
     tokens: () => {},
     chunksLoaded: () => 1,
     chunkCount: 1,
+    chunkStart: k => k*count,
     reindex: () => {
       data.columnIndex = new Map(data.columns.map((c, k) => [c.id, k]));
     },

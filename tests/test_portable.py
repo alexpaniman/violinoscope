@@ -27,6 +27,20 @@ class Portable(unittest.TestCase):
         return subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), *args], cwd=self.folder,
                               capture_output=True, text=True)
 
+    def test_chunks_respect_size_and_unit_boundaries(self):
+        def ranges(*sizes):
+            records = [{'block': (0, n)} for n in sizes]
+            return list(violinoscope.tree_chunks(records, byte_limit=1000))
+
+        self.assertEqual(ranges(), [])
+        self.assertEqual(ranges(400,600,1,2000,300,800), [(0,2),(2,3),(3,4),(4,5),(5,6)])
+        self.assertEqual(ranges(*([1]*201)), [(0,200),(200,201)])
+
+    def test_timeline_requires_contiguous_subtrees(self):
+        rows = [('root',-1,0,50,0), ('first',0,0,20,0), ('second',0,20,30,0), ('child',1,5,10,0)]
+        with self.assertRaisesRegex(ValueError, 'Noncontiguous span subtree'):
+            violinoscope.timeline_index(rows, 0.05, {}, {}, 0)
+
     def test_literal_and_glob_input_paths_with_equals(self):
         for i, name in enumerate(['run=[1].json', 'run=1.json', 'other.json'], 1):
             span = {**self.root, 'traceId': f'{i:032x}'}

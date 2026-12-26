@@ -4,6 +4,18 @@
   'use strict';
   const X=window.TX, {data,meta}=X;
 
+  // Units stay contiguous in display order. A long call tree can end a
+  // chunk early, so use the recorded part numbers for both old and new files.
+  const starts=[];
+  for (let i=0; i<X.NU; i++) {
+    const k=data.units[i].k;
+    if (k===starts.length) starts.push(i);
+    else if (!starts.length || k!==starts.length-1) throw Error('Nonconsecutive span data parts.');
+  }
+  X.chunkCount=starts.length;
+  starts.push(X.NU);
+  X.chunkStart=k=>starts[k];
+
   const chunks = new Map(), chunkLoads = new Map();
   const loadScript = (src) => new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -55,7 +67,6 @@
     chunkLoads.set(k,loading);
     return loading;
   };
-  X.chunkCount = Math.ceil(X.NU / (meta.chunk || 200));
   X.chunksLoaded = () => chunks.size;
   // Every file, one after another in the background, the open compilation's first.
   let prefetching = false, retryTimer, retryDelay = 500;
@@ -93,7 +104,7 @@
   X.hasSpans = (unit) => chunks.has(data.units[unit].k);
   function spanTree(unit) {
     const u = data.units[unit];
-    return chunks.get(u.k)?.trees[unit - u.k * meta.chunk];
+    return chunks.get(u.k)?.trees[unit - starts[u.k]];
   }
   const extents = new Array(X.NU);
   X.spanExtent = (unit) => {
@@ -115,12 +126,12 @@
   function readSpans(unit,recorded) {
     const u = data.units[unit], chunk = recorded ? chunks.get(u.k) : X.chunk(u.k);
     if (!chunk) return null;
-    const tree = chunk.trees[unit - u.k * meta.chunk];
+    const tree = chunk.trees[unit - starts[u.k]];
     return {tree, flat:tree.rows, names:chunk.names, flow:X.traceFlows(tree), recorded};
   }
   X.rawSpans=unit=>readSpans(unit,false);
   X.recordedSpans=unit=>readSpans(unit,true);
-  X.alignedRow=(i,r)=>{const u=data.units[i];return X.chunk(u.k)?.trees[i-u.k*meta.chunk]?.rawIndex?.[r] ?? r;};
+  X.alignedRow=(i,r)=>{const u=data.units[i];return X.chunk(u.k)?.trees[i-starts[u.k]]?.rawIndex?.[r] ?? r;};
   function prepareTracks(unit) {
     const depths = new Array(X.TRACKS.length);
     const index = spanTree(unit).timeline;

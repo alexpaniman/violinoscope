@@ -13,7 +13,7 @@
   // Loading builds the active index incrementally. A rules edit builds a
   // separate index without changing any observable view until commit().
   async function indexChunk(k, chunk) {
-    const first = k * meta.chunk, last = Math.min(X.NU, first + meta.chunk);
+    const first = X.chunkStart(k), last = X.chunkStart(k+1);
     if (!Array.isArray(chunk?.trees) || chunk.trees.length !== last-first || !Array.isArray(chunk.names))
       throw Error('Invalid span data in part ' + (k+1));
     let deadline = typeof performance!=='undefined' && performance.now() + 12;

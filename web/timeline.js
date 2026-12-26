@@ -141,10 +141,11 @@
   function treeOf(i) {
     let t = trees.get(i);
     if (t) return t;
-    const u = data.units[i], chunk = X.recordedChunk(u.k);
-    if (!chunk) return null;
-    const tree = chunk.trees[i - u.k * X.meta.chunk], flat = tree.rows, n = flat.length / 5;
-    const depth = new Int16Array(n), size = new Int32Array(n).fill(1), kids = new Int32Array(n);
+    const raw = X.recordedSpans(i);
+    if (!raw) return null;
+    const {flat,tree} = raw, n = flat.length / 5;
+    const depth = n <= 65536 ? new Uint16Array(n) : new Uint32Array(n);
+    const size = new Int32Array(n).fill(1), kids = new Int32Array(n);
     let maxDepth = 0;
     for (let r = 0; r < n; r++) {
       const p = flat[5 * r + 1];
@@ -153,7 +154,7 @@
     }
     // Rows are in tree order, so a span's descendants follow it.
     for (let r = n - 1; r > 0; r--) { const p = flat[5 * r + 1]; size[p] += size[r]; kids[p]++; }
-    t = { tree, flat, names: chunk.names, links: tree.links || [], flow: X.traceFlows(tree), n, depth, size, kids, maxDepth };
+    t = { ...raw, links: tree.links || [], n, depth, size, kids, maxDepth };
     trees.set(i, t);
     return t;
   }

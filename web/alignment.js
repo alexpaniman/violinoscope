@@ -81,7 +81,7 @@
         cache.set(k,result);
         return result;
       }
-      const first=k*X.meta.chunk, trees=recorded.trees.slice();
+      const first=X.chunkStart(k), trees=recorded.trees.slice();
       let dict, deadline=performance.now()+12;
       for (let j=0;j<trees.length;j++) {
         const plan=plans.get(dataset(X.data.units[first+j]));

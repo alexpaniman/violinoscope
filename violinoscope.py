@@ -32,7 +32,8 @@ from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE_UNITS = 500       # the page's time frames are on a 1/PAGE_UNITS grid of each unit's span
-CHUNK = 200            # units per span tree file
+CHUNK = 200            # maximum units per span tree file
+CHUNK_BYTES = 8 * 1024 * 1024  # target size of packed inputs before interning names
 TEXT_LIMIT = 4000      # characters of query text kept per unit, with --with-text
 
 OTLP_STATUS_ERROR = {2, 'STATUS_CODE_ERROR'}
@@ -246,18 +247,24 @@ def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.rela
 
 def timeline_index(tree, unit_ms, tracks, lane_of, unit):
     """Unit extent in nanoseconds, main depth, then sparse (track, lane, depth count) triples."""
-    levels = []
+    ancestors = []
     lanes = {}
     lo = hi = main_depth = 0
     for row, (name, parent, start, duration, flags) in enumerate(tree):
+        # Both producers emit preorder. Timeline folds a subtree by skipping
+        # contiguous rows, so reject an intervening branch at the source.
+        while ancestors and ancestors[-1][0] != parent:
+            ancestors.pop()
+        if row and not ancestors:
+            raise ValueError('Noncontiguous span subtree')
         if parent < 0:
             track, lane, depth = -1, 0, 0
         elif flags & 1:
             track, lane, depth = tracks[name], lane_of[unit, row], 0
         else:
-            track, lane, parent_depth = levels[parent]
+            _, track, lane, parent_depth = ancestors[-1]
             depth = parent_depth + 1
-        levels.append((track, lane, depth))
+        ancestors.append((row, track, lane, depth))
         if track < 0:
             main_depth = max(main_depth, depth)
         else:
@@ -447,6 +454,19 @@ def collect(args, trees):
     return unit, records, failures, runs
 
 
+def tree_chunks(records, byte_limit=CHUNK_BYTES):
+    """Half-open ranges of whole units. A single oversized unit gets its own chunk."""
+    first = size = 0
+    for i, record in enumerate(records):
+        length = record['block'][1]
+        if i > first and (i-first >= CHUNK or size+length > byte_limit):
+            yield first, i
+            first, size = i, 0
+        size += length
+    if first < len(records):
+        yield first, len(records)
+
+
 def write_bundle(args, unit, records, failures, runs, store):
     out = args.output
     os.makedirs(os.path.join(out, 'data'), exist_ok=True)
@@ -455,14 +475,16 @@ def write_bundle(args, unit, records, failures, runs, store):
     # Store only whole milliseconds in the epoch. Keep the remainder in
     # each relative offset so even the earliest start retains its nanoseconds.
     epoch = min((r['start_ns'] for r in records), default=0) // 1_000_000 * 1_000_000
+    ranges = list(tree_chunks(records))
     units = []
-    for i, r in enumerate(records):
-        units.append({
-            'ds': r['dataset'], 'g': r['group'], 'l': r['label'], 'fp': r['fp'], 't': r['trace'], 's': r.get('span', ''),
-            'match': r.get('match'),
-            'ms': round(r['total_ms'], 6), 'cpu': None if r['cpu_ms'] is None else round(r['cpu_ms'], 6),
-            'k': i // CHUNK, 'at': round((r['start_ns'] - epoch) / 1e6, 6),
-        })
+    for k, (first, last) in enumerate(ranges):
+        for r in records[first:last]:
+            units.append({
+                'ds': r['dataset'], 'g': r['group'], 'l': r['label'], 'fp': r['fp'], 't': r['trace'], 's': r['span'],
+                'match': r['match'],
+                'ms': round(r['total_ms'], 6), 'cpu': None if r['cpu_ms'] is None else round(r['cpu_ms'], 6),
+                'k': k, 'at': round((r['start_ns'] - epoch) / 1e6, 6),
+            })
 
     # Asynchronous spans, other than a unit's root, go to a track per name, as Perfetto puts them, and within it to
     # lanes across all units: each takes the lowest lane free when it starts, so two share a lane only when they do
@@ -532,10 +554,10 @@ def write_bundle(args, unit, records, failures, runs, store):
     write_js(os.path.join(out, 'data', 'summary.js'), 'EXPLORER_SUMMARY', summary)
     write_js(os.path.join(out, 'data', 'layout.js'), 'EXPLORER_LAYOUT', doc)
     track_ids = {track["name"]: i for i, track in enumerate(tracks)}
-    for k in range(0, len(records), CHUNK):
+    for k, (first, last) in enumerate(ranges):
         chunk_names, chunk_index = [], {}
         trees = []
-        for i, r in enumerate(records[k:k + CHUNK], k):
+        for i, r in enumerate(records[first:last], first):
             rows = []
             tree, links = store.read(r['block'])
             for row, (name, parent, start, dur, flags) in enumerate(tree):
@@ -546,7 +568,9 @@ def write_bundle(args, unit, records, failures, runs, store):
                 rows += [chunk_index[name], parent, start, dur, flags | (lane_of.get((i, row), 0) << 10)]
             index = timeline_index(tree, units[i]['ms'], track_ids, lane_of, i)
             trees.append({'rows': rows, 'timeline': index, 'links': links, 'text': r.get('text', '')})
-        write_chunk(Path(out) / 'data', {'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees})
+            del tree, rows
+        write_chunk(Path(out) / 'data', {'chunk': k, 'names': chunk_names, 'trees': trees})
+        del trees
 
     write_page(out, split_data=args.split_data, output=getattr(args, 'html_output', None))
     print(f"{len(records)} units of {unit}, {len(failures)} failed -> {getattr(args, 'html_output', None) or out + '/index.html'}", file=sys.stderr)

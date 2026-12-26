@@ -74,7 +74,8 @@ async def delayed_tail(browser, folder, errors):
     data = folder / 'out' / 'data'
     summary = json.loads((data / 'summary.js').read_text().split('=', 1)[1].rstrip().rstrip(';'))
     chunk = json.loads((data / 'trees-0000.js').read_text().split(']=', 1)[1].rstrip().rstrip(';'))
-    summary['meta']['chunk'] = 12
+    # Keep the 200-unit limit. This part ends early, as it would when
+    # packaging a large tree. Offsets must follow each unit's part number.
     for i, unit in enumerate(summary['units']):
         unit['k'] = i // 12
     (data / 'summary.js').write_text('window.EXPLORER_SUMMARY=' + json.dumps(summary) + ';')
@@ -104,6 +105,8 @@ async def delayed_tail(browser, folder, errors):
             await page.evaluate('TX.nav.set(33020,33080)')
         await page.evaluate('releaseTail()')
         await page.wait_for_function('TX.layout.ready && TX.chunksLoaded()===TX.chunkCount')
+        assert await page.evaluate('[TX.chunkCount, TX.chunkStart(1), TX.chunkStart(2)]') == [2, 12, 13]
+        assert await page.evaluate('TX.recordedSpans(12).flat.length') == 10
         assert await page.evaluate('TX.nav.model().dMax') == 38000
         window = await page.evaluate('TX.nav.win()')
         if zoomed:
