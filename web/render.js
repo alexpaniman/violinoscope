@@ -119,20 +119,26 @@
   // participate in the distribution and draw buffers. A measured zero counts.
   function distribution(spec, c, key, side) {
     const units=spec[key], v=new Float64Array(units.length), scaled=[], indices=[];
+    const measured=spec.measured?.cols[c].halves[key];
+    let changed=!measured;
     for (let i=0; i<units.length; i++) {
       v[i]=spec.value(units[i],c);
+      if (!changed && !Object.is(v[i],measured.v[i])) changed=true;
       if (!Number.isFinite(v[i])) continue;
       scaled.push(spec.scale.fwd(v[i]));
       indices.push(i);
     }
+    // A what-if curve has no hit targets. Skip unchanged curves and
+    // discard the comparison buffer after preparing a changed one.
+    if (!changed) return null;
     const count=indices.length, density=kde(scaled);
     // Sorting once yields the unscaled median and, since scales are
     // monotone, the order in which to spread the dots across the curve.
     const order=sampleOrder(v,indices);
     const mid=count>>1, at=i=>v[indices[order[i]]];
     const median=!count ? NaN : count%2 ? at(mid) : (at(mid-1)+at(mid))/2;
+    if (measured) return {median,density,side};
     const h={units,v,count,median,density,side,key};
-    if (spec.points===false) return h;
     h.samples=count===units.length ? units : new Uint32Array(count);
     if (h.samples!==units) for (let i=0;i<count;i++) h.samples[i]=units[indices[i]];
     h.u=Float64Array.from(scaled);
@@ -151,12 +157,14 @@
 
   function* distributionSteps(spec) {
     const model={cols:[]};
+    const markers=spec.measured ? [] : spec.markers || [];
     for (let c=0; c<spec.columns.length; c++) {
       const key=spec.cache && spec.colKey ? spec.colKey(c) : null;
       if (key!==null && spec.cache.has(key)) { model.cols.push(spec.cache.get(key)); continue; }
       const left=distribution(spec,c,'left',-1), right=distribution(spec,c,'right',1);
-      const col={halves:{left,right},series:[left,right]};
-      for (const {units,key} of spec.markers || []) {
+      const col={halves:{left,right}};
+      if (!spec.measured) col.series=[left,right];
+      for (const {units,key} of markers) {
         const samples=[], u=[];
         for (const unit of units) {
           const value=spec.value(unit,c);

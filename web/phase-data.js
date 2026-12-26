@@ -214,11 +214,11 @@
   // Only a scenario edit preserves the measured series while preparing
   // a different distribution. The view can keep its factor input active.
   function signature(mode,linear) {
-    const vk=X.viewKey(), scenarioKey=X.scenarioKey();
+    const vk=X.viewKey();
     const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk]);
-    return {mode,linear,vk,scenarioKey,measuredKey,key:measuredKey+'|'+scenarioKey};
+    return {mode,linear,vk,measuredKey,key:measuredKey+'|'+X.scenarioKey()};
   }
-  function* prepareSteps({mode,linear,vk,scenarioKey,measuredKey,key}) {
+  function* prepareSteps({mode,linear,vk,measuredKey,key}) {
     if (prepared.has(key)) return prepared.get(key);
     const view = X.unitsInView(true);
     const cols = X.columnsFor();
@@ -226,37 +226,36 @@
     const scenario = proj ? X.valueFn(cols, mode, false) : null;
     const scale=yield* axisSteps(cols,view.units,mode,linear,value,scenario);
     const markers = [...view.markers].map(([g, units]) => ({ units, key: `dataset:${g}` }));
-    // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
-    // what-if, each column's projected time depends on the others, so only within one layout.
+    // Measured columns can survive edits. What-if curves depend on the
+    // whole layout and already live in the prepared plot. Putting them
+    // in the column cache too would evict the points they overlay.
     const parentKeys=mode==='parent' ? cols.map(col=>{
       const id=col.parent;
       return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
     }) : [];
-    const projectedKey = proj ? `${scenarioKey}|${X.layout.version}` : '';
-    const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${prefix === 'm' ? '' : projectedKey}`;
-    const spec = {
-      columns: cols, value, scale, left: view.left, right: view.right, markers, cache: colCache, colKey: keyOf('m'),
-    };
-    const model = yield* R.distributionSteps(spec);
-    const simulated = scenario ? yield* R.distributionSteps({...spec, value:scenario, markers:[], points:false, colKey:keyOf('scenario')}) : null;
+    const colKey=c=>JSON.stringify([cols[c].root ? null : X.layout.sig(cols[c].id),parentKeys[c],mode,linear,vk,scale.lo,scale.hi]);
+    const spec={columns:cols,scale,left:view.left,right:view.right};
+    const model=yield* R.distributionSteps({...spec,value,markers,cache:colCache,colKey});
+    const simulated=scenario ? yield* R.distributionSteps({...spec,value:scenario,measured:model}) : null;
     const outlines = [];
     for (const [id, units] of view.outlines) {
       const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
       const columns = [];
       for (let c=0;c<cols.length;c++) {
-        const key = JSON.stringify([id,keyOf("outline")(c)]);
-        function series(read) {
+        const key=JSON.stringify([id,colKey(c)]);
+        function series(read,baseline) {
           const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
-          return {side:sign, density:R.kde(values.map(scale.fwd)), median:R.quantile(values,0.5), values};
+          if (baseline && baseline.values.length===values.length && values.every((v,i)=>v===baseline.values[i])) return null;
+          const curve={side:sign,density:R.kde(values.map(scale.fwd)),median:R.quantile(values,0.5)};
+          if (!baseline) curve.values=values;
+          return curve;
         }
         if (!outlineCache.has(key)) {
           if (outlineCache.size >= 1000) outlineCache.clear();
           outlineCache.set(key,series(value));
         }
-        const measured = outlineCache.get(key), changed = scenario && series(scenario);
-        const different = changed && (changed.values.length !== measured.values.length ||
-          changed.values.some((v,i) => v !== measured.values[i]));
-        columns.push({measured, simulated:different ? changed : null});
+        const measured=outlineCache.get(key);
+        columns.push({measured,simulated:scenario && series(scenario,measured)});
         yield;
       }
       outlines.push({id, columns});

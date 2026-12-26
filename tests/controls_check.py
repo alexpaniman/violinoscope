@@ -67,6 +67,22 @@ async def main():
             await page.select_option('#v-stat','mean')
             assert await page.evaluate("TX.S.linear && TX.S.stat==='mean'")
             assert not await page.locator('#violins [role=separator]').count()
+            # Cycling through more what-if columns than the cache holds
+            # must not evict the measured distributions at a fixed scale.
+            assert await page.evaluate("""()=>{
+              const {S}=TX, factors=S.factors;
+              const prepare=()=>TX.prepare('share',false);
+              const initial=prepare().model.cols;
+              try {
+                for (let i=0;i<Math.ceil(200/initial.length);i++) {
+                  S.factors=new Map([['parse',.1+i/1000]]);
+                  TX.project();
+                  const p=prepare();
+                  if (!p.simulated || !p.model.cols.every((c,k)=>c===initial[k])) return false;
+                }
+                return true;
+              } finally {S.factors=factors;TX.project();}
+            }""")
             await page.evaluate("TX.setFactor('parse',.5)")
             await page.locator('#v-factors button').first.click()
             field = page.get_by_role('textbox',name='Factor')

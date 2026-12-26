@@ -268,8 +268,7 @@
       for (const side of ['left', 'right']) {
         const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
         curve(measured,T[side],false,X.sideNames(side),true);
-        if (projected && projected.v.some((v,i) => !Object.is(v,measured.v[i])))
-          curve(projected,T[side],true,'What-if · '+X.sideNames(side));
+        curve(projected,T[side],true,'What-if · '+X.sideNames(side));
       }
       for (const series of p.outlines) {
         const color = T[X.sideKey(series.id)], name = X.groupName(series.id);

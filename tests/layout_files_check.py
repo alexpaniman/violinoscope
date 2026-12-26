@@ -118,15 +118,30 @@ async def main():
                 await page.press('.layout-name','Enter')
             assert await page.locator('.layout-list').evaluate('(el)=>el.scrollHeight>el.clientHeight')
             await page.set_viewport_size({'width':1440,'height':900})
-            # Image export includes HTML factor labels and copies a real PNG.
+            # Ask for a PNG while the projected distributions are still
+            # pending. Capture the finished curves and the HTML factor labels.
             await page.click('#layouts')
-            await page.evaluate("""() => {
-              TX.layout.fresh();const id=TX.layout.add([TX.layout.candidates(TX.layout.rootKey())[0].id])[0];TX.setFactor(id,.5);
+            assert await page.evaluate("""async() => {
+              TX.layout.fresh();const id=TX.layout.add([TX.layout.candidates(TX.layout.rootKey())[0].id])[0];
               window.__drawn=[];const original=CanvasRenderingContext2D.prototype.fillText;
               CanvasRenderingContext2D.prototype.fillText=function(text,...args){__drawn.push(String(text));return original.call(this,text,...args);};
+              const {batch}=TX.tasks,resume=TX.yieldTask,finish=TX.violins.finishDots;
+              let release,copy,captured;
+              TX.violins.finishDots=()=>{captured=!!TX.violins.G.p.simulated;finish();};
+              try {
+                TX.tasks.batch=()=>({done:false});
+                TX.yieldTask=()=>new Promise(resolve=>{release=resolve;});
+                TX.setFactor(id,.5);
+                copy=TX.download.picture();
+                if (!release || !TX.viewLoader.busy || captured!==undefined) return false;
+              } finally {
+                TX.tasks.batch=batch;TX.yieldTask=resume;release?.();
+              }
+              await copy;
+              TX.violins.finishDots=finish;
+              return captured;
             }""")
             factor=await page.locator('#v-factors [data-pill]').first.inner_text()
-            await page.evaluate('TX.download.picture()')
             assert await page.evaluate('__image.type') == 'image/png'
             assert await page.locator('#picture').inner_text()=='✓'
             assert await page.evaluate('__image.size') > 1000
