@@ -614,7 +614,34 @@ async def run():
             assert await touch.evaluate("document.activeElement.id==='setup-find'")
             await touch.tap('#setup-jump-rules')
             assert await touch.evaluate("document.activeElement.id==='setup-rules-title'")
+            # On short screens the action row can start below the sticky
+            # footer. A tap must expose it without another swipe, and chain
+            # selection must lead back to the graph.
+            for width,height in [(568,320),(568,390),(667,375)]:
+                await touch.set_viewport_size({'width':width,'height':height})
+                await touch.evaluate("document.querySelector('#setup').scrollTop=0")
+                await touch.tap('#setup-fit')
+                await touch_slab('Request / Wrapper').tap()
+                assert await touch.evaluate("""()=>['deselect','destination','extend','skip'].every(id=>{
+                  const el=document.querySelector('#setup-'+id), r=el.getBoundingClientRect();
+                  return r.top>=document.querySelector('#setup').getBoundingClientRect().top &&
+                    r.bottom<=document.querySelector('.setup-footer').getBoundingClientRect().top &&
+                    el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                })"""), (width,height)
+                await touch.tap('#setup-extend')
+                assert await touch.evaluate("document.querySelector('#setup').scrollTop===0")
+                await touch.tap('#setup-deselect')
+            await touch.set_viewport_size({'width':320,'height':568})
+            await touch.tap('#setup-jump-find')
+            await touch.fill('#setup-find','Wrapper')
+            await touch.press('#setup-find','Enter')
+            assert await touch.evaluate("document.activeElement.id==='setup-deselect'")
+            await touch.tap('#setup-deselect')
+            assert await touch.evaluate("document.activeElement.matches('.setup-path-row')")
+            assert await touch.input_value('#setup-find')=='Wrapper'
+            await touch.fill('#setup-find','')
             await touch.evaluate("document.querySelector('#setup').scrollTop=0")
+            await touch.tap('#setup-fit')
             await touch_slab('Request / Wrapper').tap()
             await touch.tap('#setup-extend')
             await touch_slab(inner).tap()

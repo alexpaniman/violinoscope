@@ -5,7 +5,9 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const STRIP = 40, MIN_WINDOW_MS = 1e-4;
+  const MIN_WINDOW_MS = 1e-4;
+  const shortScreen = matchMedia('(max-height:380px)');
+  const stripHeight = () => shortScreen.matches ? 26 : 40;
 
   let M = null, canvas, anim = 0, drawn = 0;
   // Only the time views need display coordinates. Before first opening
@@ -25,13 +27,13 @@
     orderView=key;
     S.timeline=X.M.initialTimeline(X.meta,X.allInView().map(i=>data.units[i]));
   };
-  const shown = X.nav.shown = () => S.view === 'timeline' || S.view === 'flame' || S.view === 'setup';
+  const shown = () => S.view === 'timeline' || S.view === 'flame' || S.view === 'setup';
   const heavy = () => S.view === 'flame' && S.flame === 'heavy';
   // What the strip spans and shows, and moving it: time, or the merged chart in left heavy.
   const range = () => S.view === 'setup' ? [0,1] : (heavy() ? [0, X.flame.heavyExtent()] : all());
   const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
   const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
-  X.nav.height = () => (shown() ? STRIP + 12 : 0);
+  X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
   // A new set starts on all of it, or on the selected compilation.
@@ -189,13 +191,13 @@
   let strip = null, marker, before, after, frame;
   function draw() {
     if (!shown() || X.profileLoader.busy) return;
-    const T = X.T, w = canvas.parentElement.clientWidth, h = STRIP, vv = window.visualViewport;
+    const T = X.T, w = canvas.parentElement.clientWidth, h = stripHeight(), vv = window.visualViewport;
     if (!w) return;
     const scale=(window.devicePixelRatio || 1)*(vv ? clamp(vv.scale,1,4) : 1);
     const [a0,b0]=range(), xOf=d=>(d-a0)/(b0-a0)*w;
     const setup=S.view==='setup', isHeavy=heavy(), m=setup ? X.setup.model() : isHeavy ? X.flame.profileModel() : model();
     // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
-    if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.scale!==scale ||
+    if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.height!==h || strip.scale!==scale ||
         strip.start!==a0 || strip.end!==b0 || (isHeavy && strip.colors!==S.slabColors.profile)) {
       const g=canvas.getContext('2d');
       g.setTransform(...X.toView(X.fitCanvas(canvas,w,h,{x:0,y:0,w,h,s:scale})));
@@ -214,7 +216,7 @@
           g.fillRect(xOf(m.start[i]),3+k/Math.max(1,n-1)*(h-8),Math.max(1,u.ms/(b0-a0)*w),2);
         });
       }
-      strip={model:m,theme:T,width:w,scale,start:a0,end:b0,colors:S.slabColors.profile};
+      strip={model:m,theme:T,width:w,height:h,scale,start:a0,end:b0,colors:S.slabColors.profile};
     }
     const selected=!setup && !isHeavy && S.sel!==null && m.pos.has(S.sel);
     marker.style.display=selected ? '' : 'none';

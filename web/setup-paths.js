@@ -145,5 +145,9 @@
     else return;
     e.preventDefault();
   };
-  X.setupPaths={bind,highlight,reveal,reset,release};
+  function returnToList() {
+    input.closest('.setup-browse').scrollIntoView({block:'start'});
+    if (results.length) focus(cursor);
+  }
+  X.setupPaths={bind,highlight,reveal,reset,release,returnToList};
 })();

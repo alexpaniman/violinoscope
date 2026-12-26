@@ -205,6 +205,11 @@
 @media (max-width:365px) {
   #setup-actions .text-btn { padding-inline:6px; }
 }
+@media (min-width:500px) and (max-width:800px) and (max-height:380px) {
+  .setup-selection { padding-top:2px; }
+  #setup-selected:has(.setup-summary) { display:flex; justify-content:space-between; gap:12px; }
+  #setup-selected .setup-summary { flex:none; max-width:52%; margin:0; justify-content:flex-end; }
+}
 @media (max-height:490px) {
   #setup-hint:not(:empty) { max-height:2.5em; }
 }

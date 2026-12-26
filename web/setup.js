@@ -4,9 +4,10 @@
   const X=window.TX, {$,esc,clamp}=X, M=X.setupModel, chart=X.setupChart;
   const {display,caption}=M;
   const panel=$('setup'), loading=$('setup-loading'), retry=$('setup-retry');
+  const stacked=matchMedia('(max-width:800px)');
   let saved=null,draft=null,roles='',review,committed,graph,selection=[],win=[0,1];
   let delta,dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null,tap=null;
-  let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null;
+  let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null, fromList=false;
   const history=[],future=[];
   function showLoading(show) {
     if (show===!loading.hidden) return;
@@ -154,7 +155,7 @@
       selection=chain;
     } else selection=[n];
     X.setupPicker.close();$('setup-custom').hidden=true;
-    focusPath=n;extend=false;mark();controls();note('');
+    focusPath=n;fromList=false;extend=false;mark();controls();note('');
     // On wide screens the editor scrolls independently of the chart.
     $('setup-selected').closest('.setup-editor').scrollTop=0;
     return true;
@@ -178,7 +179,7 @@
   function reviewPair(source) {
     if (busy || !source) return;
     X.setupPaths.reveal(source);
-    browse(source,false);
+    browse(source,false,false);
     $('setup-match').scrollIntoView({block:'nearest'});
   }
   function pathStats(n) {
@@ -274,14 +275,25 @@
     $('setup-apply').textContent=busy?'Applying…':'Apply rules';
     $('setup-rules').inert=$('setup-limits').inert=$('setup-custom').inert=busy;
   }
-  function browse(n,zoomIn) {
+  function browse(n,zoomIn,list=true) {
     if (!pick(n)) return;
+    fromList=list;
     if (zoomIn) zoom(n);
     else {reveal(n);frames();X.nav.draw();}
     scrollToFrame(n);
-    if (matchMedia('(max-width:800px)').matches) {
-      $('setup-selected').parentElement.scrollIntoView({block:'nearest'});
-    }
+    revealEditor();
+  }
+  // On a phone the chart, editor and list share one scroll container.
+  // Keep the selected path in context and the primary actions above the
+  // sticky footer, even when a pending-changes message makes it taller.
+  function revealEditor() {
+    if (!leaf() || !stacked.matches) return;
+    if (document.activeElement?.closest('.setup-browse'))
+      $('setup-deselect').focus({preventScroll:true});
+    const start=$('setup-selected').parentElement.getBoundingClientRect().top-panel.getBoundingClientRect().top;
+    const buttons=$('setup-skip').parentElement.getBoundingClientRect();
+    const end=buttons.bottom+6-panel.querySelector('.setup-footer').getBoundingClientRect().top;
+    panel.scrollTop+=Math.max(Math.min(0,start),end);
   }
   function render() {
     loading.style.top=panel.style.top=X.contentTop()+'px';
@@ -336,7 +348,7 @@
       }
     }
     else if (k==='f2' && leaf()) {$('setup-name').focus();$('setup-name').select();}
-    else if (k==='escape') clear();
+    else if (k==='escape') dismiss();
     else return false;
     e.preventDefault();return true;
   }
@@ -366,8 +378,12 @@
     tip.style.left=clamp(e.clientX+12,6,innerWidth-tip.offsetWidth-6)+'px';
     tip.style.top=(e.clientY+tip.offsetHeight+22<innerHeight ? e.clientY+16 : e.clientY-tip.offsetHeight-12)+'px';
   }
-  function clear() {
+  function dismiss() {
+    const n=leaf();
     extend=false;selection=[];$('setup-custom').hidden=true;controls();mark();note('');
+    if (!n || !stacked.matches) return;
+    if (fromList) X.setupPaths.returnToList();
+    else {panel.scrollTop=0;scrollToFrame(n,true);}
   }
   function fit() {
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
@@ -401,6 +417,7 @@
       if (frame(el)!==n || el.offsetWidth<24) {
         reveal(n);frames();X.nav.draw();scrollToFrame(n,true);
       }
+      revealEditor();
     };
     box.ondblclick=e=>{if (!extend) zoom(chart.at(e));};
     box.onpointerdown=e=>{
@@ -445,7 +462,7 @@
       e.preventDefault();
     },{passive:false});
     $('setup-fit').onclick=fit;
-    $('setup-deselect').onclick=clear;
+    $('setup-deselect').onclick=dismiss;
     $('setup-datasets').onclick=()=>{
       if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
       else $('comparison-presets').click();
@@ -461,7 +478,13 @@
     $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
     $('setup-name').oninput=renameStatus;
     $('setup-rename').onclick=rename;
-    $('setup-extend').onclick=()=>{extend=!extend;controls();note('');};
+    $('setup-extend').onclick=()=>{
+      extend=!extend;controls();note('');
+      if (extend && leaf()) {
+        panel.scrollTop=0;
+        scrollToFrame(leaf(),true);
+      }
+    };
     $('setup-destination').onclick=()=>{
       if (!leaf() || busy) return;
       $('setup-custom').hidden=true;
