@@ -49,20 +49,26 @@
   // ---------------------------------------------------------------------------------------------------------
   // Timeline geometry depends only on the visible recordings and clock.
   // Selecting a profile or changing its focus never computes these lanes.
-  function timeModel() {
+  function* modelSteps() {
     const nav=X.nav.model();
     if (nav===timeline?.nav) return timeline;
     if (nav.viewKey!==timeline?.nav.viewKey) scrollY=0;
     const units=nav.units, large=[];
+    const [left,right]=X.nav.win();
     const lane=S.timeline==='unit' ? ()=>0 : X.flameGeometry.laneAllocator();
     const lines = [], lineOf = new Uint32Array(X.NU), trackDepths = Array.from({length:X.TRACKS.length}, () => []);
+    let visited=0;
     for (const i of units) {
+      if (!(++visited&4095)) yield;
       const d = nav.start[i], e = d + data.units[i].ms, k=lane(d,e);
       const line=lines[k] ||= {units:[],raw:[],d0:[],d1:[],spanStart:[],spanEnd:[],disjoint:[],reach:[],depth:ROWS};
-      if (X.spanCount(i)>=262144) large.push([line,line.units.length]);
+      const [start,end]=X.spanExtent(i), count=X.spanCount(i);
+      // Prepare dense units in this window before the first paint. Very
+      // large threads also need prefix ends ready for a jump or pan.
+      if (count>=262144 || (count>=2048 && d+start<=right && d+end>=left))
+        large.push([line,line.units.length,count>=262144]);
       lineOf[i]=k+1;
       line.units.push(i); line.d0.push(d); line.d1.push(e);
-      const [start, end] = X.spanExtent(i);
       line.spanStart.push(d+start); line.spanEnd.push(d+end);
       line.disjoint.push(X.hasSpans(i));
       line.reach.push(Math.max(line.reach.at(-1) ?? -Infinity, d + end));
@@ -78,6 +84,7 @@
       height=line.offset+line.depth*ROWH+4;
       line.enter = new Float64Array(line.units.length);
       for (let j = line.units.length - 1; j >= 0; j--) {
+        if (!(++visited&16383)) yield;
         line.enter[j] = Math.min(line.enter[j+1] ?? Infinity, line.spanStart[j]);
         // A separate raster pass is safe when no other recording on the line can paint
         // over it. Include asynchronous tails and events before the unit root.
@@ -87,17 +94,19 @@
     }
     return timeline={nav,lines,lineOf,trackDepths,heading,height,large};
   }
+  const timeModel=()=>X.tasks.finish(modelSteps());
 
   // A single thread can occupy the whole recording. Build its row index
   // cooperatively before painting. Reordering units leaves it unchanged.
   const largeIndices=new WeakMap();
   function* timelineSteps() {
-    const {large}=timeModel();
-    for (const [line,j] of large) {
+    const {large}=yield* modelSteps();
+    for (const [line,j,wide] of large) {
       const sp=X.recordedSpans(line.units[j]);
       if (!largeIndices.has(sp.tree)) {
-        const index=yield* X.flameGeometry.timeIndexSteps(sp.flat,sp.flow,true);
+        const index=yield* X.flameGeometry.timeIndexSteps(sp.flat,sp.flow,wide);
         largeIndices.set(sp.tree,index);
+        yield;
       }
       sp.index=largeIndices.get(sp.tree);
       line.raw[j]=sp;
