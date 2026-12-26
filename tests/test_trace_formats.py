@@ -2,6 +2,7 @@ import gzip
 import json
 from pathlib import Path
 import random
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -13,6 +14,26 @@ from violinoscope import input_traces, read_file, trace_units
 
 
 class Formats(unittest.TestCase):
+    def convert(self, path, *args):
+        converter = Path(__file__).resolve().parents[1] / 'violinoscope.py'
+        output = path.parent / 'report'
+        subprocess.run([sys.executable, converter, path, *args, '--split-data', '-o', output],
+                       check=True, capture_output=True)
+        summary = (output / 'data/summary.js').read_text()
+        return json.loads(summary.split('=', 1)[1].strip().rstrip(';'))
+
+    def test_chrome_document_arrays_do_not_overwrite_each_other_or_the_next_line(self):
+        def doc(duration):
+            return {'traceEvents': [{'ph':'X', 'name':'Root', 'ts':0, 'dur':duration}]}
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'recording.jsonl'
+            path.write_text(json.dumps([doc(100), [doc(200)]]) + '\n' + json.dumps(doc(300)))
+            units = self.convert(path)['units']
+            self.assertEqual(sorted(u['ms'] for u in units), [0.1, 0.2, 0.3])
+            self.assertEqual(len({u['t'] for u in units}), 3)
+            self.assertEqual({u['l'] for u in units}, {'recording'})
+
     def test_chrome_jsonl_keeps_each_document_and_its_call_tree(self):
         events = [{'ph':'X', 'name':'Root', 'ts':0, 'dur':10},
                   {'ph':'X', 'name':'Child', 'ts':2, 'dur':1}]
@@ -193,6 +214,17 @@ cxx 1/7 2.002: 514 cpu-clock:u: b entry (/bin)
                                    parent_relation_attr='parent.relation')
             sizes = [len(rec['tree']) for _, batch in input_traces(args,[str(path)]) for _,rec,_ in batch]
             self.assertEqual(sizes,[2,1])
+
+    def test_named_perf_units_keep_sample_clock_and_thread_labels(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'calls.perf.txt'
+            path.write_text('cxx 1/7 2.003: 1503 cpu-clock:u: a helper (/bin)\n'
+                            ' b entry (/bin)\n'
+                            'cxx 1/8 3.000: 1100 task-clock:u: c helper (/bin)\n')
+            report = self.convert(path, '--unit', 'helper')
+            self.assertTrue(report['meta']['sampled_cpu'])
+            self.assertEqual([(u['l'], u['ms']) for u in report['units']],
+                             [('calls (1/7)', 0.001503), ('calls (1/8)', 0.0011)])
 
 
 if __name__ == '__main__':

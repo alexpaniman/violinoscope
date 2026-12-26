@@ -7,11 +7,14 @@ import re
 from pathlib import Path
 
 
-def chrome_spans(document, source=''):
+def chrome_spans(document, source='', ordinal=0):
     """Chrome complete/duration events, including Clang -ftime-trace."""
     events = document if isinstance(document, list) else document['traceEvents']
     epoch = int(document.get('beginningOfTime', 0)) * 1000 if isinstance(document, dict) else 0
-    trace = hashlib.sha256(source.encode()).hexdigest()[:32]
+    # Span IDs restart in each document. Keep the original trace ID for
+    # single-document recordings and the source filename for every label.
+    identity = f'{ordinal}:{source}' if ordinal else source
+    trace = hashlib.sha256(identity.encode()).hexdigest()[:32]
     threads, stacks = defaultdict(list), defaultdict(list)
     def counter(event):
         # Clang's aggregate counters on artificial threads are not occurrences.
@@ -161,9 +164,11 @@ def perf_rows(samples, names):
 def profile_spans(root, rows):
     """Expose the compact profile as spans for mixed inputs and named subunits."""
     yield root
+    # Every call uses the thread's sampled clock and recording label, even
+    # when --unit selects that call instead of the synthetic thread root.
     for i in range(1, len(rows)):
         name, parent, start, duration = rows[i]
-        yield {**root, 'attrs':{}, 'id':f'{i+1:016x}', 'parent':f'{parent+1:016x}',
+        yield {**root, 'id':f'{i+1:016x}', 'parent':f'{parent+1:016x}',
                'name':name, 'start':root['start']+start, 'end':root['start']+start+duration}
 
 

@@ -14,6 +14,7 @@ import glob
 import gzip
 import hashlib
 import heapq
+import itertools
 import json
 import os
 import re
@@ -102,14 +103,16 @@ def from_jaeger_trace(trace):
         }
 
 
-def spans_from_document(doc, relation_attr="link.relation", source=''):
+def spans_from_document(doc, relation_attr="link.relation", source='', chrome_documents=None):
+    if chrome_documents is None:
+        chrome_documents = itertools.count()
     if (isinstance(doc, dict) and 'traceEvents' in doc) or (isinstance(doc, list) and doc and isinstance(doc[0], dict) and 'ph' in doc[0]):
-        yield from chrome_spans(doc, source)
+        yield from chrome_spans(doc, source, next(chrome_documents))
         return
     if isinstance(doc, dict) and 'batches' in doc:  # Tempo's trace-by-ID JSON
         doc = {'resourceSpans': doc['batches']}
     if isinstance(doc, dict) and isinstance(doc.get('trace'), dict):
-        yield from spans_from_document(doc['trace'], relation_attr, source)
+        yield from spans_from_document(doc['trace'], relation_attr, source, chrome_documents)
         return
     if isinstance(doc, dict) and 'resourceSpans' in doc:
         for rs in doc['resourceSpans']:
@@ -126,7 +129,7 @@ def spans_from_document(doc, relation_attr="link.relation", source=''):
         yield from_otlp_span(doc, relation_attr)
     elif isinstance(doc, list):
         for item in doc:
-            yield from spans_from_document(item, relation_attr, source)
+            yield from spans_from_document(item, relation_attr, source, chrome_documents)
 
 
 def is_perf(path):
@@ -144,7 +147,10 @@ def read_file(path, relation_attr="link.relation"):
         if is_perf(path):
             yield from perf_spans(f, source)
             return
-        documents = number = 0
+        read_any = False
+        number = 0
+        # A file can contain both arrays of Chrome recordings and JSON Lines.
+        chrome_documents = itertools.count()
         # A single line can contain an entire recording. Avoid retaining the
         # source string while walking its spans or the batch while reading the next.
         for line in f:
@@ -154,19 +160,16 @@ def read_file(path, relation_attr="link.relation"):
             try:
                 doc = json.loads(line)
             except json.JSONDecodeError as error:
-                if documents:
+                if read_any:
                     raise ValueError(f"{path}:{number}: invalid JSON: {error.msg}") from error
                 # The first document can be formatted across multiple lines.
                 f.seek(0)
                 doc = json.load(f)
             del line
-            # Chrome restarts span IDs in each document. Keep the original file
-            # identity for the first document and the basename for every label.
-            identity = f'{documents}:{source}' if documents else source
-            yield from spans_from_document(doc, relation_attr, identity)
+            yield from spans_from_document(doc, relation_attr, source, chrome_documents)
             del doc
-            documents += 1
-        if not documents:
+            read_any = True
+        if not read_any:
             raise ValueError(f"{path}: expected a JSON document")
 
 
