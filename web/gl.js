@@ -157,7 +157,7 @@
     }
     function fallback() {
       if (gl) { replaceCanvas(); gl=null; }
-      ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx=X.chartContext(canvas);
     }
     function initialize() {
       // Loading and small dot clouds need no GPU setup. Software WebGL can

@@ -55,7 +55,7 @@
       };
       const x=Math.max(0,area.x), y=Math.max(0,area.y);
       const w=Math.min(width,area.endX)-x, h=Math.min(levels.length*height,area.endY)-y;
-      const ctx=canvas.getContext('2d'), s=window.devicePixelRatio || 1;
+      const ctx=X.chartContext(canvas), s=window.devicePixelRatio || 1;
       ctx.setTransform(...X.toView(X.fitCanvas(canvas,width,levels.length*height,{x,y,w,h,s})));
       ctx.clearRect(x,y,w,h);
       const snap=t=>Math.round((t-lo)*scale*s)/s;

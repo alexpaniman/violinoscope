@@ -17,7 +17,7 @@
       throw Error('Wrong call selected on a dense level');
   }
   if (frameAt(line,line[148].x1+25)) throw Error('Gap selects a call');
-  const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const canvas=document.createElement('canvas'), ctx=TX.chartContext(canvas);
   const bands=Array.from({length:3001},(_,i)=>({end:x*(i+1)/3001,part:i%3}));
   for (const strip of [null,bands]) for (const s of [1,1.5,2,3]) for (const crop of [0,.101,.26]) {
     canvas.width=320*s; canvas.height=20*s;

@@ -1,7 +1,8 @@
 'use strict';
 // Exercise the dense software path without requiring an installed GPU.
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
-const X={fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
+const X={chartContext:canvas=>canvas.getContext('2d'),
+  fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
 for (const name of ['tasks','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;

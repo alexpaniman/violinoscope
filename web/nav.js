@@ -199,7 +199,7 @@
     // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
     if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.height!==h || strip.scale!==scale ||
         strip.start!==a0 || strip.end!==b0 || (isHeavy && strip.colors!==S.slabColors.profile)) {
-      const g=canvas.getContext('2d');
+      const g=X.chartContext(canvas);
       g.setTransform(...X.toView(X.fitCanvas(canvas,w,h,{x:0,y:0,w,h,s:scale})));
       g.clearRect(0,0,w,h);
       g.fillStyle=T.raised;

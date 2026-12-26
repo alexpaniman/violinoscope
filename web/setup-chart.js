@@ -63,7 +63,7 @@
     const bottom=Math.min(visible.end,view.y+view.h);
     view.y=Math.max(visible.top,view.y);
     view.h=Math.max(1,bottom-view.y);
-    const ctx=canvas.getContext('2d');
+    const ctx=X.chartContext(canvas);
     ctx.setTransform(...X.toView(X.fitCanvas(canvas,width,height,view)));
     ctx.clearRect(view.x,view.y,view.w,view.h);
     if (empty) {

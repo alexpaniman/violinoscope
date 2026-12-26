@@ -18,9 +18,10 @@ async def sample(browser, report, preset):
         await page.evaluate("""async preset=>{
           const X=TX,T=X.layout,frame=()=>new Promise(requestAnimationFrame);
           const settled=async()=>{await frame();await frame();};
-          if (!X.meta.report.views.some(v=>v.id===preset)) throw Error('Unknown preset '+preset);
-          X.report.select(preset);await settled();
+          if (preset !== null) X.report.select(preset);
+          await settled();
           const root=T.rootKey(),children=T.configuredChildren(root).filter(id=>T.shown(id));
+          if (children.length<2) throw Error('This benchmark requires two visible sibling phases under the unit');
           window.bench={
             phases:async()=>{X.go('violins');await settled();},
             rename:async()=>{T.rename(children[0],T.label(children[0])+' trial');await settled();},
@@ -68,15 +69,16 @@ async def run(args):
         medians[str(report)] = {}
         for preset in args.presets:
             rows = [r for r in samples if r['report']==str(report) and r['preset']==preset]
-            medians[str(report)][preset] = {key:round(median(r[key] for r in rows),1)
-                                           for key in ('cold','warm','renamed','cold_cpu','warm_cpu','renamed_cpu','reorder')}
+            medians[str(report)][preset if preset is not None else 'initial'] = {
+                key:round(median(r[key] for r in rows),1)
+                for key in ('cold','warm','renamed','cold_cpu','warm_cpu','renamed_cpu','reorder')}
     args.output.write_text(json.dumps({'medians_ms':medians,'samples_ms':samples},indent=2)+'\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reports',type=Path,nargs='+')
-    parser.add_argument('--presets',required=True,nargs='+')
+    parser.add_argument('--presets',nargs='+',default=[None],help='Dataset preset IDs. Defaults to the initial view.')
     parser.add_argument('--repeat',type=int,default=3)
     parser.add_argument('--output',type=Path,required=True)
     asyncio.run(run(parser.parse_args()))

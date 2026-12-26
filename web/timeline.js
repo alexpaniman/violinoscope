@@ -258,7 +258,7 @@
     }
     layerEl.innerHTML = html.length ? html.join('') + flowsHtml(at, g, w) : '<p class="tl-empty">No spans in this stretch of time.</p>';
     for (const canvas of layerEl.querySelectorAll('canvas[data-strip]'))
-      canvas.getContext('2d').putImageData(strips[+canvas.dataset.strip],0,0);
+      X.chartContext(canvas).putImageData(strips[+canvas.dataset.strip],0,0);
   }
 
   // The selected compilation's links between rows on screen, as Perfetto draws flows: an arrow from what a span

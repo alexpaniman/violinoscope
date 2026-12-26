@@ -31,7 +31,7 @@
   function init() {
     root = $('flame');
     canvas = $('flame-canvas');
-    ctx = canvas.getContext('2d');
+    ctx = X.chartContext(canvas);
     X.on('window', opts => {
       if (opts.focus) pendingFocus = opts.focus;
       else if (opts.unit !== undefined) pendingFocus = {unit:opts.unit, row:0};

@@ -103,7 +103,7 @@
     if (!scan || scan.image.width!==width) {
       const canvas=document.createElement('canvas');
       canvas.width=width;canvas.height=1;
-      const c=canvas.getContext('2d'),image=c.createImageData(width,1);
+      const c=X.chartContext(canvas),image=c.createImageData(width,1);
       scan={canvas,c,image,pixels:new Uint32Array(image.data.buffer),rgb:new Map()};
     }
     const {canvas,c,image,pixels,rgb}=scan;

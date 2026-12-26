@@ -442,7 +442,7 @@
     over.innerHTML = txt(W / 2, y, 'Preparing traces', { anchor: 'middle', base: 'central', fill: T.muted, size: 12 })
       + `<rect x="${(W-width)/2}" y="${y+20}" width="${width}" height="2" rx="1" fill="${T.muted}" opacity=".18"/>`
       + `<rect x="${(W-width)/2}" y="${y+20}" width="${width*k/Math.max(1,n)}" height="2" rx="1" fill="${T.muted}" opacity=".7"/>`;
-    for (const c of [heat, hover]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    for (const c of [heat, hover]) X.chartContext(c).clearRect(0, 0, c.width, c.height);
     G = null;
     lastKey = null;
   }
@@ -450,7 +450,7 @@
   // The old look: per column, how many compilations are in the part at each moment, darker for more.
   function drawHeat() {
     const { W, H, n, xOf, half, TL, p, END, colW } = G, T = X.T;
-    const ctx = heat.getContext('2d');
+    const ctx = X.chartContext(heat);
     // The whole compilation runs from start to end: no strip of its own.
     const from = p.cols[0] && p.cols[0].root ? xOf(0) + colW / 2 : AX;
     heatView=view(W,H);
@@ -486,7 +486,7 @@
     if (!G || S.view!=='violins' || G.layoutVersion!==X.layout.version) return;
     const { W, H } = G, T = X.T;
     // On the CPU: on a GPU canvas a frame that only clears was sometimes dropped, leaving the last hover on screen.
-    const ctx = hover.getContext('2d', { willReadFrequently: true });
+    const ctx = X.chartContext(hover);
     ctx.setTransform(...X.toView(X.fitCanvas(hover, W, H, view(W, H))));
     ctx.clearRect(0,0,contentWidth,contentHeight);
     const tint = (c, a) => {

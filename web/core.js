@@ -292,6 +292,10 @@
     const x1 = clamp(Math.ceil((c + mx - zx) / z), 0, w), y1 = clamp(Math.ceil((d + my - zy) / z), 0, h);
     return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0), s: dpr * k * z, z, zx, zy };
   };
+  // Dense charts, their overview strips, and CPU-written scanlines share
+  // one raster path. Uploading each scanline or accelerating thousands of
+  // tiny fills on a software GPU can stall an otherwise cheap zoom.
+  X.chartContext = canvas => canvas.getContext('2d',{willReadFrequently:true});
   // A canvas over that part of its layer, placed where the zoom shows it; draw on it in layer coordinates after
   // ctx.setTransform(...X.toView(view)).
   X.fitCanvas = (canvas, w, h, view) => {

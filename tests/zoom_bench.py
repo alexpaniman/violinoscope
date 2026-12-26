@@ -12,12 +12,17 @@ async def sample(page, preset, args):
     view, highlight, settle = args.view, args.highlight, args.settle
     profile, round_trip = args.profile, args.round_trip
     await page.evaluate("""async ([preset, view, highlight]) => {
-      TX.report.select(preset);
+      if (preset !== null) TX.report.select(preset);
       if (highlight) TX.spans.pick(highlight);
       TX.go(...(view==='chart' ? ['timeline','chart'] : ['profile','flame']));
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
     }""", [preset, view, highlight])
+    # A cold merged graph can take several frames to finish. While its
+    # overlay is visible wheel events would measure the loading screen.
+    await page.wait_for_function('!TX.profileLoader?.busy', timeout=180000)
+    await page.evaluate("""async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }""")
     if settle:
         await page.wait_for_timeout(settle)
     cdp = await page.context.new_cdp_session(page)
@@ -71,7 +76,7 @@ async def run(args):
     samples = []
     presets = args.presets or [args.preset]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(args=ARGS)
+        browser = await p.chromium.launch(args=ARGS if args.renderer=='swiftshader' else [])
         for i in range(args.repeat):
             for report in args.reports[i % len(args.reports):] + args.reports[:i % len(args.reports)]:
                 page = await browser.new_page(viewport={'width':1500,'height':900},
@@ -88,6 +93,7 @@ async def run(args):
                             raise AssertionError(errors)
                         print(report, preset, i, values['cpu_ms'], [round(t) for t in values['frames']], flush=True)
                         samples.append({'report':str(report), 'preset':preset, 'device_scale':args.device_scale,
+                                        'renderer':args.renderer, 'view':args.view,
                                         'highlight':args.highlight, 'iteration':i, **values})
                 finally:
                     await page.close()
@@ -99,9 +105,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reports', type=Path, nargs='+')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--preset', default='suite')
+    selection.add_argument('--preset', help='Dataset preset ID. Defaults to the initial view.')
     selection.add_argument('--presets', nargs='+')
     parser.add_argument('--view', choices=['chart','flame'], default='chart')
+    parser.add_argument('--renderer', choices=['default','swiftshader'], default='swiftshader')
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--round-trip', action='store_true', help='Zoom back out over the same 18 steps')
     parser.add_argument('--device-scale', type=float, default=1)
