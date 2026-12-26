@@ -14,7 +14,7 @@ import layouts
 import report_io
 import violinoscope
 from tools.write_page import read_report, refresh
-from trace_store import grouped_traces
+from trace_store import BlockStore, grouped_traces
 
 
 class Portable(unittest.TestCase):
@@ -33,7 +33,7 @@ class Portable(unittest.TestCase):
 
     def test_chunks_respect_size_and_unit_boundaries(self):
         def ranges(*sizes):
-            records = [{'block': (0, n)} for n in sizes]
+            records = [{'blocks': [(0, n)], 'link_block': None} for n in sizes]
             return list(violinoscope.tree_chunks(records, byte_limit=1000))
 
         self.assertEqual(ranges(), [])
@@ -43,7 +43,19 @@ class Portable(unittest.TestCase):
     def test_timeline_requires_contiguous_subtrees(self):
         rows = [('root',-1,0,50,0), ('first',0,0,20,0), ('second',0,20,30,0), ('child',1,5,10,0)]
         with self.assertRaisesRegex(ValueError, 'Noncontiguous span subtree'):
-            violinoscope.timeline_index(rows, 0.05, {}, {}, 0)
+            violinoscope.encode_tree(rows, 0.05, {}, {}, 0, {})
+
+    def test_tree_batches_preserve_global_parents_and_lane_flags(self):
+        rows = [('root', -1, 0, 100, 0), ('task', 0, 10, 110, 1),
+                ('child', 1, 20, 10, 0), ('child', 0, 50, 25, 2)]
+        with BlockStore() as store:
+            blocks = store.append_rows(rows, batch_size=2)
+            self.assertEqual(len(blocks), 2)
+            names = {'other': 0}
+            flat, timeline = violinoscope.encode_tree(store.rows(blocks), 0.1, {'task': 3}, {(5, 1): 2}, 5, names)
+        self.assertEqual(list(names), ['other', 'root', 'task', 'child'])
+        self.assertEqual(flat, [1,-1,0,100,0, 2,0,10,110,2049, 3,1,20,10,0, 3,0,50,25,2])
+        self.assertEqual(timeline, [0, 120000, 1, 3, 2, 2])
 
     def test_literal_and_glob_input_paths_with_equals(self):
         for i, name in enumerate(['run=[1].json', 'run=1.json', 'other.json'], 1):

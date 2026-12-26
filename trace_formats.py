@@ -2,6 +2,7 @@
 from array import array
 from collections import defaultdict
 from decimal import Decimal
+from functools import lru_cache
 import hashlib
 import re
 from pathlib import Path
@@ -84,17 +85,24 @@ def perf_profiles(lines, source=''):
     width. Only nanosecond cpu-clock/task-clock events are accepted.
     """
     header = re.compile(r'^\s*(.*?)\s+(\d+)(?:/|\s+)(\d+)\s+([\d.]+):\s+(\d+)\s+([^\s]+):\s*(.*)$')
+    time_separator = re.compile(r':\s')
     frame = re.compile(r'^\s*([0-9a-fA-F]+)\s+(.+)\s+\((.*)\)\s*$')
     suffix = re.compile(r'\+0x[0-9a-fA-F]+(?:/0x[0-9a-fA-F]+)?$')
     threads, symbols = defaultdict(list), {}
 
-    def frame_id(match):
+    # Samples repeatedly visit the same instruction. Bound the raw text
+    # cache even if every address is different in a large recording.
+    @lru_cache(maxsize=65536)
+    def frame_id(line):
+        match = frame.match(line)
+        if not match:
+            return None
         name = suffix.sub('', match.group(2))
         return symbols.setdefault(name, len(symbols))
 
     current = None
     for number,line in enumerate(lines,1):
-        match = header.match(line)
+        match = time_separator.search(line) and header.match(line)
         if match:
             comm,pid,tid,time,period,event,tail = match.groups()
             if event.split(':')[0] not in ('cpu-clock','task-clock'):
@@ -104,16 +112,20 @@ def perf_profiles(lines, source=''):
             current = [int(Decimal(time)*10**9),int(period),array('I'),comm]
             threads[pid,tid].append(current)
             if tail.strip():
-                match = frame.match(tail)
-                if match: current[2].append(frame_id(match))
-        elif line.strip() and not line.lstrip().startswith('#'):
-            match = frame.match(line)
-            if current is None or not match:
+                symbol = frame_id(tail)
+                if symbol is not None:
+                    current[2].append(symbol)
+        else:
+            symbol = frame_id(line)
+            if symbol is None and (not line.strip() or line.lstrip().startswith('#')):
+                continue
+            if current is None or symbol is None:
                 raise ValueError(f'{source}:{number}: unrecognized perf script line')
-            current[2].append(frame_id(match))
+            current[2].append(symbol)
     if not threads:
         raise ValueError('No perf samples found')
     names = list(symbols)
+    frame_id.cache_clear()
     del symbols
     multiple = len(threads)>1
     for pid,tid in list(threads):

@@ -249,8 +249,9 @@ def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.rela
     return {'total_ms': (hi - lo) / 1e6, 'start_ns': lo, 'tree': tree, 'links': links, 'spans': [s for s, _ in inside]}
 
 
-def timeline_index(tree, unit_ms, tracks, lane_of, unit):
-    """Unit extent in nanoseconds, main depth, then sparse (track, lane, depth count) triples."""
+def encode_tree(tree, unit_ms, tracks, lane_of, unit, symbols):
+    """Encode rows and their Timeline index in a single pass over one unit."""
+    rows = []
     ancestors = []
     lanes = {}
     lo = hi = main_depth = 0
@@ -265,18 +266,24 @@ def timeline_index(tree, unit_ms, tracks, lane_of, unit):
             track, lane, depth = -1, 0, 0
         elif flags & 1:
             track, lane, depth = tracks[name], lane_of[unit, row], 0
+            # Only flow starts carry a lane number. Descendants inherit
+            # their position for indexing and retain the original flags.
+            flags |= lane << 10
         else:
             _, track, lane, parent_depth = ancestors[-1]
             depth = parent_depth + 1
         ancestors.append((row, track, lane, depth))
+        rows.extend((symbols.setdefault(name, len(symbols)), parent, start, duration, flags))
         if track < 0:
             main_depth = max(main_depth, depth)
         else:
             lanes[track, lane] = max(lanes.get((track, lane), 0), depth + 1)
         lo = min(lo, round(start * 1000))
         hi = max(hi, round((start + duration) * 1000))
-    return [lo, None if hi == round(unit_ms * 1e6) else hi, main_depth,
-            *(v for (track, lane), count in sorted(lanes.items()) for v in (track, lane, count))]
+    # Unit extent in nanoseconds, main depth, then sparse track/lane/depth triples.
+    timeline = [lo, None if hi == round(unit_ms * 1e6) else hi, main_depth,
+                *(v for (track, lane), count in sorted(lanes.items()) for v in (track, lane, count))]
+    return rows, timeline
 
 
 def first_attr(spans, key):
@@ -488,7 +495,9 @@ def collect(args, trees):
             # Only flow starts need a global pass for lane assignment.
             rec['flows'] = [(i, name, start, dur) for i, (name, parent, start, dur, flags) in enumerate(tree)
                             if parent >= 0 and flags & 1]
-            rec['block'] = trees.append([tree, rec.pop('links')])
+            rec['blocks'] = trees.append_rows(tree)
+            links = rec.pop('links')
+            rec['link_block'] = trees.append(links) if links else None
             del tree
             rec.update(base)
             cpu = root['attrs'].get(args.cpu_attr) if args.cpu_attr else None
@@ -512,7 +521,9 @@ def tree_chunks(records, byte_limit=CHUNK_BYTES):
     """Half-open ranges of whole units. A single oversized unit gets its own chunk."""
     first = size = 0
     for i, record in enumerate(records):
-        length = record['block'][1]
+        length = sum(n for _, n in record['blocks'])
+        if record['link_block']:
+            length += record['link_block'][1]
         if i > first and (i-first >= CHUNK or size+length > byte_limit):
             yield first, i
             first, size = i, 0
@@ -607,21 +618,14 @@ def write_bundle(args, out, unit, records, failures, runs, store):
     write_js(out / 'data' / 'layout.js', 'EXPLORER_LAYOUT', doc)
     track_ids = {track["name"]: i for i, track in enumerate(tracks)}
     for k, (first, last) in enumerate(ranges):
-        chunk_names, chunk_index = [], {}
+        symbols = {}
         trees = []
         for i, r in enumerate(records[first:last], first):
-            rows = []
-            tree, links = store.read(r['block'])
-            for row, (name, parent, start, dur, flags) in enumerate(tree):
-                if name not in chunk_index:
-                    chunk_index[name] = len(chunk_names)
-                    chunk_names.append(name)
-                # Low bits retain flow/error/causal flags; bits 10+ store the separate-flow lane.
-                rows += [chunk_index[name], parent, start, dur, flags | (lane_of.get((i, row), 0) << 10)]
-            index = timeline_index(tree, units[i]['ms'], track_ids, lane_of, i)
-            trees.append({'rows': rows, 'timeline': index, 'links': links, 'text': r.get('text', '')})
-            del tree, rows
-        write_chunk(out / 'data', {'chunk': k, 'names': chunk_names, 'trees': trees})
+            rows, timeline = encode_tree(store.rows(r['blocks']), units[i]['ms'], track_ids, lane_of, i, symbols)
+            links = store.read(r['link_block']) if r['link_block'] else []
+            trees.append({'rows': rows, 'timeline': timeline, 'links': links, 'text': r.get('text', '')})
+            del rows
+        write_chunk(out / 'data', {'chunk': k, 'names': list(symbols), 'trees': trees})
         del trees
 
 

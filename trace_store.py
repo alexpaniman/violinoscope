@@ -5,7 +5,7 @@ complete traces in first-seen order, then complete units in display order.
 Keep offsets across these passes instead of retaining every span dictionary.
 """
 from collections import defaultdict
-import json
+import marshal
 import tempfile
 
 
@@ -26,14 +26,26 @@ class BlockStore:
         if self.reading:
             raise RuntimeError('Cannot append after starting the read pass')
         start = self.file.tell()
-        length = self.file.write(json.dumps(value, separators=(',', ':')).encode())
+        # Only this instance reads these private, same-process blocks.
+        # External recordings and portable reports always use JSON.
+        length = self.file.write(marshal.dumps(value))
         return start, length
 
     def read(self, position):
         self.reading = True
         start, length = position
         self.file.seek(start)
-        return json.loads(self.file.read(length))
+        return marshal.loads(self.file.read(length))
+
+    def append_rows(self, rows, batch_size=50000):
+        """One unit may be much bigger than the target report chunk size."""
+        if len(rows) <= batch_size:
+            return [self.append(rows)]
+        return [self.append(rows[i:i+batch_size]) for i in range(0, len(rows), batch_size)]
+
+    def rows(self, blocks):
+        for block in blocks:
+            yield from self.read(block)
 
 
 def grouped_traces(stream, batch_size=50000, resolve=None):
