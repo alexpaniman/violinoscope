@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import layouts
 import violinoscope
+from trace_store import grouped_traces
 
 
 class Portable(unittest.TestCase):
@@ -108,6 +109,31 @@ class Portable(unittest.TestCase):
         span = list(violinoscope.from_jaeger_trace(trace))[0]
         self.assertEqual(span['dataset'], 'Service')
         self.assertEqual(span['links'], [('3','reference')])
+
+    def test_interleaved_fragments_keep_order_last_value_and_original_count(self):
+        def span(trace, ident, start=1):
+            return dict(trace=trace, id=ident, start=start, end=start+1, attrs={'name': 'a\n😀b'})
+        spans = [span('B', 'x'), span('A', 'x'), span('A', 'y'), span('B', 'z'),
+                 span('B', 'x', 7), span('C', 'w'), span('A', 'x', 9)]
+        for size in (1, 2, 3, 7, 100):
+            result = list(grouped_traces(iter(spans), batch_size=size))
+            self.assertEqual([(t, list(rows), n) for t, rows, n in result],
+                             [('B', ['x', 'z'], 3), ('A', ['x', 'y'], 3), ('C', ['w'], 1)])
+            self.assertEqual(result[0][1]['x'], spans[4])
+            self.assertEqual(result[1][1]['x'], spans[6])
+
+    def test_streaming_html_failure_preserves_previous_report(self):
+        data = self.folder / 'data'
+        data.mkdir()
+        violinoscope.write_js(data/'summary.js', 'EXPLORER_SUMMARY', {'units': [{'k': 0}, {'k': 1}]})
+        violinoscope.write_js(data/'layout.js', 'EXPLORER_LAYOUT', None)
+        (data/'trees-0000.js').write_text('window.EXPLORER_CHUNKS[0]={};')
+        target = self.folder / 'index.html'
+        target.write_text('old report')
+        with self.assertRaises(FileNotFoundError):
+            violinoscope.write_page(self.folder)
+        self.assertEqual(target.read_text(), 'old report')
+        self.assertEqual(set(self.folder.iterdir()), {data, target})
 
     def test_large_collector_batches_and_legacy_cycles(self):
         large = {**self.root, 'attributes':[{'key':'large','value':{'stringValue':'x'*100000}}]}

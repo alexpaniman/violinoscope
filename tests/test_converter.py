@@ -90,6 +90,32 @@ class Converter(unittest.TestCase):
     def test_cpu_attribute(self):
         self.assertTrue(all(u['cpu'] is not None and u['cpu'] > 0 for u in self.summary['units']))
 
+    def test_async_lanes_compare_nanoseconds_across_units(self):
+        source = Path(self.tmp.name) / 'nanoseconds.json'
+        out = source.parent / 'lanes'
+        spans = []
+        for i, offset in enumerate((0, 900, 1000, 1400)):
+            start = 1700000000000750000 + offset
+            root = dict(traceId=f'{i + 1:032x}', spanId='0000000000000001', name='Request',
+                        startTimeUnixNano=start, endTimeUnixNano=start + 5000)
+            spans.append(root)
+            # The first two jobs overlap by 400 ns. The other pair meets at a shared endpoint.
+            for name, first, duration in [('Overlap', 1, 500), ('Adjacent', 2, 400)]:
+                if i in (first, first + 1):
+                    spans.append(dict(traceId=root['traceId'], spanId=f'{first + 1:016x}', name=name,
+                                      parentSpanId=root['spanId'], startTimeUnixNano=start + 19,
+                                      endTimeUnixNano=start + 19 + duration,
+                                      attributes=[{'key':'span.flow', 'value':{'stringValue':'async'}}]))
+        source.write_text(json.dumps(spans))
+        subprocess.run([sys.executable, os.path.join(ROOT, 'violinoscope.py'), source, '--split-data', '-o', out],
+                       check=True, capture_output=True)
+        summary = read_js(out / 'data/summary.js')
+        origin = summary['meta']['epoch_ms'] * 1_000_000
+        self.assertEqual(sorted(origin + round(u['at'] * 1e6) for u in summary['units']),
+                         [s['startTimeUnixNano'] for s in spans if s['name'] == 'Request'])
+        tracks = summary['meta']['async_tracks']
+        self.assertEqual({t['name']: t['lanes'] for t in tracks}, {'Overlap': 2, 'Adjacent': 1})
+
 
 if __name__ == '__main__':
     unittest.main()

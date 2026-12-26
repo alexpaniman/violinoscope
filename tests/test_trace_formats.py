@@ -1,13 +1,35 @@
+import gzip
+import json
 from pathlib import Path
 import random
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from trace_formats import chrome_spans, perf_spans
+from violinoscope import read_file
 
 
 class Formats(unittest.TestCase):
+    def test_chrome_jsonl_keeps_each_document_and_its_call_tree(self):
+        events = [{'ph':'X', 'name':'Root', 'ts':0, 'dur':10},
+                  {'ph':'X', 'name':'Child', 'ts':2, 'dur':1}]
+        doc = {'traceEvents': events}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'recording.jsonl.gz'
+            with gzip.open(path, 'wt') as stream:
+                stream.write('\n' + json.dumps(doc) + '\n\n' + json.dumps(events))
+            first, child, second, other = read_file(str(path))
+            self.assertNotEqual(first['trace'], second['trace'])
+            for root, leaf in [(first, child), (second, other)]:
+                self.assertEqual(root['attrs']['job.name'], path.stem)
+                self.assertEqual((leaf['trace'], leaf['parent']), (root['trace'], root['id']))
+            # Reformatting the original document must not change its identity.
+            with gzip.open(path, 'wt') as stream:
+                json.dump(doc, stream, indent=2)
+            self.assertEqual(list(read_file(str(path))), [first, child])
+
     def test_chrome_nesting_precision_and_aggregate_counters(self):
         doc = {'beginningOfTime':1700000000000000,'traceEvents':[
             {'ph':'X','name':'Child','ts':1.001,'dur':2.002},

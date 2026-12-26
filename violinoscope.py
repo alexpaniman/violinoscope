@@ -25,6 +25,7 @@ from pathlib import Path
 import layouts
 import reports
 from trace_formats import chrome_spans, perf_spans
+from trace_store import BlockStore, grouped_traces
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
@@ -129,35 +130,35 @@ def spans_from_document(doc, relation_attr="link.relation", source=''):
 
 def read_file(path, relation_attr="link.relation"):
     opener = gzip.open if path.endswith('.gz') else open
+    source = os.path.realpath(path)
     with opener(path, 'rt', encoding='utf-8') as f:
         if path.removesuffix('.gz').endswith(('.perf', '.perf.txt')):
-            yield from perf_spans(f, os.path.realpath(path))
+            yield from perf_spans(f, source)
             return
-        head = f.readline()
-        while head and not head.strip():
-            head = f.readline()
-        f.seek(0)
-        lines = bool(head.strip()) and _first_line_parses(head)
-        if lines:
-            for number, line in enumerate(f, 1):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    doc = json.loads(line)
-                except json.JSONDecodeError as error:
+        documents = number = 0
+        # A single line can contain an entire recording. Avoid retaining the
+        # source string while walking its spans or the batch while reading the next.
+        for line in f:
+            number += 1
+            if line.isspace():
+                continue
+            try:
+                doc = json.loads(line)
+            except json.JSONDecodeError as error:
+                if documents:
                     raise ValueError(f"{path}:{number}: invalid JSON: {error.msg}") from error
-                yield from spans_from_document(doc, relation_attr, os.path.realpath(path))
-        else:
-            yield from spans_from_document(json.load(f), relation_attr, os.path.realpath(path))
-
-
-def _first_line_parses(head):
-    try:
-        json.loads(head.split('\n', 1)[0])
-        return True
-    except json.JSONDecodeError:
-        return False
+                # The first document can be formatted across multiple lines.
+                f.seek(0)
+                doc = json.load(f)
+            del line
+            # Chrome restarts span IDs in each document. Keep the original file
+            # identity for the first document and the basename for every label.
+            identity = f'{documents}:{source}' if documents else source
+            yield from spans_from_document(doc, relation_attr, identity)
+            del doc
+            documents += 1
+        if not documents:
+            raise ValueError(f"{path}: expected a JSON document")
 
 
 def fetch_jaeger(url, service, operation, lookback_s, limit):
@@ -213,8 +214,10 @@ def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.rela
         seen.add(s["id"])
         inside.append((s, parent_row))
         row = len(inside) - 1
-        for k in sorted(children[s['id']], key=lambda x: x['start'], reverse=True):
-            stack.append((k, row))
+        kids = children.get(s['id'])
+        if kids:
+            for k in sorted(kids, key=lambda x: x['start'], reverse=True):
+                stack.append((k, row))
     # Flags: 1 separate flow, 2 error, 4 explicit spawn, 8 missing causal prerequisite.
     # Preserve nanoseconds without expanding whole-microsecond recordings with '.0'.
     micros = lambda ns: ns // 1000 if ns % 1000 == 0 else ns / 1000
@@ -271,6 +274,12 @@ def failure_detail(spans, root):
 # ---------------------------------------------------------------------------------------------------------------
 
 def build(args):
+    with BlockStore() as trees:
+        unit, records, failures, runs = collect(args, trees)
+        write_bundle(args, unit, records, failures, runs, trees)
+
+
+def collect(args, trees):
     label_regex = re.compile(args.label_regex) if args.label_regex else None
     manifest = getattr(args, 'report_config', None)
     sources = [(item['id'], [item['path']], True) for item in manifest['inputs']] if manifest else []
@@ -296,18 +305,13 @@ def build(args):
     unit_names = Counter()
     seen_units = set()
     for fallback, paths, explicit in sources:
-        by_trace = defaultdict(dict)
         stream = (fetch_jaeger(args.jaeger, args.service, args.operation, args.lookback, args.limit) if paths is None
                   else (s for p in paths for s in read_file(p, args.link_relation_attr)))
-        n_spans = 0
-        for s in stream:
-            if s['end'] < s['start']:
-                raise ValueError(f"Span {s['id']} ends before it starts")
-            by_trace[s['trace']][s['id']] = s
-            n_spans += 1
-        units = 0
-        for trace_id, spans_by_id in by_trace.items():
-            spans = list(spans_by_id.values())
+        n_spans = n_traces = units = 0
+        for trace_id, spans_by_id, count in grouped_traces(stream):
+            n_spans += count
+            n_traces += 1
+            spans = spans_by_id.values()
             children = defaultdict(list)
             for s in spans:
                 children[s['parent']].append(s)
@@ -359,13 +363,19 @@ def build(args):
                     failures.append(dict(base, reason=failure_reason(failure_detail(rec['spans'], root))))
                     continue
                 del rec['spans']
+                tree = rec.pop('tree')
+                # Only flow starts need a global pass for lane assignment.
+                rec['flows'] = [(i, name, start, dur) for i, (name, parent, start, dur, flags) in enumerate(tree)
+                                if parent >= 0 and flags & 1]
+                rec['block'] = trees.append([tree, rec.pop('links')])
+                del tree
                 rec.update(base)
                 cpu = root['attrs'].get(args.cpu_attr) if args.cpu_attr else None
                 rec['cpu_ms'] = cpu / 1000 if isinstance(cpu, (int, float)) else None
                 if args.with_text:
                     rec['text'] = text[:TEXT_LIMIT]
                 records.append(rec)
-        print(f'{fallback}: {n_spans} spans, {len(by_trace)} traces, {units} units', file=sys.stderr)
+        print(f'{fallback}: {n_spans} spans, {n_traces} traces, {units} units', file=sys.stderr)
     if not records:
         sys.exit(f'no units found: no span is named {args.unit!r}' if args.unit else 'no units found')
     root_names = set(unit_names)
@@ -373,17 +383,17 @@ def build(args):
         raise ValueError('Multiple root span names; choose --unit: ' + ', '.join(sorted(root_names)))
     runs = list(dict.fromkeys(r['dataset'] for r in records + failures))
     unit = args.unit or unit_names.most_common(1)[0][0]
-    write_bundle(args, unit, records, failures, runs)
+    return unit, records, failures, runs
 
 
-def write_bundle(args, unit, records, failures, runs):
+def write_bundle(args, unit, records, failures, runs, store):
     out = args.output
     os.makedirs(os.path.join(out, 'data'), exist_ok=True)
-    order = sorted(range(len(records)), key=lambda i: (records[i]['dataset'], records[i]['group'], natural(records[i]['label']), records[i]['trace'], records[i].get('span', '')))
-    records = [records[i] for i in order]
+    records.sort(key=lambda r: (r['dataset'], r['group'], natural(r['label']), r['trace'], r['span']))
 
-    # Start times are kept relative to the earliest unit, in milliseconds, so they stay exact in JavaScript.
-    epoch = min((r['start_ns'] for r in records), default=0)
+    # Store only whole milliseconds in the epoch. Keep the remainder in
+    # each relative offset so even the earliest start retains its nanoseconds.
+    epoch = min((r['start_ns'] for r in records), default=0) // 1_000_000 * 1_000_000
     units = []
     for i, r in enumerate(records):
         units.append({
@@ -395,16 +405,16 @@ def write_bundle(args, unit, records, failures, runs):
 
     # Asynchronous spans, other than a unit's root, go to a track per name, as Perfetto puts them, and within it to
     # lanes across all units: each takes the lowest lane free when it starts, so two share a lane only when they do
-    # not overlap. Times are (run, microseconds), as runs are shown one after another. Tracks are ordered by where in
+    # not overlap. Times are (run, nanoseconds), as runs are shown one after another. Tracks are ordered by where in
     # a unit their spans usually start.
     run_index = {name: k for k, name in enumerate(runs)}
     flows, offsets = defaultdict(list), defaultdict(list)
     for i, r in enumerate(records):
-        run, base = run_index[r['dataset']], (r['start_ns'] - epoch) // 1000
-        for row, (name, parent, start, dur, flags) in enumerate(r['tree']):
-            if parent >= 0 and flags & 1:
-                flows[name].append(((run, base + start), (run, base + start + dur), i, row))
-                offsets[name].append(start)
+        run, base = run_index[r['dataset']], r['start_ns'] - epoch
+        for row, name, start, dur in r.pop('flows'):
+            start_ns = base + round(start * 1000)
+            flows[name].append(((run, start_ns), (run, start_ns + round(dur * 1000)), i, row))
+            offsets[name].append(start)
     lane_of, tracks = {}, []
     for name in sorted(flows, key=lambda n: (sorted(offsets[n])[len(offsets[n]) // 2], n)):
         busy, free, lanes = [], [], 0
@@ -418,6 +428,7 @@ def write_bundle(args, unit, records, failures, runs):
         tracks.append({'name': name, 'lanes': lanes})
     if tracks:
         print(f'{sum(len(f) for f in flows.values())} asynchronous spans in tracks ' + ', '.join(f"{t['name']} ({t['lanes']})" for t in tracks), file=sys.stderr)
+    del flows, offsets
 
     # The runs in the order given, each with when it started and its label.
     labels = dict(n.split('=', 1) for n in args.run_label)
@@ -462,28 +473,43 @@ def write_bundle(args, unit, records, failures, runs):
         trees = []
         for i, r in enumerate(records[k:k + CHUNK], k):
             rows = []
-            for row, (name, parent, start, dur, flags) in enumerate(r['tree']):
+            tree, links = store.read(r['block'])
+            for row, (name, parent, start, dur, flags) in enumerate(tree):
                 if name not in chunk_index:
                     chunk_index[name] = len(chunk_names)
                     chunk_names.append(name)
                 # Low bits retain flow/error/causal flags; bits 10+ store the separate-flow lane.
                 rows += [chunk_index[name], parent, start, dur, flags | (lane_of.get((i, row), 0) << 10)]
-            index = timeline_index(r['tree'], units[i]['ms'], track_ids, lane_of, i)
-            trees.append({'rows': rows, 'timeline': index, 'links': r.get('links', []), 'text': r.get('text', '')})
+            index = timeline_index(tree, units[i]['ms'], track_ids, lane_of, i)
+            trees.append({'rows': rows, 'timeline': index, 'links': links, 'text': r.get('text', '')})
         with open(os.path.join(out, 'data', f'trees-{k // CHUNK:04d}.js'), 'w') as f:
             f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k // CHUNK}]=')
-            json.dump({'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees}, f, separators=(',', ':'))
+            f.write(json.dumps({'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees}, separators=(',', ':')))
             f.write(';\n')
 
     write_page(out, split_data=args.split_data, output=getattr(args, 'html_output', None))
     print(f"{len(records)} units of {unit}, {len(failures)} failed -> {getattr(args, 'html_output', None) or out + '/index.html'}", file=sys.stderr)
 
 
+def embedded_chunks(data):
+    """Encode one chunk at a time. Ignore stale chunks from earlier conversions."""
+    summary = json.loads((data / 'summary.js').read_text().split('=', 1)[1].rstrip().rstrip(';'))
+    count = max((u['k'] for u in summary['units']), default=-1) + 1
+    del summary
+    for k in range(count):
+        path = data / f'trees-{k:04d}.js'
+        _, marker, payload = path.read_bytes().partition(b']=')
+        if not marker or not payload.strip():
+            raise ValueError(f'Invalid span chunk in {path}')
+        compressed = gzip.compress(payload.rstrip(b'; \t\r\n'), compresslevel=6, mtime=0)
+        encoded = base64.b64encode(compressed).decode('ascii')
+        yield f'<script type="application/octet-stream" data-chunk="{k}" data-gzip>\n{encoded}</script>\n'
+
+
 def write_page(out, split_data=False, output=None):
-    """Inline code, styles and (by default) every data chunk. No network required."""
+    """Stream code, styles and data to an atomic, self-contained report."""
     web = Path(HERE) / 'web'
     page = (web / 'index.html').read_text()
-    data = Path(out) / 'data'
 
     def script(code, marker=''):
         code = re.sub(r'</(script)', r'<\\/\1', code, flags=re.I)
@@ -495,27 +521,25 @@ def write_page(out, split_data=False, output=None):
             return match[0] if split_data else script((Path(out) / src).read_text())
         return script((web / src).read_text(), f' data-v="{src[:-3]}"')
 
-    css = (web / 'app.css').read_text()
-    page = page.replace('<link rel="stylesheet" href="app.css">', f'<style data-v>\n{css}</style>')
-    if not split_data:
-        summary = json.loads((data / 'summary.js').read_text().split('=', 1)[1].rstrip().rstrip(';'))
-        count = max((u['k'] for u in summary['units']), default=-1) + 1
-        chunks = '\n'.join(script(base64.b64encode(gzip.compress(
-            (data / f'trees-{k:04d}.js').read_text().split(']=', 1)[1].rstrip().rstrip(';').encode(),
-            compresslevel=6, mtime=0)).decode(),
-            f' type="application/octet-stream" data-chunk="{k}" data-gzip') for k in range(count))
-        page = page.replace('<script src="core.js"></script>', chunks + '\n<script src="core.js"></script>')
-    page = re.sub(r'<script src="([^"]+)"></script>', inline, page)
+    page = re.sub(r'<link rel="stylesheet" href="([^"]+)">',
+                  lambda m: f'<style data-v>\n{(web / m[1]).read_text()}</style>', page)
     target = Path(output) if output else Path(out) / 'index.html'
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=target.parent, delete=False, encoding='utf-8') as f:
-        temporary = Path(f.name)
-        try:
-            f.write(page)
-            f.close()
-            temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
+    f = tempfile.NamedTemporaryFile('w', dir=target.parent, delete=False, encoding='utf-8')
+    temporary = Path(f.name)
+    try:
+        with f:
+            pos = 0
+            for match in re.finditer(r'<script src="([^"]+)"></script>', page):
+                f.write(page[pos:match.start()])
+                if match[1] == 'core.js' and not split_data:
+                    f.writelines(embedded_chunks(Path(out) / 'data'))
+                f.write(inline(match))
+                pos = match.end()
+            f.write(page[pos:])
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def natural(s):

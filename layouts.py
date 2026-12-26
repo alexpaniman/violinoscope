@@ -89,7 +89,8 @@ def validate_tree(unit, state):
         if set(n) - {'id', 'span', 'group', 'name', 'children', 'open', 'hidden', 'rest', 'restIndex', 'scope', 'sources', 'color'}:
             raise ValueError('Unexpected layout state')
         identity = n.get('id')
-        if not isinstance(identity, str) or not identity or identity in ids or identity == '~two' or identity.startswith(('~rest:', '~pick:')):
+        if (not isinstance(identity, str) or not identity or identity in ids or identity == '~two'
+                or (identity == '_all' and identity != unit) or identity.startswith(('~rest:', '~pick:'))):
             raise ValueError('Duplicate or invalid violin identity')
         ids.add(identity)
         if sum(k in n for k in ('span', 'group')) != 1 or not isinstance(n.get('span', n.get('group')), str) or not n.get('span', n.get('group')):
@@ -115,13 +116,17 @@ def validate_tree(unit, state):
         children = n.get('children')
         if not isinstance(children, list):
             raise ValueError('A violin needs a child list')
-        names = set()
+        names, sources = set(), set()
         for child in children:
-            if isinstance(child, dict) and 'span' in child:
+            node(child, depth + 1)
+            if 'span' in child:
                 if child['span'] in names:
                     raise ValueError('This span is already at this level')
                 names.add(child['span'])
-            node(child, depth + 1)
+                selected = child.get('sources', [child['span']])
+                if sources.intersection(selected):
+                    raise ValueError('Two violins at this level select the same source')
+                sources.update(selected)
         if 'scope' in n:
             def frontier(child):
                 return child.get('sources', [child['span']]) if 'span' in child else sum((frontier(c) for c in child['children']), [])

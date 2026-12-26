@@ -73,6 +73,9 @@ class LayoutValidation(unittest.TestCase):
               'projections':[{'span':'A','rest':True}]}
         import copy
         cases=[good]
+        for child in ({'id':'b','span':'Alias','sources':['A','B']}, {'id':'_all','span':'B'}):
+            cases.append({**good,'version':5,'tree':{'id':'R','span':'R','children':[{'id':'a','span':'A'},child]},
+                          'projections':[]})
         for update in ({'span':'R','group':False},{'span':'R','cuts':[]},{'span':'R','hidden':True},
                        {'span':'R','children':[{'span':'A'},{'span':'A'}]}, {'group':'R'}):
             doc=copy.deepcopy(good);doc['tree']=update;cases.append(doc)
