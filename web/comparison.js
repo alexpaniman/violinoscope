@@ -101,7 +101,7 @@
     if (pathCache) return pathCache;
     const root=async=>({depth:-1,async,kids:new Map(),part:-1});
     const nodes=[root(false)], tracks=new Map();
-    const {child,recorded}=X.profile.callIndex(nodes,(parent,name)=>({
+    const {calls,recorded}=X.profile.callIndex(nodes,(parent,name)=>({
       name,depth:nodes[parent].depth+1,async:nodes[parent].async,part:-1,
       weight:0,value:accumulator(),slot:-1,derived:false
     }));
@@ -149,12 +149,10 @@
           continue;
         }
         // Split asynchronous flows before summing repeated calls per run.
-        const times=new Map(), parents=[];
-        X.eachSpan(i,(span,r)=>{
-          const parent=span.flowStart ? track(span.name) : span.parent<0 ? 0 : parents[span.parent];
-          const k=parents[r]=child(parent,span.name);
-          if (span.derived) nodes[k].derived=true;
-          times.set(k,(times.get(k) || 0)+span.dur);
+        const raw=X.rawSpans(i), times=new Map();
+        yield* calls(i,raw,track,(k,r)=>{
+          if (raw.tree.derived?.[r]) nodes[k].derived=true;
+          times.set(k,(times.get(k) || 0)+raw.flat[5*r+3]/1000);
         });
         for (const [k,time] of times) observe(k,time,right,single);
       }

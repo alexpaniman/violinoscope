@@ -54,7 +54,7 @@ function fixture(extra = {}) {
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/overlap.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/trace-index.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/phase-colors.js`, 'utf8'), context);
-  X.rawSpans = i => ({flat:trees[i].rows,flow:X.traceFlows(trees[i])});
+  X.rawSpans = i => ({tree:trees[i],names,flat:trees[i].rows,flow:X.traceFlows(trees[i])});
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/measurements.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/scenario.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/selector-preview.js`, 'utf8'), context);

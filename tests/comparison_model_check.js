@@ -14,12 +14,7 @@ for (const matched of [true,false]) {
   const {X,T}=fixture({names,trees});
   X.S.sel=null;
   for (const u of X.data.units) u.match=matched ? 'common' : null;
-  Object.assign(X,{on(){},unitsInView:()=>({left:[0,1],right:[2,3]}),viewKey:()=>'',sideNames:k=>k,
-    eachSpan(i,visit) {
-      const {rows}=trees[i],flow=X.traceFlows(trees[i]);
-      for (let r=0;r<rows.length/5;r++)
-        visit({name:names[rows[5*r]],parent:rows[5*r+1],dur:rows[5*r+3]/1000,flowStart:flow.start[r]},r);
-    }});
+  Object.assign(X,{on(){},unitsInView:()=>({left:[0,1],right:[2,3]}),viewKey:()=>'',sideNames:k=>k});
   for (const file of ['profile','comparison']) vm.runInNewContext(
     fs.readFileSync(`${__dirname}/../web/${file}.js`,'utf8'),{window:{TX:X}});
   assert.ok(T.pathsOf(0).nestedFlow && !T.pathsOf(1).nestedFlow);

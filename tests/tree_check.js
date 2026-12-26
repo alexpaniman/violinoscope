@@ -258,6 +258,19 @@ test('repeated overlapping calls retain counts without duplicating interval owne
   near(p.total[1],2*n/1000);
   T.check();
 });
+test('a large mixed unit counts repeated synchronous and independent calls separately',()=>{
+  const n=66000, rows=[0,-1,0,n,0];
+  for (let r=0;r<n;r++) rows.push(1,0,r,1,r%2);
+  const {T,X}=fixture({names:['Compile','work'],rows});
+  const [main]=T.add([pick('work')],T.rootKey()), [copy]=T.add([pick('work')],X.ROOT2);
+  const count=id=>X.data.measuredColumns[X.data.columnIndex.get(id)].count[0];
+  assert.equal(count(main),n/2);
+  assert.equal(count(copy),n);
+  assert.ok(T.availability(main)[0] && T.availability(copy)[0]);
+  near(T.msOf(main)[0],n/2000);
+  near(T.msOf(copy)[0],n/1000);
+  T.check();
+});
 test('distinct overlapping calls share a timeline of priority ranges across edits and previews',()=>{
   const n=12000, mid=n/2, rows=[0,-1,0,2*n,0], names=['Compile'];
   for (let i=0;i<n;i++) rows.push(names.push('call'+i)-1,0,i,n,0);

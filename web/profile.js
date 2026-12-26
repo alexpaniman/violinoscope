@@ -10,6 +10,22 @@
     for (const [part,us] of source) target.set(part,(target.get(part)||0)+us);
   }
 
+  // A sample can contain many frames at precisely the same time. For a
+  // main-flow call the raw and clipped endpoints determine the complete
+  // attribution. Independent calls also depend on their projection route.
+  // The returned map is scratch, consumed before advancing to the next row.
+  function attribution(i,raw) {
+    const {flat,flow}=raw, mix=new Map(), colors=X.layout.colors;
+    let last=-1;
+    return r=>{
+      if (last>=0 && flow.main[r] && flat[5*r+2]===flat[5*last+2] && flat[5*r+3]===flat[5*last+3] &&
+          flow.lo[r]===flow.lo[last] && flow.hi[r]===flow.hi[last]) return mix;
+      last=flow.main[r] ? r : -1;
+      mix.clear();
+      return colors.accumulate(mix,i,r,raw);
+    };
+  }
+
   // These sums depend only on recording paths and the filtered set of units.
   // Keep the first-seen order (parents precede children), and the number of
   // observations separately from duration so recorded zeroes survive.
@@ -74,7 +90,26 @@
       const path=X.layout.path(id);
       return byPath[id]=child(path.parent<0 ? 0 : byPath[path.parent],path.name,undefined,id);
     }
-    return {child,recorded};
+    // Regular calls already have a unique ID per parent and name, even
+    // in a unit with overlaps. Separate tracks merge relative to their
+    // own root, so only those rows need a per-occurrence parent lookup.
+    function* calls(i,raw,track,visit) {
+      const {flat,flow,names}=raw, n=flat.length/5;
+      const parents=flow.asyncRows.length ? new Uint32Array(n) : null;
+      for (let r=0;r<n;r++) {
+        if (r && !(r&8191)) yield;
+        const id=X.layout.pathOfRow(i,r);
+        if (!flow.root[r]) {
+          visit(recorded(id),r);
+          continue;
+        }
+        const name=names[flat[5*r]];
+        const parent=flow.start[r] ? track(name,r) : parents[flat[5*r+1]];
+        parents[r]=child(parent,name,X.layout.partOfRow(i,r),id);
+        visit(parents[r],r);
+      }
+    }
+    return {recorded,calls};
   }
 
   // Most synchronous leaves have a single owner. Delay allocating a
@@ -111,7 +146,7 @@
     const roots = X.TRACKS.map((_,k) => 1+k);
     const nodes = [0,...roots].map(k => ({name:'', part:-1, parent:-1, depth:-1, async:k>0,
       kids:new Map(), dur:0, n:0, self:0, path:k ? '~'+k : ''}));
-    const {child,recorded}=callIndex(nodes,(parent,name,part,id)=>{
+    const {calls,recorded}=callIndex(nodes,(parent,name,part,id)=>{
       const node=new Call(name,part ?? X.layout.partOfPath(id),parent,nodes[parent],id);
       if (part===undefined) node.ownPart=X.layout.colors.mainPart(X.layout.path(id).selfPattern);
       return node;
@@ -164,15 +199,16 @@
     // Attribute each interval exactly, after the disjoint sums are complete.
     let work=0;
     for (const i of remaining) {
-      const raw=X.rawSpans(i), map=new Int32Array(raw.flat.length/5);
-      if ((work+=map.length)>=8192) {work=0;yield;}
-      X.eachSpan(i,(s,r) => {
-        const p=s.flowStart ? 1+s.track : s.parent<0 ? 0 : map[s.parent];
-        const node=nodes[map[r]=child(p,s.name,s.part,X.layout.pathOfRow(i,r))];
-        node.dur+=s.dur;
-        node.self+=s.self;
-        if (!s.derived) node.n++;
-        X.layout.colors.accumulate(node.mix,i,r,raw);
+      const raw=X.rawSpans(i), {tree,flat,flow}=raw;
+      if ((work+=flat.length/5)>=8192) {work=0;yield;}
+      const track=(name,r)=>1+X.trackIndex.get(tree.tracks?.[r] ?? name);
+      const mix=attribution(i,raw);
+      yield* calls(i,raw,track,(k,r)=>{
+        const node=nodes[k];
+        node.dur+=flat[5*r+3]/1000;
+        node.self+=flow.selfUs[r]/1000;
+        if (!tree.derived?.[r]) node.n++;
+        for (const [part,us] of mix(r)) node.contribute(part,us);
       });
     }
     for (const root of [0,...roots]) for (const k of nodes[root].kids.values()) nodes[root].dur+=nodes[k].dur;
@@ -291,7 +327,7 @@
     function child(parent,name,part) {
       const known=parent.kids.get(name);
       if (known!==undefined) return nodes[known];
-      const node={name,part,depth:parent.depth+1,dur:0,self:0,n:0,flowN:0,kids:new Map()};
+      const node={id:nodes.length,name,part,depth:parent.depth+1,dur:0,self:0,n:0,flowN:0,kids:new Map()};
       parent.kids.set(name,nodes.length);
       nodes.push(node);
       return node;
@@ -361,19 +397,21 @@
       if ((work+=raw.flat.length)>=40960) {work=0;yield;}
       if (nameId < 0) continue;
       const {flat:f,flow,names} = raw, rows = f.length/5;
+      const mix=attribution(i,raw), at=new Uint32Array(rows);
       const parent = r=>f[r*5+1], nm = r=>names[f[r*5]], part = r=>X.layout.partOfRow(i,r);
       for (let r = 0; r < rows; r++) {
+        if (r && !(r&8191)) yield;
         if (f[r*5] !== nameId) continue;
         let inner = false;
         for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r] && !inner; p = parent(p)) inner = f[p*5] === nameId;
         if (inner) continue;
         const dur = f[r*5+3]/1000, async = flow.root[r] > 0;
         callers.part = callees.part = part(r);
-        const attribution=X.layout.colors.accumulate(new Map(),i,r,raw);
+        const parts=mix(r);
         let c=callers;
         for (let q=r;;) {
           count(c,dur,flow.selfUs[r]/1000,async,raw.tree.derived?.[r]);
-          addMix(c.mix ||= new Map(),attribution);
+          addMix(c.mix ||= new Map(),parts);
           q=parent(q);
           if (q<0 || flow.root[q]!==flow.root[r]) break;
           c=up.child(c,nm(q),part(q));
@@ -381,9 +419,10 @@
         const origin = parent(flow.root[r]);
         if (origin >= 0) origins.add(nm(origin));
         count(callees,dur,flow.selfUs[r]/1000,async,raw.tree.derived?.[r]);
-        addMix(callees.mix ||= new Map(),attribution);
-        const at = new Map([[r, callees]]);
+        addMix(callees.mix ||= new Map(),parts);
+        at[r]=callees.id;
         for (let q = r + 1; q < rows && parent(q) >= r; q++) {
+          if (!(q&8191)) yield;
           let d;
           if (flow.start[q]) {
             const pathNames = [];
@@ -391,10 +430,10 @@
             const path = JSON.stringify(pathNames.reverse());
             if (!flows.has(path)) flows.set(path,down.root(nm(q),part(q)));
             d = flows.get(path);
-          } else d = down.child(at.get(parent(q)), nm(q), part(q));
+          } else d = down.child(down.nodes[at[parent(q)]], nm(q), part(q));
           count(d,f[q*5+3]/1000,flow.selfUs[q]/1000,flow.root[q]>0,raw.tree.derived?.[q]);
-          X.layout.colors.accumulate(d.mix ||= new Map(),i,q,raw);
-          at.set(q, d);
+          addMix(d.mix ||= new Map(),mix(q));
+          at[q]=d.id;
         }
       }
     }

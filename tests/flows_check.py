@@ -205,11 +205,12 @@ async def main():
             })""")
             actual = await page.evaluate('''() => {
               const T=TX.layout,root=T.rootKey(),pick=n=>'~pick:'+encodeURIComponent(n),phase=T.add([pick('Annotate IO')],root)[0],join=T.add([pick('Await table metadata')],phase)[0],copy=T.copyOver(join);window.flowTest={phase,join};
-              const rows=[]; TX.eachSpan(0,s=>rows.push({...s}));
-              const request=rows.find(s=>s.name==='Resolve'), child=rows.find(s=>s.name==='Decode');
+              const {flat,names,flow}=TX.rawSpans(0);
+              const request=flow.asyncRows.find(r=>names[flat[5*r]]==='Resolve');
+              const child=flow.asyncRows.find(r=>names[flat[5*r]]==='Decode');
               return {join:T.msOf(join)[0],copy:T.msOf(copy)[0],phase:T.msOf(phase)[0],
-                sameFlow:request.flowRoot===child.flowRoot&&request.track===child.track&&request.lane===child.lane,
-                childDepth:child.flowDepth,childStartsFlow:child.flowStart,
+                sameFlow:flow.root[request]===request&&flow.root[child]===request,
+                childDepth:flow.depth[child],childStartsFlow:!!flow.start[child],
                 bad:T.candidates(TX.ROOT2,'Await without').length===1,
                 main:TX.data.columns.filter(c=>!c.second).map(c=>c.label)};
             }''')

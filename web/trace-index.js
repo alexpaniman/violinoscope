@@ -308,6 +308,23 @@
         return true;
       };
     }
+    // A single independent call prevents using the plain path counts.
+    // If a large unit repeats most paths, count its distinct routes once
+    // for the picker, presence masks and all subsequent layout edits.
+    function* routeTotals(rows) {
+      const counts=new Uint32Array(routes.length), keys=[];
+      for (let j=0;j<rows.length;j++) {
+        if (j && !(j&65535)) yield;
+        const r=rows[j];
+        if (!counts[r]++) keys.push(r);
+      }
+      const ids=Uint32Array.from(keys), cnt=new Uint32Array(ids.length);
+      for (let j=0;j<ids.length;j++) {
+        if (j && !(j&65535)) yield;
+        cnt[j]=counts[ids[j]];
+      }
+      return {ids,cnt};
+    }
     function* addSteps(i, tree, names, reuse) {
       const flow = yield* X.traceFlowSteps(tree);
       if (reuse && (yield* reuse(i,tree,names,flow))) return true;
@@ -350,6 +367,7 @@
       const plain=stacked && !flow.asyncRows.length && !tree.derived;
       const totals=yield* summarize(rows,flow,rowPath,tree.derived,ordered,plain);
       const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,...totals};
+      if (!plain && n>=65536 && totals.ids.length*2<n) unit.routeTotals=yield* routeTotals(rowRoute);
       if (stacked) {
         unit.projectionSlices = unit.slices = yield* stackSlices(rows,flow,rowRoute,gap);
       } else {
@@ -366,6 +384,9 @@
     function eachRoute(unit, visit) {
       if (unit.nestedFlow) {
         for (let j=0; j<unit.ids.length; j++) visit(mainRoutes[unit.ids[j]],unit.cnt[j]);
+      } else if (unit.routeTotals) {
+        const {ids,cnt}=unit.routeTotals;
+        for (let j=0;j<ids.length;j++) visit(ids[j],cnt[j]);
       } else {
         for (const r of unit.rowRoute) visit(r,1);
       }
@@ -437,7 +458,7 @@
               if (ids) ids[--ends[r]]=i; else ends[r]++;
             }
           } else {
-            for (const r of u.rowRoute) if (last[r]!==i+1) {
+            for (const r of u.routeTotals?.ids || u.rowRoute) if (last[r]!==i+1) {
               last[r]=i+1;
               if (ids) ids[--ends[r]]=i; else ends[r]++;
             }

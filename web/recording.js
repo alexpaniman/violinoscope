@@ -139,21 +139,4 @@
     }
     trackDepths[unit] = depths;
   }
-  X.eachSpan = (unit, visit) => {
-    const raw = X.rawSpans(unit);
-    if (!raw) return;
-    const {flat:f, names, flow} = raw, s = {};
-    for (let r = 0; r < f.length / 5; r++) {
-      const fr = flow.root[r];
-      s.derived = !!raw.tree.derived?.[r];
-      s.name = names[f[r * 5]]; s.parent = f[r * 5 + 1];
-      s.start = f[r * 5 + 2] / 1000; s.dur = f[r * 5 + 3] / 1000;
-      s.self = flow.selfUs[r] / 1000;
-      s.part = X.layout.partOfRow(unit, r); s.flowStart = !!flow.start[r];
-      s.flowRoot = fr; s.flowDepth = flow.depth[r];
-      s.track = fr > 0 ? trackIndex.get(raw.tree.tracks?.[fr] ?? names[f[fr * 5]]) : -1;
-      s.lane = fr > 0 ? f[fr * 5 + 4] >>> 10 : -1;
-      visit(s, r);
-    }
-  };
 })();

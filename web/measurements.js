@@ -124,6 +124,7 @@
         // Sorted synchronous calls already give the exact union. A parent
         // with thousands of children still contributes just one interval.
         for (let j=0;j<rowRoute.length;j++) {
+          if (j && !(j&65535)) yield;
           for (let k=byRoute.head[rowRoute[j]];k;k=byRoute.next[k]) {
             const d=byRoute.columns[k].details[0];
             append(d.iv[i] ||= [],nestedFlow.lo[j],nestedFlow.hi[j]);
@@ -133,6 +134,7 @@
       } else {
         const slices=u.projectionSlices;
         for (let j=0;j<slices.length;j+=3) {
+          if (j && !(j&65535)) yield;
           const p=slices[j+2];
           for (let k=byPattern.head[p];k;k=byPattern.next[k]) {
             const d=byPattern.columns[k].details[0];
@@ -210,6 +212,7 @@
         owned.fill(null);
         const slices=main ? u.slices : u.projectionSlices;
         for (let j=0; j<slices.length; j+=3) {
+          if (j && !(j&65535)) yield;
           const p=slices[j+2], k=ownedPatterns[p];
           if (k<0) continue;
           if (own[k]) append(owned[k] ||= [],slices[j],slices[j+1]);
