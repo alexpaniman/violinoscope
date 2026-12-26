@@ -33,6 +33,8 @@ def fixture(folder):
             events.append(dict(ph='B', name='Request', tid=i, ts=start))
             if duration:
                 events.append(dict(ph='X', name='Stage', tid=i, ts=start+1, dur=duration*100))
+            if duration in (10,30,100):
+                events.append(dict(ph='X',name='Optional',tid=i,ts=start+duration*200,dur=duration*200))
             events.append(dict(ph='E', tid=i, ts=i*200000+duration*1000))
         (folder/name).write_text(json.dumps(events))
         inputs.append(dict(id=group, path=name))
@@ -74,6 +76,29 @@ async def point_layers(page):
     }""")
     assert results == dict(reused=True, disabled=True, atExport=[10, 30, 50], after=[10, 30, 50],
                            stale=0, all=[10, 30, 50, 100, 160]), results
+
+
+async def phase_details(page):
+    observed=await page.evaluate("""()=>{
+      const {S,layout}=TX;
+      const [id]=layout.add(['~pick:Optional']);
+      TX.openCard(id,{left:150});
+      const card=document.querySelector('#card-pop');
+      const summary=()=>({
+        totals:[...card.querySelectorAll('.totals > span[title]')].map(e=>[e.title,e.textContent]),
+        share:card.querySelector('.member .pct').textContent,
+        dots:[...card.querySelectorAll('.card-chart path[stroke-linecap]')]
+          .reduce((n,p)=>n+p.getAttribute('d').split('M').length-1,0),
+      });
+      const filled=summary(), sides=S.side;
+      S.side={A:'marker',B:'rightOutlines'}; TX.render();
+      const other=summary();
+      S.side=sides;TX.panel.closeCard();layout.undo();
+      return {filled,other};
+    }""")
+    expected=dict(totals=[['A · 1 of 3 observed','20 ms · 20%'],['B · 2 of 3 observed','8.0 ms · 20%']],
+                  share='20%',dots=3)
+    assert observed==dict(filled=expected,other=expected),observed
 
 
 async def transitions(page):
@@ -205,6 +230,7 @@ async def main():
             await page.goto(url)
             await page.wait_for_function('window.TX?.violins?.G && TX.layout.ready')
             await point_layers(page)
+            await phase_details(page)
             await transitions(page)
             for seed in range(6):
                 await random_workflow(page, seed)

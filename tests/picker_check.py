@@ -429,6 +429,18 @@ async def main():
             await pending_lookup(page)
             await pending_add(page)
             await picker_observations(page)
+            # Missing on A and a real zero on B must stay distinct in the
+            # phase card as well as the picker, table and violin distribution.
+            totals=await page.evaluate("""()=>{
+              const L=TX.layout;
+              L.fresh();
+              const [id]=L.add(['~pick:Observed%20zero']);
+              TX.openCard(id,{left:80});
+              const values=[...document.querySelectorAll('#card-pop .totals > span[title]')].map(e=>e.textContent);
+              TX.panel.closeCard();
+              return values;
+            }""")
+            assert totals==['N/A','0 ms · 0%'],totals
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')
@@ -528,7 +540,7 @@ async def main():
             assert 'Time stays in Shared' in await scoped.locator('.pct').last.get_attribute('title')
             await page.evaluate("()=>{TX.S.mode='parent';TX.render()}")
             shares=await scoped.locator('.pct').all_text_contents()
-            assert shares==['75%','0.0%'],shares
+            assert shares==['75%','0%'],shares
             await page.evaluate("()=>{TX.S.mode='ms';TX.edit.closeAdd();TX.render()}")
             nested=await page.evaluate("""id=>{
               const [local]=TX.layout.add(['~pick:Shared'],id),author=TX.layout.author;

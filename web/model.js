@@ -2,8 +2,10 @@
 (function () {
   'use strict';
   const R = window.ExplorerRender;
-  const pctLabel = (v) => (v < 0.095 ? (v * 100).toFixed(1) : (v * 100).toFixed(0));
-  const msLabel = (v) => (v <= 0.01 ? '<.01' : v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : v.toFixed(0));
+  // An observed zero, a small positive measurement and a missing value
+  // are three distinct states. Callers handle missing values.
+  const pctLabel = v => v === 0 ? '0' : v > 0 && v < .0005 ? '<0.1' : (v*100).toFixed(v < .095 ? 1 : 0);
+  const msLabel = v => v === 0 ? '0' : v > 0 && v < .01 ? '<.01' : v.toFixed(v < 1 ? 2 : v < 10 ? 1 : 0);
 
   function load(summary) {
     const {meta, units, failures = []} = summary;

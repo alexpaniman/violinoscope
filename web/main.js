@@ -420,7 +420,6 @@
       X.violins.invalidate();
       X.range.invalidate();
       X.render();
-      X.panel.renderCard();
     }
     X.on('scenario', renderScenario);
     X.on('layout', () => {

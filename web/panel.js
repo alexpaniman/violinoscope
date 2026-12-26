@@ -1,12 +1,10 @@
-// The selected unit's chip in the filter row (its name, workload and times, its trace id to copy, and clearing it),
-// and a violin's card: what it is, its name to edit, its share against the unit's time, its runs against its time,
-// the units that spend most in it, what a merged violin is made of, and splitting it up or finding it in Spans.
+// The selected unit's trace chip and the current phase detail card.
 (function () {
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, esc, clamp, n1 } = X;
 
-  let chip, card, anchorLeft, chipHtml;
+  let chip, card, anchorLeft, chipHtml, cardKey;
 
   function init() {
     chip = $('sel-chip'); card = $('card-pop');
@@ -29,8 +27,6 @@
         return;
       }
       if (e.target.closest('[data-close]')) { closeCard(); return; }
-      const unit = e.target.closest('[data-unit]');
-      if (unit) { const i = Number(unit.dataset.unit); if (S.sel === i) X.go('timeline'); else { X.select(i); renderCard(); } return; }
       const level=e.target.closest('[data-unskip]');if(level){X.layout.unskip(level.dataset.unskip);return;}
       const toggle = e.target.closest('[data-made]');
       if (toggle) {
@@ -68,13 +64,12 @@
       if (!act) return;
       const id = S.card;
       if (act.dataset.act === 'hide') { closeCard(); X.layout.hide(id); }
-      else if(act.dataset.act==='delete'){closeCard();X.layout.remove([id]);}
       else if (act.dataset.act === 'reset') { closeCard(); X.layout.fresh(); }
       else if (act.dataset.act === 'saved') { closeCard(); X.layout.reset(); }
       else if (act.dataset.act === 'callers') { const name = X.layout.spanNames(id)[0]; closeCard(); X.spans.pick(name); X.go('profile', 'callers'); }
       else if (act.dataset.act === 'paths') X.setup.findName(X.layout.spanNames(id)[0]);
       else if (act.dataset.act === 'split') { closeCard(); X.layout.ungroup(id); }
-      else if (act.dataset.act === 'rename' || act.dataset.rename !== undefined) {
+      else if (act.dataset.rename !== undefined) {
         const h = card.querySelector('h3');
         h.innerHTML = `<input data-rename aria-label="Name" value="${esc(X.layout.label(id))}">`;
         const input = h.querySelector('input');
@@ -105,14 +100,13 @@
   function finishRename(input, save) {
     input.removeAttribute('data-rename');
     if (save) X.layout.rename(S.card, input.value);
-    // A changed name redraws the card in the layout listener. An unchanged name or Escape also ends the edit.
+    // An unchanged name or Escape also ends the edit.
     if (input.isConnected) renderCard();
   }
 
-  // ---------------------------------------------------------------------------------------------------------
-  // The selected compilation.
-
-  function renderChip() {
+  const keyOfCard=()=>JSON.stringify([S.card,X.layout.version,X.viewKey(),X.T.scheme]);
+  function render() {
+    if (S.card!==null && cardKey!==keyOfCard()) renderCard();
     if (S.sel === null) {
       if (chipHtml) { chip.hidden = true; chip.innerHTML = chipHtml = ''; }
       return;
@@ -122,7 +116,7 @@
       .filter(Boolean).join(' · ');
     chip.hidden = false;
     const html = `<span class="chip" title="${esc(`${u.l}, ${X.groupName(u.g)}: ${times}\n${X.runTitle(X.runOf(i))}`)}">`
-      + `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${esc(u.l)}</b><span>${X.fmtMs(u.ms)}</span></span>`
+      + `${X.glyph(S.side[u.g], T[side])}<b>${esc(u.l)}</b><span>${X.fmtMs(u.ms)}</span></span>`
       + `<button class="chip-x" type="button" data-copy="${esc(u.t)}" title="Copy its trace id, ${esc(u.t)}" aria-label="Copy its trace id">${X.icon('copy',14)}</button>`
       + `<button class="chip-x" type="button" data-clear title="Clear the selection (Esc)" aria-label="Clear the selection">${X.icon('x',14)}</button>`;
     if (html!==chipHtml) chip.innerHTML=chipHtml=html;
@@ -165,16 +159,14 @@
     X.violins.drawHover();
   }
 
-  // Its name to edit and where it sits, with what can be done to it at the top: split up, find its span in Spans, or
-  // for the root, start over. Then its share against the unit's time; its runs against its time, or what they always
-  // are; and what it is made of, its spans, scrolling by itself, when merged or renamed.
+  // The card describes measured time across visible units. It is
+  // independent of what-if settings and the highlighted query.
   function renderCard() {
     if (S.card === null) return;
     const root = S.card === X.ROOT, k = root ? -1 : data.columnIndex.get(S.card);
     if (!root && k === undefined) { closeCard(); return; }
-    const col = root ? { id: X.ROOT, label: X.UNIT } : data.columns[k];
-    const v = X.unitsInView(true);
-    const halves = [['left', v.left], ['right', v.right]].filter(([, u]) => u.length);
+    const col = root ? { id: X.ROOT, label: X.UNIT, root } : {...data.columns[k],base:k};
+    const groups = X.phaseStats.groups().filter(g=>g.units.length);
     const crumbs = [];
     for (let p = root ? -1 : X.parentIdx[k]; p >= 0; p = X.parentIdx[p]) crumbs.unshift(p);
     // Where it sits, with the levels taken out from between, muted: a click puts one back.
@@ -196,21 +188,22 @@
       + (tools.some(Boolean) ? `<div class="card-tools">${tools.join('')}</div>` : '')
       + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button>`
       + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '') + '</div>'
-      + totals(k, halves, root);
+      + totals(col,groups);
     if (root) {
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
       if (name && X.layout.hasName(name)) {
         html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
-          `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} in the path editor">Find in Setup</button></div>`;
+          `<button type="button" class="text-btn small" data-act="paths" title="Find the paths to ${esc(name)} and their durations including child calls">Find in Setup</button></div>`;
       }
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
-      html += shareScatter(k, halves) + runsOf(k, halves, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id, halves));
+      html += shareScatter(k, groups) + runsOf(k, groups, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id));
     }
     card.innerHTML = html;
+    cardKey=keyOfCard();
   }
 
   function colorMenu(id) {
@@ -224,54 +217,60 @@
       + `<div role="group" aria-label="Branch color">${choices.join('')}</div></details>`;
   }
 
-  // Its time summed over the units in view, and its share of theirs summed, per half; the root's, how many units and
-  // their time summed: where the time adds up, which medians don't say.
-  function totals(k, halves, root) {
-    const T = X.T;
-    const parts = halves.map(([hk, u]) => {
-      let all = 0, mine = 0;
-      for (const i of u) { all += data.units[i].ms; if (!root) mine += X.partMs(i, k, true); }
-      const what = root ? `${X.fmtInt(u.length)} · ${X.fmtTotal(all)}` : `${X.fmtTotal(mine)} · ${X.fmtPct(all > 0 ? mine / all : NaN)}`;
-      return `<span title="${esc(X.sideNames(hk))}">${X.glyph(hk, T[hk])}${what}</span>`;
+  function totals(col,groups) {
+    if (!groups.length) return '<p class="runs-line">No units in view.</p>';
+    const parts = groups.map(({key,name,role,units}) => {
+      const {value,count}=X.phaseStats.samples(col,units,'ms','total');
+      const share=col.root ? null : X.phaseStats.samples(col,units,'share','total').value;
+      const what=col.root ? `${X.fmtInt(count)} · ${X.fmtTotal(value)}` :
+        count ? `${X.fmtTotal(value)} · ${X.phaseStats.format(share,'share')}` : 'N/A';
+      const tip=`${name} · ${X.fmtInt(count)} of ${X.fmtInt(units.length)} observed`;
+      return `<span title="${esc(tip)}">${X.glyph(role,X.T[key])}${what}</span>`;
     });
-    const tip = root ? `How many ${X.UNIT} spans are in view, and their time summed` : `Its time summed over the ${X.UNIT} spans in view, and its share of their time summed`;
-    return `<div class="totals" title="${esc(tip)}"><span class="k">In all</span>${parts.join('')}</div>`;
+    const tip = col.root ? 'Visible units and their total duration' : 'Total time and share of unit time where this phase was observed';
+    return `<div class="totals" title="${tip}"><span class="k">Total</span>${parts.join('')}</div>`;
   }
 
-  // Show a scatter plot if at least two counts each occur in 5% of
-  // observed units. Otherwise summarize the most frequent count.
-  function runsOf(k, halves, col) {
-    if (halves.some(([, units])=>X.layout.includesDerived(col.id,units)))
+  // Summarize a typical count only when it represents a majority and
+  // no other count occurs in 5% of observations. Otherwise show the spread.
+  function runsOf(k, groups, col) {
+    if (groups.some(({units})=>X.layout.includesDerived(col.id,units)))
       return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
     const counts = new Map();
-    for (const [, u] of halves) for (const i of u) { const n = data.measuredColumns[k].count[i]; if (n > 0) counts.set(n, (counts.get(n) || 0) + 1); }
+    const calls=data.measuredColumns[k].count;
+    for (const {units} of groups) for (const i of units) {
+      const n=calls[i];
+      if (n>0) counts.set(n,(counts.get(n)||0)+1);
+    }
     const present = [...counts.values()].reduce((a, b) => a + b, 0);
     if (!present) return '';
-    const what = (n) => (col.merged ? (n === 1 ? 'span' : 'spans') : (n === 1 ? 'run' : 'runs'));
-    if ([...counts.values()].filter((m) => m >= 0.05 * present).length >= 2) return runsScatter(k, halves, what(2));
-    const [n, m] = [...counts].sort((a, b) => b[1] - a[1])[0];
-    const units = halves.flatMap(([, u]) => u).filter((i) => data.measuredColumns[k].count[i] === n);
-    const each = n > 1 ? `, ${X.fmtUs(X.median(units.map((i) => X.partMs(i, k, true) / n)))} each` : '';
-    const how = m === present ? 'in each observed unit' : `in ${X.fmtPct(m / present)} of observed units`;
-    return `<p class="runs-line"><b>Runs</b> ${n} ${what(n)} ${how}${each}</p>`;
+    const label=col.merged ? 'Spans' : 'Runs';
+    const [n,m]=[...counts].reduce((best,row)=>row[1]>best[1] ? row : best);
+    if (m<=present*.5 || [...counts].some(([v,c])=>v!==n && c>=present*.05)) {
+      const chart=runsScatter(k,groups,label);
+      if (chart) return chart;
+    }
+    const units=n>1 && X.allInView().filter(i=>calls[i]===n);
+    const each = units ? ` · ${X.fmtUs(X.median(units.map(i=>X.partMs(i,k,true)/n)))} each` : '';
+    const how = m === present ? 'per observed unit' : `in ${X.fmtPct(m / present)} of observed units`;
+    return `<p class="runs-line"><b>${label}</b> ${X.fmtInt(n)} ${how}${each}</p>`;
   }
 
   const typeIcon = () => '<span class="definition-icon" title="Group">⊞</span>';
   let madeOpen = true;
 
-  function madeOf(id, halves) {
+  function madeOf(id) {
     const group = X.layout.isMerged(id), members = X.layout.members(id);
-    const units = halves.flatMap(([, u]) => u).filter(i=>data.units[i].ms>0);
     const rows = members.map(member => {
       const key = esc(member), label = esc(group ? X.layout.label(member) : X.layout.spanName(id));
-      const ms = X.layout.msOf(member);
-      const share = units.length ? units.reduce((sum, i) => sum + ms[i] / data.units[i].ms, 0) / units.length : 0;
+      const col={id:member,times:X.layout.msOf(member)};
+      const share=X.phaseStats.samples(col,X.allInView(),'share','mean').value;
       const hidden = group && X.layout.isHidden(member);
       const name = group
         ? `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
         : `<span class="input-label">${label}</span>`;
       return `<div class="member${hidden ? ' member-hidden' : ''}">${group && X.layout.isMerged(member) ? typeIcon() : ''}${name}`
-        + `<span class="pct">${X.fmtPct(share)}</span>`
+        + `<span class="pct">${X.phaseStats.format(share,'share')}</span>`
         + (group ? `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
           + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button>` : '') + '</div>';
     });
@@ -282,59 +281,75 @@
       + `</div><div class="members" id="card-members">${rows.join('')}</div></section>`;
   }
 
-  // Its share against the unit's time, both halves, one dot per unit: whether it is what makes long units long.
-  function shareScatter(k, halves) {
+  // One SVG stroke per series. Points coinciding after rounding to the
+  // drawing grid share a mark. Repeated traces need no duplicate commands.
+  function scatterMarks(points,xOf,yOf,height) {
+    const stride=height*10+1, series=new Map();
+    for (const [key,x,y] of points) {
+      if (!series.has(key)) series.set(key,new Set());
+      series.get(key).add(Math.round(xOf(x)*10)*stride+Math.round(yOf(y)*10));
+    }
+    const paths=[];
+    for (const [key,marks] of series) {
+      let d='';
+      for (const p of marks) d+='M'+Math.floor(p/stride)/10+' '+(p%stride)/10+'h0';
+      paths.push(`<path d="${d}" stroke="${X.T[key]}" stroke-width="2.6" stroke-opacity="${key==='left' ? .3 : .9}" stroke-linecap="round" fill="none"/>`);
+    }
+    return paths.join('');
+  }
+
+  function shareScatter(k, groups) {
     const T = X.T, W = 320, H = 132, L = 40, Rt = 8, Tp = 6, B = 28;
     const pts = [];
+    const present=X.layout.availability(data.columns[k].id);
     let xmin = Infinity, xmax = -Infinity, ymax = 0;
-    for (const [hk, u] of halves) for (const i of u) {
-      const x = Math.log10(Math.max(data.units[i].ms, 1e-3)), y = data.units[i].ms ? X.partMs(i,k,true)/data.units[i].ms : 0;
+    for (const {key,units} of groups) for (const i of units) {
+      if (!present[i] || !(data.units[i].ms>0)) continue;
+      const x = Math.log10(data.units[i].ms), y = X.partMs(i,k,true)/data.units[i].ms;
       xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymax = Math.max(ymax, y);
-      pts.push([hk, x, y]);
+      pts.push([key, x, y]);
     }
     if (pts.length < 3 || ymax <= 0) return '';
     xmin = Math.floor(xmin); xmax = Math.max(xmin + 1, Math.ceil(xmax));
-    const step = ymax > 1 ? X.niceStep(ymax,4) : ymax > 0.5 ? 0.25 : ymax > 0.2 ? 0.1 : ymax > 0.08 ? 0.05 : ymax > 0.04 ? 0.02 : 0.01;
+    const step = X.niceStep(ymax,4);
     const y1 = Math.ceil(ymax / step) * step;
     const Xp = (x) => L + (x - xmin) / (xmax - xmin) * (W - L - Rt), Yp = (y) => Tp + (1 - y / y1) * (H - Tp - B);
     const out = [`<section class="card-chart"><p class="section-title">Share against ${esc(X.UNIT)} time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Its share of each ${esc(X.UNIT)} span against that span's time">`];
-    for (let y = 0; y <= y1 + 1e-9; y += step) {
+    for (const y of X.gridTicks(0,y1,step)) {
       out.push(`<path d="M${L} ${n1(Yp(y))}H${W - Rt}" stroke="${T.grid}"/>`);
-      out.push(X.txt(L - 6, Yp(y), y ? `${Math.round(y * 100)}%` : '0', { anchor: 'end', base: 'central', fill: T.muted, size: 10.5, tabular: true }));
+      out.push(X.txt(L - 6, Yp(y), y ? `${X.round3(y * 100)}%` : '0', { anchor: 'end', base: 'central', fill: T.muted, size: 10.5, tabular: true }));
     }
-    for (let e = xmin; e <= xmax; e++) {
+    const stride=Math.ceil((xmax-xmin)/5);
+    for (let e = xmin; e <= xmax; e+=stride) {
       out.push(`<path d="M${n1(Xp(e))} ${Tp}V${H - B}" stroke="${T.grid}"/>`);
       out.push(X.txt(Xp(e), H - B + 13, X.decade(10 ** e), { anchor: e === xmax ? 'end' : 'middle', fill: T.muted, size: 10.5, tabular: true }));
     }
     out.push(X.txt((L + W - Rt) / 2, H - 2, `${X.UNIT} time`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
-    for (const hk of ['left', 'right']) {
-      let d = '';
-      for (const [h, x, y] of pts) if (h === hk) d += `M${n1(Xp(x))} ${n1(Yp(y))}h0`;
-      if (d) out.push(`<path d="${d}" stroke="${T[hk]}" stroke-width="2.6" stroke-opacity="${hk === 'right' ? 0.9 : 0.3}" stroke-linecap="round" fill="none"/>`);
-    }
+    out.push(scatterMarks(pts,Xp,Yp,H));
     out.push('</svg></section>');
     return out.join('');
   }
 
-  function runsScatter(k, halves, what) {
+  function runsScatter(k, groups, label) {
     const T = X.T, W = 320, H = 140, L = 46, Rt = 8, Tp = 6, B = 28;
     const pts = [];
     let xmax = 1, ymin = Infinity, ymax = -Infinity;
-    for (const [hk, u] of halves) for (const i of u) {
+    for (const {key,units} of groups) for (const i of units) {
       const n = data.measuredColumns[k].count[i], ms = X.partMs(i,k,true);
       if (n < 1 || ms <= 0) continue;
-      const x = Math.log10(n), y = Math.log10(Math.max(ms, 1e-4));
+      const x = Math.log10(n), y = Math.log10(ms);
       xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
-      pts.push([hk, x, y]);
+      pts.push([key, x, y]);
     }
     if (!pts.length) return '';
     ymin = Math.floor(ymin * 2) / 2; ymax = Math.ceil(ymax * 2) / 2;
     if (ymin===ymax) { ymin-=.5; ymax+=.5; }
     const x1 = Math.max(1, Math.ceil(xmax * 4) / 4);
     const Xp = (x) => L + x / x1 * (W - L - Rt), Yp = (y) => Tp + (ymax - y) / (ymax - ymin) * (H - Tp - B);
-    const out = [`<section class="card-chart"><p class="section-title">Runs against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Runs against time for each ${esc(X.UNIT)} span">`,
+    const out = [`<section class="card-chart"><p class="section-title">${label} against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label} against time for each ${esc(X.UNIT)} span">`,
       `<defs><clipPath id="sc"><rect x="${L}" y="${Tp}" width="${W - L - Rt}" height="${H - Tp - B}"/></clipPath></defs>`];
-    for (let e = Math.ceil(ymin); e <= ymax; e++) {
+    const stride=Math.ceil((ymax-ymin)/6);
+    for (let e = Math.ceil(ymin); e <= ymax; e+=stride) {
       out.push(`<path d="M${L} ${n1(Yp(e))}H${W - Rt}" stroke="${T.grid}"/>`);
       out.push(X.txt(L - 6, Yp(e), X.decade(10 ** e), { anchor: 'end', base: 'central', fill: T.muted, size: 10.5, tabular: true }));
     }
@@ -342,7 +357,7 @@
       out.push(`<path d="M${n1(Xp(e))} ${Tp}V${H - B}" stroke="${T.grid}"/>`);
       out.push(X.txt(Xp(e), H - B + 13, X.fmtInt(10 ** e), { anchor: 'middle', fill: T.muted, size: 10.5, tabular: true }));
     }
-    out.push(X.txt((L + W - Rt) / 2, H - 2, `${what} per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
+    out.push(X.txt((L + W - Rt) / 2, H - 2, `${label.toLowerCase()} per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
     out.push('<g clip-path="url(#sc)">');
     const labels = [];
     for (let e = -4; e <= 2; e++) {
@@ -351,17 +366,13 @@
       out.push(`<path d="M${n1(Xp(0))} ${n1(Yp(ya))}L${n1(Xp(x1))} ${n1(Yp(yb))}" stroke="${T.line}" stroke-dasharray="3 3"/>`);
       const xs = Math.max(0, ymin - ya), ys = ya + xs;
       if (xs > x1 - 0.8 || ys > ymax - 0.3) continue;
-      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${c >= 1 ? `${c} ms` : `${Number((c * 1000).toPrecision(2))} µs`} per run</text>`);
+      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${X.decade(c)} per ${label==='Spans' ? 'span' : 'run'}</text>`);
     }
-    for (const hk of ['left', 'right']) {
-      let d = '';
-      for (const [h, x, y] of pts) if (h === hk) d += `M${n1(Xp(x))} ${n1(Yp(y))}h0`;
-      if (d) out.push(`<path d="${d}" stroke="${T[hk]}" stroke-width="2.6" stroke-opacity="${hk === 'right' ? 0.9 : 0.3}" stroke-linecap="round" fill="none"/>`);
-    }
+    out.push(scatterMarks(pts,Xp,Yp,H));
     out.push('</g>', ...labels, '</svg></section>');
     return out.join('');
   }
 
-  X.panel = { init, render: renderChip, renderCard, placeCard, closeCard };
+  X.panel = { init, render, placeCard, closeCard };
   X.openCard = openCard;
 })();

@@ -133,6 +133,48 @@
     };
   };
 
+  function samples(col, units, mode, stat) {
+    const available = col.root ? null : X.layout.availability(col.id);
+    const denominator = mode==='ms' ? null : X.denominator(col,mode);
+    return summarize(units, mode, stat, i => col.times ? col.times[i] : X.colMs(i,col,true), denominator, available);
+  }
+  function summarize(units, mode, stat, time, denominator, available) {
+    const values = stat === 'median' ? [] : null;
+    let sum = 0, duration = 0, count = 0;
+    for (const i of units) {
+      if (available && !available[i]) continue;
+      const ms = time(i), total = denominator ? denominator(i) : 0;
+      if (denominator && !(total>0)) continue;
+      const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
+      sum += value;
+      duration += total;
+      count++;
+      if (values) values.push(value);
+    }
+    const value = !count ? NaN : values ? X.median(values) : stat === 'mean' ? sum/count :
+      mode !== 'ms' ? (duration ? sum/duration : NaN) : sum;
+    return {value, count};
+  }
+  function format(value, mode) {
+    return Number.isFinite(value) ? mode !== 'ms' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
+  }
+  // Fill roles pool their datasets. Outlines and markers each keep
+  // their own observations, names and colors, even without a fill.
+  function groups() {
+    const view=X.unitsInView(true), result=[];
+    for (const key of ['left','right']) {
+      const name=X.sideNames(key);
+      if (name) result.push({key,role:key,name,units:view[key]});
+    }
+    for (const {id} of X.report.groups()) {
+      const role=S.side[id];
+      if (['marker','leftOutlines','rightOutlines'].includes(role))
+        result.push({key:'dataset:'+id,role,name:X.groupName(id),units:view.outlines.get(id) || view.markers.get(id) || []});
+    }
+    return result;
+  }
+  X.phaseStats = {samples, summarize, format, groups};
+
   // The "When it runs" strips depend on intervals and the units in view,
   // independently of the distribution scale, measure or scenario.
   const occCache = new Map();

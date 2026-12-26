@@ -4,6 +4,13 @@ const X={};
 for(const name of ['tasks','parts'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window:{TX:X}});
 const partition=(...args)=>X.tasks.finish(X.partitionSteps(...args));
+test('duration and share labels distinguish recorded zero from a positive value',()=>{
+  const window={};
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/model.js`,'utf8'),{window});
+  const {pctLabel,msLabel}=window.ExplorerModel;
+  assert.deepEqual([0,1e-8,.01,.25,1,100].map(msLabel),['0','<.01','0.01','0.25','1.0','100']);
+  assert.deepEqual([0,1e-8,.001,.1,1].map(pctLabel),['0','<0.1','0.1','10','100']);
+});
 test('strip occupancy matches a per-bin reference including subpixel edges and clipping',()=>{
   const BINS=23, window={ExplorerRender:{BINS}};
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/model.js`,'utf8'),{window});
