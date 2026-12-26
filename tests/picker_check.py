@@ -245,7 +245,46 @@ async def first_actions(browser,folder,errors):
     subprocess.run([sys.executable,ROOT/'violinoscope.py',*inputs,'--group-by','dataset',
                     '--left','A','--right','B','-o',report],check=True,capture_output=True)
     page=await opened(browser,report.as_uri(),errors)
+    await page.evaluate("""()=>{
+      window.holdSuggestion=(selector='#v-start-main')=>{
+        const {batch}=TX.tasks, schedule=TX.yieldTask;
+        TX.tasks.batch=steps=>steps.next();
+        TX.yieldTask=()=>new Promise(resolve=>window.releaseSuggestion=resolve);
+        try {document.querySelector(selector).click();}
+        finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
+      };
+    }""")
+    initial=await page.evaluate('TX.layouts.current()')
+    for action in ('cancel','escape','dataset','edit'):
+        await page.evaluate('holdSuggestion()')
+        assert await page.inner_text('#v-start-main')=='Cancel suggestion'
+        if action=='cancel':
+            await page.click('#v-start-main')
+        elif action=='escape':
+            await page.keyboard.press('Escape')
+        elif action=='dataset':
+            await page.evaluate("TX.S.side.B='marker';TX.render()")
+        else:
+            await page.evaluate("TX.layout.add(['~pick:A%20task%200000'],TX.ROOT)")
+        await page.evaluate('releaseSuggestion()')
+        await page.wait_for_function('!TX.layouts.suggesting')
+        if action=='edit':
+            assert await page.evaluate('TX.layout.state().main.children.map(n=>n.span)')==['A task 0000']
+            await page.evaluate('TX.layout.undo()')
+        if action=='dataset':
+            await page.evaluate("TX.S.side.B='right';TX.render()")
+        assert await page.evaluate('TX.layouts.current()')==initial
+    await page.click('#layouts')
+    await page.focus('[data-layout-suggest]')
+    await page.evaluate("holdSuggestion('[data-layout-suggest]')")
+    assert await page.locator('[data-layout-suggest]:focus').inner_text()=='Cancel suggestion'
+    await page.keyboard.press('Enter')
+    await page.evaluate('releaseSuggestion()')
+    assert await page.locator('[data-layout-suggest]:focus').inner_text()=='Suggest layout'
+    assert await page.locator('[data-layout-load]').count()==1
+    await page.click('#layouts')
     await page.click('#v-start-main')
+    await page.wait_for_function('!TX.layouts.suggesting')
     names=await page.evaluate('TX.layout.state().main.children.map(n=>n.span)')
     assert names==[f'{side} task {n:04d}' for side in 'AB' for n in range(3)],names
     assert await page.is_hidden('#v-start')
@@ -517,6 +556,7 @@ async def main():
             assert expected['main']['children'] and expected == await page.evaluate("TX.layout.author.suggest()")
             await page.click('#layouts')
             await page.click('[data-layout-suggest]')
+            await page.wait_for_function('!TX.layouts.suggesting')
             assert expected == await page.evaluate("TX.layout.state()")
             await page.locator('[data-layout-load]').first.click()
             assert before == await page.evaluate("TX.layout.state()")

@@ -326,6 +326,7 @@
     document.addEventListener('keydown', (e) => {
       if (document.querySelector('dialog:modal') || e.defaultPrevented) return;
       if (e.key==='Escape' && cancelGesture()) {e.preventDefault();return;}
+      if (e.key==='Escape' && X.layouts.cancelSuggestion()) {e.preventDefault();return;}
       if (S.view==='setup' && X.setup.key(e)) return;
       const typing = e.target.closest('input, select, textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {

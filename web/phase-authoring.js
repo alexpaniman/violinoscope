@@ -339,13 +339,13 @@
         currentValues.set(key,statistics(parent,msOf(id),X.layout.availability(id),null,mode,stat));
       return currentValues.get(key);
     }
-    function suggestedLayout() {
-      const state = suggest(root, paths, units, reference);
+    function* suggestSteps() {
+      const state = yield* suggest(root, paths, units, reference);
       if (!state.main.children.length) return state;
       // A higher selector can own a shared name on a second recorded path.
       // Keep only phases with actual attributed time in the selected cohorts.
       const trial = new V.Tree(root, paths, state),
-        plan = trial.plan(routes),
+        plan = yield* trial.planSteps(routes),
         used = new Set();
       const visited=new Uint8Array(patterns.length);
       const inspect=(p,us)=>{
@@ -355,9 +355,11 @@
         if (r<0) return;
         for (const id of plan.ancestors.get(plan.owners[r]) || []) used.add(id);
       };
+      let work=0;
       for (const side of reference) for (const {i} of side) {
         eachDuration(units[i],true,inspect);
         if (used.size===plan.ancestors.size) return state;
+        if ((work+=units[i].ids.length)>=32768) {work=0;yield;}
       }
       function prune(n) {
         n.children = n.children.filter((child) => used.has(child.id));
@@ -407,25 +409,28 @@
       detail:(parent,route,side)=>scope(parent).detail(route,side),
       forest:(parent,side,query)=>scope(parent).forest(side,query),
       recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
-      preview, current, suggest: suggestedLayout };
+      preview, current, suggestSteps, suggest:()=>X.tasks.finish(suggestSteps()) };
   };
 
   // Score recorded paths on each filled side before choosing a small set of splits.
-  function suggest(root, paths, units, sides) {
+  function* suggest(root, paths, units, sides) {
     if (!sides.some((s) => s.length)) throw Error('Select a dataset to suggest a layout');
     // Path IDs are contiguous. Accumulate scores without allocating an
     // object per path, or a new array for every sibling comparison.
     const scores=new Float64Array(paths.length);
-    const profiles = sides.map((samples) => {
+    const profiles = [];
+    for (const samples of sides) {
       const time=new Float64Array(paths.length), large=new Float64Array(paths.length);
       let total = 0,
         cumulative = 0;
-      const durations = samples.map(({ i, weight }) => ({ us: units[i].L, weight })).sort((a, b) => a.us - b.us);
+      const durations = yield* X.rows.sortSteps(samples.map(({ i, weight }) => ({ us: units[i].L, weight })),(a,b)=>a.us-b.us);
       const slow = durations.find((d) => (cumulative += d.weight) >= 0.9)?.us ?? 0;
+      let work=0;
       for (const { i, weight } of samples) {
         const u = units[i];
         total += u.L * weight;
         for (let k = 0; k < u.ids.length; k++) {
+          if (!(++work&65535)) yield;
           const us = u.mainUs[k];
           if (!us) continue;
           const id = u.ids[k];
@@ -436,16 +441,19 @@
           if (share >= 0.08) large[id] += weight;
         }
       }
-      if (total>0) for (let id=0;id<time.length;id++)
+      if (total>0) for (let id=0;id<time.length;id++) {
+        if (id && !(id&65535)) yield;
         scores[id]=Math.max(scores[id],time[id]/total,large[id]>=.5 ? .1 : 0);
-      return { time, total };
-    });
+      }
+      profiles.push({time,total});
+    }
     const rootPath = paths.find((p) => p.parent < 0 && p.name === root);
     const budget = 22;
     if (sides.every(side=>side.length)) {
       const [left,right]=profiles, scale=Math.max(left.total,right.total,1);
       const delta=Math.max(scale*.01,Math.abs(right.total-left.total));
       for (let id=0;id<scores.length;id++) {
+        if (id && !(id&65535)) yield;
         const change=Math.abs(right.time[id]-left.time[id]);
         if (change>=scale*.005)
           scores[id]=Math.max(scores[id],change/scale,.1*change/delta);

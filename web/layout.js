@@ -322,14 +322,16 @@
       localStorage.setItem(storeKey(), JSON.stringify({ base: saved()?.saved || null, layout: tree.state }));
     } catch (_) {}
   }
-  function load(s) {
-    tree = new V.Tree(rootKey(), paths, V.migrate(rootKey(), s));
+  function replace(next) {
+    tree = next;
     if (X.S) X.S.factors.clear();
     return true;
   }
+  function load(s) {
+    return replace(new V.Tree(rootKey(), paths, V.migrate(rootKey(), s)));
+  }
   function fresh() {
-    tree = new V.Tree(rootKey(), paths);
-    if (X.S) X.S.factors.clear();
+    replace(new V.Tree(rootKey(), paths));
   }
   let recovery = '';
   function* start() {
@@ -484,23 +486,34 @@
   function add(ids, parent) {
     return tree.add(ids, normal(parent || rootKey()));
   }
-  // Measure picker edits against a private tree. Until publication every
+  // Measure edits against a private tree. Until publication every
   // view, undo, and export sees the old tree and its matching measurements.
+  function* measureDraft(draft,action,install) {
+    const revision=version, source=tree;
+    const measured=yield* M.update(draft,index,analysisCache,prior);
+    return ()=>{
+      if (X.layout!==layout || source!==tree || revision!==version)
+        throw Error('The layout changed while preparing violins. Try again.');
+      change(install,action,measured)(draft);
+    };
+  }
+  function* suggestionSteps() {
+    const state=yield* layout.author.suggestSteps();
+    if (!state.main.children.length) return null;
+    const draft=new V.Tree(rootKey(),paths,state);
+    const commit=yield* measureDraft(draft,'load',replace);
+    return {state,commit};
+  }
   function addRoutes(parent,selected,group=false,cancelled) {
     parent=normal(parent);
     const branches=layout.author.selectedBranches(parent,selected);
     if (!branches.length) return;
-    const revision=version, source=tree, draft=new V.Tree(rootKey(),paths,tree.state);
+    const draft=new V.Tree(rootKey(),paths,tree.state);
     const {roots}=draft.addBranches(parent,branches);
     if (group) draft.merge(roots,suggestName(roots,draft));
-    const steps=M.update(draft,index,analysisCache,prior);
-    function publish(measured) {
-      if (cancelled?.()) return;
-      if (X.layout!==layout || source!==tree || revision!==version)
-        throw Error('The layout changed while adding violins. Try again.');
-      change(()=>{tree=draft;},'add',measured)();
-    }
-    if (!cancelled) return publish(X.tasks.finish(steps));
+    const steps=measureDraft(draft,'add',next=>{tree=next;});
+    if (!cancelled) return X.tasks.finish(steps)();
+    const publish=commit=>{if (!cancelled()) commit();};
     const first=X.tasks.batch(steps);
     if (first.done) return publish(first.value);
     return X.tasks.prepare(steps,cancelled,first).then(publish);
@@ -517,7 +530,7 @@
   }
   let sampleKey, samples, author;
   const layout = {
-    indexChunk, includesDerived, partitionOf,
+    indexChunk, includesDerived, partitionOf, suggestionSteps,
     rebuild(aliases) {
       if (!aliases) return install({past,future},index);
       const renamed=index.relabel(aliases);

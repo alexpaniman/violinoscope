@@ -33,11 +33,11 @@
     $('layouts').title=selected()?.name || 'Layouts';
     menuUI?.render();
   }
-  function apply(doc) {
+  function apply(doc,install=()=>X.layout.load(doc.layout)) {
     if(doc.unit!==X.UNIT)throw Error(`This layout is for ${doc.unit}; this page contains ${X.UNIT}`);
     saveCurrent();applying=true;
     try {
-      X.layout.load(doc.layout);
+      install();
       if (active!==doc.id) X.layout.resetHistory();
       X.applyView(doc.view);active=doc.id;X.dropHiddenSelection();X.render();
     }
@@ -50,14 +50,39 @@
     X.layout.resetHistory();
     library.push(doc);active=doc.id;store();render();menuUI.edit(library.length-1);
   }
-  function suggest() {
+  let suggestion=null;
+  const suggestLabel=()=>suggestion ? 'Cancel suggestion' : 'Suggest layout';
+  function pending(job) {
+    suggestion=job;
+    menuUI?.render();
+    X.emit('suggestion',suggestLabel());
+  }
+  function cancelSuggestion() {
+    if (!suggestion) return false;
+    pending(null);
+    return true;
+  }
+  // The chosen preset and comparison can change while a large suggestion
+  // is running. Do not switch presets or save anything until it succeeds.
+  async function suggest() {
+    if (cancelSuggestion()) return;
     try {
-      const layout=X.layout.author.suggest();
-      if(!layout.main.children.length) {X.toast('No child time in this selection. Use the dashed + for separate spans.');return;}
+      const source=X.layout, steps=source.suggestionSteps(), first=X.tasks.batch(steps);
+      let prepared=first.value;
+      if (!first.done) {
+        const key=()=>JSON.stringify([active,X.S.view,X.viewKey(),X.S.sel,X.scenarioKey(),source.version]);
+        const job={key:key()}, stale=()=>X.layout!==source || job.key!==key();
+        pending(job);
+        try {
+          prepared=await X.tasks.prepare(steps,()=>suggestion!==job || stale(),first);
+          if (suggestion!==job || stale()) return;
+        } finally {if (suggestion===job) pending(null);}
+      }
+      if (!prepared) {X.toast('No child time in this selection. Use the dashed + for separate spans.');return;}
       let name='Suggested layout', n=2;
       while(library.some(d=>d.name===name))name='Suggested layout '+n++;
-      const doc={id:newId(),unit:X.UNIT,name,layout,view:X.readView()};
-      apply(doc);
+      const doc={id:newId(),unit:X.UNIT,name,layout:prepared.state,view:X.readView()};
+      apply(doc,prepared.commit);
       library.push(doc);
       store();render();
       X.toast('Created '+name);
@@ -115,7 +140,7 @@
       reorder, actions:()=>[
         ['clear','trash-2','Clear layout',()=>X.layout.fresh()],
         ['new','plus','Save as a new layout',create],
-        ['suggest','panels-top-left','Suggest layout',suggest,true],
+        ['suggest',suggestion ? 'x' : 'panels-top-left',suggestLabel(),suggest,true],
         ['import','clipboard-paste','Paste layout · Shift-click to open a file',e=>paste(e.shiftKey)],
         ['export','clipboard-copy','Copy layout · Shift-click to download a file',e=>copy(e.shiftKey)]],
       note:()=>{
@@ -175,5 +200,6 @@
     };
     X.on('layout',ready);ready();
   }
-  X.layouts={init,current,suggest,saveView,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
+  X.layouts={init,current,suggest,suggestLabel,cancelSuggestion,get suggesting(){return !!suggestion;},
+    saveView,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
 })();

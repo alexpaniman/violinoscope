@@ -30,8 +30,10 @@
       if (force || next!==html) {
         const scroll=library.querySelector('.layout-list')?.scrollTop || 0;
         const focused=library.querySelector('.layout-choice:focus')?.getAttribute(attr('load'));
+        const command=commands.find(([name])=>library.querySelector(`[${attr(name)}]:focus`));
         library.innerHTML=html=next; library.querySelector('.layout-list').scrollTop=scroll;
         if (focused!=null) find('load',focused)?.focus({preventScroll:true});
+        else if (command) library.querySelector(`[${attr(command[0])}]`)?.focus({preventScroll:true});
       }
       place();
     }

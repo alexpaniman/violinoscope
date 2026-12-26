@@ -65,6 +65,10 @@
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
     // The what-if pill waits for the pointer to move to where the violins are now.
     X.on('layout', () => { pendingDots=null; pill.hidden = true; dismissedStart=false; });
+    X.on('suggestion', label=>{
+      const button=$('v-start-main');
+      if (button.onclick===X.layouts.suggest) button.textContent=label;
+    });
     $('v-start-close').onclick=()=>{
       dismissedStart=true;
       $('v-start').hidden=true;
@@ -129,7 +133,7 @@
         'Choose datasets',datasets,S.range && 'Clear range',()=>$('range-clear').click());
     } else if (!empty) {
       show('No matching phases','The visible phases in this layout have no matching spans. Create a new layout from this recording or match span names in Setup.',
-        'Suggest layout',X.layouts.suggest,'Review in Setup',setup);
+        X.layouts.suggestLabel(),X.layouts.suggest,'Review in Setup',setup);
     } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
         'Show hidden phases',()=>X.edit.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
@@ -140,7 +144,7 @@
         'Open '+X.timeViewTitle,()=>X.go('timeline','chart'));
     } else {
       show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
-        'Suggest layout',X.layouts.suggest,'Choose spans',()=>add(more));
+        X.layouts.suggestLabel(),X.layouts.suggest,'Choose spans',()=>add(more));
     }
     const available=Math.max(0,height-header-12);
     section.style.maxHeight=available+'px';
