@@ -1122,6 +1122,29 @@ test('matching occurrence counts refresh even when allocated intervals are ident
   assert.equal(X.data.measuredColumns[0].count[0], 2);
   T.check();
 });
+test('derived intervals count no calls in either clock, including repeated mixed flows', () => {
+  const tree = (mixed, repeats) => {
+    const rows=[0,-1,0,100,0, 1,0,0,30,0, 1,0,30,20,0];
+    if (mixed) rows.push(2,0,60,10,1);
+    for (let j=0;j<repeats;j++) rows.push(1,0,80,0,0);
+    const derived=new Uint8Array(rows.length/5).fill(1);
+    derived[0]=derived[2]=0;
+    return {rows,derived,links:[]};
+  };
+  const {T,X}=fixture({names:['Compile','Parent','Worker'],
+    trees:[tree(false,0),tree(true,0),tree(true,65536)]});
+  const main=T.add([pick('Parent')],'Compile')[0];
+  const [projected,worker]=T.add([pick('Parent'),pick('Worker')],X.ROOT2);
+  const counts=id=>Array.from(X.data.measuredColumns[X.data.columnIndex.get(id)].count);
+  for (const id of [main,projected]) {
+    assert.deepEqual(counts(id),[1,1,1]);
+    assert.deepEqual(Array.from(T.msOf(id)),[.05,.05,.05]);
+  }
+  assert.deepEqual(counts(worker),[0,0,0]);
+  assert.deepEqual(Array.from(T.availability(worker)),[0,1,1]);
+  for (const i of [1,2]) assert.equal(T.pathsOf(i).flows.reduce((a,b)=>a+b),0);
+  T.check();
+});
 test('generated recursive and overlapping traces agree with cold recomputation', () => {
   for (let seed = 1; seed <= 50; seed++) {
     let random = seed;

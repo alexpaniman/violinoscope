@@ -199,7 +199,7 @@
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
-      if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}; not an exact measure of blocked time.</p>`;
+      if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
       html += shareScatter(k, halves) + runsOf(k, halves, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id, halves));
@@ -232,9 +232,11 @@
     return `<div class="totals" title="${esc(tip)}"><span class="k">In all</span>${parts.join('')}</div>`;
   }
 
-  // Runs against time when how many times its spans run differs between units: at least two counts, each in 5% of
-  // them. Else what the count is, and what each run takes.
+  // Show a scatter plot if at least two counts each occur in 5% of
+  // observed units. Otherwise summarize the most frequent count.
   function runsOf(k, halves, col) {
+    if (halves.some(([, units])=>X.layout.includesDerived(col.id,units)))
+      return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
     const counts = new Map();
     for (const [, u] of halves) for (const i of u) { const n = data.measuredColumns[k].count[i]; if (n > 0) counts.set(n, (counts.get(n) || 0) + 1); }
     const present = [...counts.values()].reduce((a, b) => a + b, 0);
@@ -244,8 +246,8 @@
     const [n, m] = [...counts].sort((a, b) => b[1] - a[1])[0];
     const units = halves.flatMap(([, u]) => u).filter((i) => data.measuredColumns[k].count[i] === n);
     const each = n > 1 ? `, ${X.fmtUs(X.median(units.map((i) => X.partMs(i, k, true) / n)))} each` : '';
-    const how = m === present ? 'Always' : `In ${X.fmtPct(m / present)} of ${esc(X.UNIT)} spans`;
-    return `<p class="runs-line"><b>Runs</b> ${how}: ${n} ${what(n)}${each}</p>`;
+    const how = m === present ? 'in each observed unit' : `in ${X.fmtPct(m / present)} of observed units`;
+    return `<p class="runs-line"><b>Runs</b> ${n} ${what(n)} ${how}${each}</p>`;
   }
 
   const typeIcon = () => '<span class="definition-icon" title="Group">⊞</span>';

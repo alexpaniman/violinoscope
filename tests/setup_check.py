@@ -73,6 +73,20 @@ async def rename_cases(browser, folder, errors):
       await A.apply(rename('Bad parent',A.datasets,['Request','SQL','Common']));
       results.push(!TX.layout.hasName('Bad parent'),TX.layout.hasName('Common'));
       await A.apply({});
+      // The new parent in B contributes time and is present for matching.
+      // It has no recorded call. A has a real parent with the same path.
+      await A.apply({B:{rules:[{from:['Request','SQL'],to:['Request','Wrapper','SQL']}]}});
+      const [wrapper]=TX.layout.add(['~pick:Wrapper'],TX.layout.rootKey());
+      const d=TX.data.measuredColumns[TX.data.columnIndex.get(wrapper)];
+      const at=name=>TX.data.units.findIndex(u=>u.ds===name);
+      results.push(d.count[at('A')]===1,d.count[at('B')]===0,d.ms[at('B')]===.03,
+        TX.layout.availability(wrapper)[at('B')]===1);
+      TX.openCard(wrapper,{left:100,top:100,right:100,bottom:100});
+      const card=document.querySelector('#card-pop');
+      results.push(card.textContent.includes('child spans'),!card.querySelector('.runs-line b'));
+      TX.panel.closeCard();
+      TX.layout.undo();
+      await A.apply({});
       return results;
     }""")
     assert all(checks),checks

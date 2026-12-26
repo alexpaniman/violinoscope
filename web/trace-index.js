@@ -258,8 +258,10 @@
           ids.push(path); cnt.push(0); flows?.push(0); dur.push(0); self.push(0);
           if (!plain) {mainUs.push(0); last.push(0);}
         }
-        if (!derived?.[r]) cnt[k]++;
-        if (flows && flow.root[r]>0) flows[k]++;
+        if (!derived?.[r]) {
+          cnt[k]++;
+          if (flows && flow.root[r]>0) flows[k]++;
+        }
         dur[k] += rows[5*r+3];
         self[k] += flow.selfUs[r];
         if (!plain && flow.main[r] && flow.hi[r]>flow.lo[r]) {
@@ -313,12 +315,15 @@
     // A single independent call prevents using the plain path counts.
     // If a large unit repeats most paths, count its distinct routes once
     // for the picker, presence masks and all subsequent layout edits.
-    function* routeTotals(rows) {
-      const counts=new Uint32Array(routes.length), keys=[];
+    function* routeTotals(rows,derived) {
+      // Zero is a present route with no recorded calls. A parent created
+      // by Setup still supplies a time interval and can match selectors.
+      const counts=new Int32Array(routes.length).fill(-1), keys=[];
       for (let j=0;j<rows.length;j++) {
         if (j && !(j&65535)) yield;
         const r=rows[j];
-        if (!counts[r]++) keys.push(r);
+        if (counts[r]<0) {keys.push(r); counts[r]=0;}
+        if (!derived?.[j]) counts[r]++;
       }
       const ids=Uint32Array.from(keys), cnt=new Uint32Array(ids.length);
       for (let j=0;j<ids.length;j++) {
@@ -375,7 +380,9 @@
       const order=ordered ? null : sameFlows ? timeOrder : yield* X.rows.indexOrder(n,(a,b)=>flow.lo[a]-flow.lo[b]);
       const totals=yield* summarize(rows,flow,rowPath,tree.derived,order,plain);
       const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,...totals};
-      if (!plain && n>=65536 && totals.ids.length*2<n) unit.routeTotals=yield* routeTotals(rowRoute);
+      if (totals.flows && n>=65536 && totals.ids.length*2<n)
+        unit.routeTotals=yield* routeTotals(rowRoute,tree.derived);
+      else if (totals.flows && tree.derived) unit.derived=tree.derived;
       if (stacked) {
         unit.projectionSlices = unit.slices = yield* stackSlices(rows,flow,rowRoute,gap);
       } else {
@@ -385,20 +392,22 @@
       return false;
     }
 
-    // A plain unit has one synchronous route per path. Its direct self
-    // time is exactly the duration of that path's ownership pattern. This
-    // lets the picker, counts and profiles scale with distinct calls.
+    // With no separate flows each path has a single route, even when
+    // calls overlap. Counts and presence can use the path summary.
     let mainRoutes=shared.mainRoutes, selfPatterns=shared.selfPatterns;
     function eachRoute(unit, visit) {
-      if (unit.nestedFlow) {
+      if (!unit.flows) {
         for (let j=0; j<unit.ids.length; j++) visit(mainRoutes[unit.ids[j]],unit.cnt[j]);
       } else if (unit.routeTotals) {
         const {ids,cnt}=unit.routeTotals;
         for (let j=0;j<ids.length;j++) visit(ids[j],cnt[j]);
+      } else if (unit.derived) {
+        for (let j=0;j<unit.rowRoute.length;j++) visit(unit.rowRoute[j],unit.derived[j] ? 0 : 1);
       } else {
         for (const r of unit.rowRoute) visit(r,1);
       }
     }
+    // Direct self time equals pattern duration only for plain stacks.
     function eachDuration(unit, main, visit) {
       if (unit.nestedFlow) {
         for (let j=0; j<unit.ids.length; j++)
@@ -460,7 +469,7 @@
         last.fill(0);
         for (let j=0;j<count;j++) {
           const i=pass ? count-j-1 : j, u=units[i];
-          if (u.nestedFlow) {
+          if (!u.flows) {
             for (const p of u.ids) {
               const r=mainRoutes[p];
               if (ids) ids[--ends[r]]=i; else ends[r]++;

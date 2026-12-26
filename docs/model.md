@@ -43,6 +43,8 @@ Reordering, aliases, collapse and hiding do not change allocation. A highlighted
 
 The Timeline always shows the original calls, links and clocks. [Setup](reports.md#match-span-paths) can project exact paths into a shared hierarchy for the other views. A rule addresses a dataset and an original path, including the unit. It applies to every occurrence on that path, even outside the current duration range. Descendants inherit the translation unless they have an explicit rule. Missing parents are derived from child intervals. Skipping a call promotes its children and preserves independent flow boundaries.
 
+An inferred parent contributes time and can match a phase. Only recorded calls count toward the number of runs. The phase card omits time per run when the total includes inferred intervals.
+
 The editor previews a draft. Applying it prepares the new index and phase measurements before switching views to that recording. The phase definitions keep their selectors, so renaming the last occurrence of a selected span can leave a phase unavailable. Removing the rule restores the original path.
 
 ## Causal spans and what-if
