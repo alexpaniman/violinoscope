@@ -284,6 +284,14 @@ async def first_actions(browser,folder,errors):
     # Checking a path while its times load must preserve focus and selection.
     await page.click('#v-start-more')
     await page.wait_for_function('TX.picker.open && !TX.picker.preparing')
+    # Native scrolling must survive the replacement of the visible rows.
+    # On WebKit a temporarily empty list used to jump back to the top.
+    scroller=page.locator('#v-add .add-list')
+    await scroller.hover()
+    await page.mouse.wheel(0,112)
+    await page.wait_for_function("document.querySelector('#v-add .add-list').scrollTop>0 && !TX.picker.preparing")
+    await page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+    assert await scroller.evaluate('el=>el.scrollTop>0')
     assert await page.evaluate("""()=>{
       const list=document.querySelector('#v-add .add-list'), {batch}=TX.tasks, schedule=TX.yieldTask;
       window.pauseScroll=top=>{
@@ -314,6 +322,7 @@ async def first_actions(browser,folder,errors):
     await page.wait_for_function('!TX.picker.preparing')
     await page.evaluate('releaseScroll()')
     assert await page.locator('#v-add .tree-row .nm').all_text_contents()==['A task 0002']
+    assert await scroller.evaluate('el=>el.scrollHeight===el.clientHeight')
     assert '…' not in await page.inner_text('#v-add .picker-pair')
     await page.keyboard.press('Escape')
     for action in ('cancel','escape','dataset','edit'):

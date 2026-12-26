@@ -21,10 +21,13 @@
       const active=document.activeElement;
       const focus=frame && body.contains(active) && active.closest('.add-row');
       const index=focus && frame.first+[...body.querySelectorAll('.add-row')].indexOf(focus);
+      // Replacing the rows can briefly collapse the scroll area in WebKit.
+      // Keep its full height until this search ends.
+      if (!frame && rows.length) body.style.height=rail.size+'px';
       frame=next;
       mounted.clear();
       if (author) for (const r of items) mounted.set(r.route,r);
-      body.innerHTML=markup(items,next);
+      body.innerHTML=markup(items,top);
       if (focus && index>=first && index<end) {
         const target=active.matches('[data-branch]') ? '[data-branch]' : '[data-id]';
         body.querySelectorAll('.add-row')[index-first].querySelector(target)?.focus({preventScroll:true});
@@ -39,6 +42,7 @@
     }
     function cancel() {
       frame=null;
+      body.style.height='';
       timings.cancel();
     }
     // Rows follow the scrollbar immediately. A broad search can make
@@ -81,11 +85,10 @@
         '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc((r.match && r.conflict) || r.label)+'">'+esc(r.label)+
         '</span>'+added+'</label></div>'+pair+'</div>';
     }
-    function markup(items,{top,bottom}) {
-      const spacer=pixels=>'<div style="height:'+pixels+'px"></div>';
+    function markup(items,top) {
       const lines=items.map(r=>author ? treeRow(r) :
         '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>');
-      return rows.length ? spacer(top)+lines.join('')+spacer(bottom) :
+      return rows.length ? '<div style="height:'+top+'px"></div>'+lines.join('') :
         '<p class="add-none">'+(query?'No matches':!author?'Nothing hidden here':'No further spans in this scope')+'</p>';
     }
     return {paint,mounted,cancel,get busy(){return timings.busy;}};

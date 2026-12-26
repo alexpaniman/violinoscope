@@ -11,7 +11,9 @@
       bytes=new Uint8Array(binary.length);
       for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
     }
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    // Keep the bytes in the worker. On a file: page WebKit can reject
+    // even the internal blob URL created by Blob.stream() in a worker.
+    const stream=new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(stream).text());
   }
   // decode and receive also run in an offline worker. Transfer one buffer
