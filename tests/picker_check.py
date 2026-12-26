@@ -270,6 +270,33 @@ async def first_actions(browser,folder,errors):
     await page.close()
 
 
+async def picker_observations(page):
+    """Recorded time survives edits. Allocated time and the compared units can change."""
+    snapshots = await page.evaluate("""()=>{
+      const T=TX.layout,S=TX.S;
+      T.fresh();
+      const [left]=T.add(['~pick:Left'],'Request'), list=[];
+      function record() {
+        const a=T.author, f=a.forest('Request'), row=f.children().map(f.row).find(r=>r.name==='Left');
+        const pair=[a.recorded('Request',row,'ms','total'),a.current('Request',left,'ms','total')];
+        list.push(pair.map(times=>times.map(ms=>Number.isFinite(ms) ? ms : null)));
+      }
+      record();
+      T.add(['~pick:Shared'],'Request');record();
+      T.undo();record();
+      S.range=[0,125];record();
+      S.range=null;S.side.A='right';S.side.B='left';record();
+      S.side.A='left';S.side.B='right';
+      S.sel=TX.data.units.findIndex(u=>u.g==='A');record();
+      S.sel=null;record();
+      return list;
+    }""")
+    full = [[320, 640], [320, 640]]
+    assert snapshots[:5] == [full, [[320, 640], [80, 160]], full, [[320, None], [320, None]],
+                              [[640, 320], [640, 320]]], snapshots
+    assert snapshots[5:] == [[[40, None], [40, None]], full], snapshots
+
+
 async def pending_add(page):
     """A canceled or stale picker edit must never win over the current layout."""
     await page.evaluate("""()=>{
@@ -327,6 +354,7 @@ async def main():
             await first_actions(browser,Path(tmp),errors)
             page = await opened(browser, url, errors)
             await pending_add(page)
+            await picker_observations(page)
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')

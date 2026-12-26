@@ -5,9 +5,9 @@
     V = window.ViolinTree;
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-  X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label}) {
-    const {units,paths,routes,patterns,pickerIndex,observed,
-      eachDuration,eachRoute}=index;
+  // These observations depend on the recording and the compared units.
+  // They never depend on which selector currently owns an interval.
+  X.pickerSamples = function ({units,routes,patterns,eachDuration,eachRoute}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -24,54 +24,62 @@
     const reference = hasFill
       ? sides
       : [querySamples(X.comparison.align(X.comparison.byQuery(X.allInView()), X.comparison.byQuery([])).groups, 0), []];
-    const weights = new Map(),
-      previews = new Map(),
-      forests = new Map();
-    function sideWeights(main) {
-      if (!weights.has(main))
-        weights.set(
-          main,
-          reference.map((samples) => {
-            const duration = new Float64Array(patterns.length),
-              recorded = new Uint8Array(routes.length);
-            let total = 0;
-            for (const { i, weight } of samples) {
-              const u=units[i];
-              eachDuration(u,main,(p,us)=>{duration[p]+=us*weight/1000;});
-              eachRoute(u,r=>{recorded[r]=1;});
-              total += (u.L * weight) / 1000;
-            }
-            return { duration, recorded, total };
-          }),
-        );
-      return weights.get(main);
-    }
     const sideUnits=sides.map(samples=>samples.map(s=>s.i));
+    const shared=units.every(u=>u.slices===u.projectionSlices), clocks=new Map();
+    function clock(main) {
+      if (shared) main=true;
+      if (clocks.has(main)) return clocks.get(main);
+      // Count distinct (pattern, unit) pairs while weighting the two sides.
+      // Several disjoint intervals can have exactly the same active calls.
+      const offsets=new Uint32Array(patterns.length+1), last=new Uint32Array(patterns.length);
+      const weights=reference.map(samples=>{
+        const duration=new Float64Array(patterns.length), recorded=new Uint8Array(routes.length);
+        let total=0;
+        const mark=r=>{recorded[r]=1;};
+        for (const {i,weight} of samples) {
+          const u=units[i];
+          eachDuration(u,main,(p,us)=>{
+            duration[p]+=us*weight/1000;
+            if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
+          });
+          eachRoute(u,mark);
+          total+=u.L*weight/1000;
+        }
+        return {duration,recorded,total};
+      });
+      const result={weights,offsets};
+      clocks.set(main,result);
+      return result;
+    }
+    function durations(main) {
+      const data=clock(main);
+      if (data.times) return data.times;
+      // Fill backwards so the ending offsets become the start of each
+      // pattern's slice. Observation masks independently track measured zeroes.
+      const {offsets}=data, last=new Uint32Array(patterns.length);
+      for (let p=1;p<offsets.length;p++) offsets[p]+=offsets[p-1];
+      const Id=units.length<=65536 ? Uint16Array : Uint32Array;
+      const ids=new Id(offsets[patterns.length]), us=new Float64Array(ids.length);
+      for (const samples of reference) for (const {i} of samples) {
+        eachDuration(units[i],main,(p,t)=>{
+          if (last[p]!==i+1) {last[p]=i+1;ids[--offsets[p]]=i;}
+          us[offsets[p]]+=t;
+        });
+      }
+      return data.times={offsets,ids,us};
+    }
+    return {sides,sideUnits,reference,durations,sideWeights:main=>clock(main).weights};
+  };
+
+  X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
+    const {units,paths,routes,patterns,pickerIndex,observed,eachDuration}=index;
+    const {sides,sideUnits,reference,durations,sideWeights}=samples;
+    const previews=new Map(), forests=new Map();
     function availability(present,name) {
       return name===V.GAP ? new Uint8Array(units.length).fill(1) : observed(present);
     }
-    const byPattern = new Map();
-    function durations(main) {
-      if (byPattern.has(main)) return byPattern.get(main);
-      const index = new Array(patterns.length), pending=new Float64Array(patterns.length), touched=[];
-      function add(p,us) {
-        if (!pending[p]) touched.push(p);
-        pending[p]+=us;
-      }
-      for (const samples of sides) for (const {i} of samples) {
-        eachDuration(units[i],main,add);
-        for (const p of touched) {
-          (index[p] ||= []).push(i,pending[p]/1000);
-          pending[p]=0;
-        }
-        touched.length=0;
-      }
-      byPattern.set(main,index);
-      return index;
-    }
-    function addPattern(times, index, pattern, factor=1) {
-      const entries=index[pattern] || [];
-      for (let k=0;k<entries.length;k+=2) times[entries[k]]+=entries[k+1]*factor;
+    function addPattern(times,{offsets,ids,us},p,factor=1) {
+      for (let k=offsets[p];k<offsets[p+1];k++) times[ids[k]]+=us[k]/1000*factor;
     }
     function patternTimes(main, subset) {
       const times=new Float64Array(units.length), index=durations(main);

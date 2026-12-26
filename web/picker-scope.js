@@ -8,7 +8,7 @@
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
   X.pickerScope=function ({tree,index,parent,plan,seen,preview}) {
-    const {routes,patterns,comparePaths,pickerIndex}=index;
+    const {routes,routesByName,patterns,comparePaths,pickerIndex}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
     const anchors=new Set(plan?.present.get(parent) || []);
@@ -99,12 +99,24 @@
       const needle=query.trim().toLowerCase();
       if (!needle && views.has(side)) return views.get(side);
       const bit=side==null ? 3 : 1<<side;
-      // Search marks only matching paths and their callers. A rare match
-      // does not require opening and sorting every sibling list.
+      // Sampled stacks can repeat a symbol at thousands of call sites.
+      // Match the name once, then walk only the newly visible ancestors.
       const matches=needle ? new Uint8Array(n) : null;
-      if (matches) for (let r=n-1;r>=0;r--) if (mask[r]&bit) {
-        if (label(routes[r].name).toLowerCase().includes(needle)) matches[r]=2;
-        if (matches[r] && routes[r].parent>=0) matches[routes[r].parent]=1;
+      if (matches) {
+        function mark(r) {
+          matches[r]=2;
+          let p=routes[r].parent;
+          while (p>=0 && (mask[p]&bit) && !matches[p]) {matches[p]=1;p=routes[p].parent;}
+        }
+        const found=name=>label(name).toLowerCase().includes(needle);
+        // When most names are unique a direct scan can skip the other
+        // side and out-of-scope paths before reading any strings.
+        if (routesByName.size<n/2) {
+          for (const [name,ids] of routesByName) if (found(name))
+            for (const r of ids) if (mask[r]&bit) mark(r);
+        } else {
+          for (let r=0;r<n;r++) if ((mask[r]&bit) && found(routes[r].name)) mark(r);
+        }
       }
       const visible=r=>(mask[r]&bit) && (!matches || matches[r]);
       const match=r=>!matches || matches[r]===2;

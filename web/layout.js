@@ -505,7 +505,7 @@
       throw Error('Independent work belongs in Projections');
     return tree.move(id, parent, before);
   }
-  let authorKey, author;
+  let sampleKey, samples, author;
   const layout = {
     indexChunk, includesDerived, partitionOf,
     rebuild(aliases) {
@@ -515,12 +515,15 @@
     },
     commit,
     get author() {
-      const key = JSON.stringify([version, X.viewKey(), X.S.sel]);
-      if (key !== authorKey || !author) {
-        author = X.phaseAuthoring({tree,index,plans,analysisCache,msOf,root:rootKey(),label});
-        authorKey = key;
+      // apply() invalidates the plan and previews. Only changing the
+      // compared units or replacing this index invalidates raw timings.
+      const key=JSON.stringify([X.viewKey(),X.S.sel]);
+      if (sampleKey!==key) {
+        samples=X.pickerSamples(index);
+        sampleKey=key;
+        author=null;
       }
-      return author;
+      return author ||= X.phaseAuthoring({tree,index,plans,analysisCache,msOf,root:rootKey(),label,samples});
     },
     stats: () => ({
       paths: paths.length,
