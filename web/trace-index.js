@@ -499,13 +499,13 @@
           const i=pass ? count-j-1 : j, u=units[i];
           const byPath=!u.flows, totals=byPath ? u : u.routeTotals;
           const hits=totals?.ids || u.rowRoute;
-          if (!totals) last ||= new Uint32Array(routes.length);
+          const seen=totals ? null : (last ||= new Uint32Array(routes.length));
           for (let k=0;k<hits.length;k++) {
             if (k && !(k&65535)) yield;
             const r=byPath ? mainRoutes[hits[k]] : hits[k];
-            if (!totals) {
-              if (last[r]===i+1) continue;
-              last[r]=i+1;
+            if (seen) {
+              if (seen[r]===i+1) continue;
+              seen[r]=i+1;
             }
             if (ids) ids[--ends[r]]=i; else ends[r]++;
           }
