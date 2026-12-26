@@ -22,7 +22,7 @@
     }
     if (indexed<X.NU) {
       indexed+=last-first;
-      if (indexed===X.NU) {reuse=null;index.finish();}
+      if (indexed===X.NU) {reuse=null;yield* index.finishSteps();}
     }
   }
   async function indexChunk(k,chunk,publish) {
@@ -717,7 +717,7 @@
     dependency,
     hasName: name => routesByName.has(name),
     get pathCount() { return paths.length; },
-    get hasMainChildren() { return paths[0].kids.some(id=>!paths[id].independent); },
+    get hasMainChildren() { return index.childrenOf(0).some(id=>!paths[id].independent); },
     nameIndex:index.nameIndex,
     path: (p) => paths[p],
     pathsOf: (i) => units[i],

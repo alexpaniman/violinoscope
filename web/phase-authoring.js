@@ -81,7 +81,7 @@
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
-    const {units,paths,routes,patterns,observed,durationSteps}=index;
+    const {units,routes,patterns,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map(), parentTotals=new Map();
     // The cohort and measured layout are fixed for this author. Each trial
@@ -366,7 +366,7 @@
       return currentValues.get(key);
     }
     function* suggestSteps() {
-      const state = yield* suggest(root, paths, units, reference);
+      const state = yield* suggest(root, index, reference);
       if (!state.main.children.length) return state;
       // A higher selector can own a shared name on a second recorded path.
       // Keep only phases with actual attributed time in the selected cohorts.
@@ -447,7 +447,7 @@
   };
 
   // Score recorded paths on each filled side before choosing a small set of splits.
-  function* suggest(root, paths, units, sides) {
+  function* suggest(root, {paths, units, childrenOf}, sides) {
     if (!sides.some((s) => s.length)) throw Error('Select a dataset to suggest a layout');
     // Path IDs are contiguous. Accumulate scores without allocating an
     // object per path, or a new array for every sibling comparison.
@@ -498,16 +498,17 @@
       // Step through wrappers which contain almost the entire parent.
       let base = path;
       while (true) {
-        const children = base.kids.filter(k=>scores[k]>=.025 && paths[k].name!==root);
+        const kids = childrenOf(base.id);
+        const children = kids.filter(k=>scores[k]>=.025 && paths[k].name!==root);
         // A flat trace can have thousands of short calls and no single
         // standout. Give both sides space even when all scores tie.
         if (top && !children.length) {
           const picked=new Set();
           for (const {time} of profiles) {
-            const measured=base.kids.filter(k=>time[k]>0 && paths[k].name!==root);
+            const measured=kids.filter(k=>time[k]>0 && paths[k].name!==root);
             for (const k of X.rows.ordered(measured,rank).slice(0,3)) picked.add(k);
           }
-          const rest=base.kids.filter(k=>scores[k]>0 && paths[k].name!==root && !picked.has(k));
+          const rest=kids.filter(k=>scores[k]>0 && paths[k].name!==root && !picked.has(k));
           return [...picked,...X.rows.ordered(rest,rank).slice(0,6-picked.size)].sort(rank);
         }
         if (

@@ -73,7 +73,7 @@
     constructor(parent,name,index) {
       super(parent,name);
       this.index=index;
-      this.kids=null;
+      this.children=null;
       this.mask=0;
       this.fullMask=0;
       this.datasets=noDatasets;
@@ -81,6 +81,12 @@
       this.right=0;
       this.weight=0;
       this.bar=null;
+    }
+    // A chain stores just its next ID. The chart and ancestor pass
+    // request child lists as they visit nodes.
+    get kids() {
+      const children=this.children;
+      return typeof children==='number' ? [children] : children;
     }
   }
   class Entry {
@@ -329,18 +335,16 @@
         else n.datasets.push(id);
       }
     }
-    // The painter accepts either a list of child IDs or a map. Keep
-    // one-child paths as lists until a second branch appears.
     function child(parent,name,create=true) {
-      const kids=parent.kids;
-      const i=kids instanceof Map ? kids.get(name) : kids && nodes[kids[0]].name===name ? kids[0] : undefined;
+      const kids=parent.children;
+      const i=kids instanceof Map ? kids.get(name) : kids!==null && nodes[kids].name===name ? kids : undefined;
       if (i!==undefined || !create) return nodes[i];
       const n=new Destination(parent,name,nodes.length);
       nodes.push(n);
-      if (!kids) parent.kids=[n.index];
+      if (kids===null) parent.children=n.index;
       else {
-        if (!(kids instanceof Map)) parent.kids=new Map([[nodes[kids[0]].name,kids[0]]]);
-        parent.kids.set(name,n.index);
+        if (!(kids instanceof Map)) parent.children=new Map([[nodes[kids].name,kids]]);
+        parent.children.set(name,n.index);
       }
       return n;
     }
@@ -420,7 +424,8 @@
     for (let i=nodes.length-1;i>=0;i--) {
       if ((i&8191)===8191) yield;
       const n=nodes[i];
-      if ((virtual || i===0) && n.kids) for (const j of n.kids.values()) {
+      const kids=(virtual || i===0) && n.kids;
+      if (kids) for (const j of kids.values()) {
         const c=nodes[j];
         n.mask|=c.mask;
         n.fullMask|=c.fullMask;

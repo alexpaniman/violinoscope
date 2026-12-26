@@ -179,9 +179,10 @@
         (levels[depth] ||= []).push(current);
         width=Math.max(width,x1);
       }
-      if (!node.kids?.size && !node.kids?.length) continue;
-      if (node.kids.length===1) {
-        const k=node.kids[0], value=weight(k);
+      const kids=node.kids;
+      if (!kids?.size && !kids?.length) continue;
+      if (kids.length===1) {
+        const k=kids[0], value=weight(k);
         if (!(value>0)) continue;
         const child=bar(k,value);
         child.x0=x0;
@@ -194,7 +195,7 @@
       let sum=0;
       // One caller can have hundreds of thousands of distinct children.
       // Bound the work inside that caller as well as between parents.
-      for (const k of node.kids.values()) {
+      for (const k of kids.values()) {
         if (!(++visited&8191)) yield;
         const value=weight(k);
         if (value>0) {children.push(bar(k,value));sum+=value;}

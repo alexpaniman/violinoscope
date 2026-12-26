@@ -4,7 +4,7 @@
   'use strict';
   const X = window.TX, V = window.ViolinTree, ROOT2 = X.ROOT2;
   X.selectorPreview = function (index) {
-    const {paths, routes, units, patterns, routesByName, eachDuration} = index;
+    const {routes, units, patterns, routesByName, eachDuration} = index;
     // A trace and its weights outlive any number of edits. Only the result
     // for a particular allocation depends on the configured tree.
     const previewWeights = new Map(), previewSums = new Map(), previews = new WeakMap();
@@ -79,7 +79,7 @@
         const ids=routesByName.get(name);
         if (ids.length!==1 || configured.has(name)) return;
         const r=routes[ids[0]];
-        if (r.path<0 || r.independent || paths[r.path].kids.length) return;
+        if (r.path<0 || r.independent || index.hasChildren(r.path)) return;
         // A new group base can enter from outside the group. A descendant
         // of a base must already be inside it. All existing bases are stable.
         const enters=!topGroup || inParent(current.owners[r.id]) || !bases.some(base=>tree.containment.has(base,name));

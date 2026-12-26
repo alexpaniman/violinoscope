@@ -57,6 +57,23 @@ test('focused profiles group async occurrences by name across distinct dictionar
   assert.equal(callees.dur,30);
   assert.equal(callees.nodes[2].dur,5);
 });
+test('a later branch keeps the original child first, even through a relabel',()=>{
+  const {X}=fixture(), index=X.traceIndex(3), names=['Compile','Read','Decode','Parse'];
+  for (const [i,name] of [2,3,2].entries()) {
+    const rows=[0,-1,0,10,0, 1,0,0,10,0, name,1,0,10,0];
+    X.tasks.finish(index.addSteps(i,{rows},names));
+  }
+  X.tasks.finish(index.finishSteps());
+  const renamed=index.relabel(new Map([['Decode',{name:'Load'}]]));
+  for (const tree of [index,renamed]) {
+    assert.deepEqual([...tree.childrenOf(0)],[1]);
+    assert.deepEqual([...tree.childrenOf(1)],[2,3]);
+    assert.deepEqual([...tree.childrenOf(2)],[]);
+    assert.deepEqual([0,1,2,3].map(tree.hasChildren),[true,true,false,false]);
+  }
+  assert.equal(renamed.paths[2].name,'Load');
+  assert.equal(index.paths[2].name,'Decode');
+});
 test('a staged index shares unchanged clocks and totals but owns its new IDs',()=>{
   const {X}=fixture();
   const names=['Compile','Read','Parse','Loop','Later'];
@@ -68,7 +85,7 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
   ];
   const prior=X.traceIndex(trees.length);
   trees.forEach((tree,i)=>X.tasks.finish(prior.addSteps(i,tree,names)));
-  prior.finish();
+  X.tasks.finish(prior.finishSteps());
   const current=X.traceIndex(trees.length), copy=current.reuseFrom(prior);
   const fresh=X.traceIndex(trees.length);
   const original=prior.units[1].slices.slice();
@@ -79,7 +96,8 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
     assert.equal(reused,i===1);
     X.tasks.finish(fresh.addSteps(i,tree,labels));
   });
-  current.finish();fresh.finish();
+  X.tasks.finish(current.finishSteps());
+  X.tasks.finish(fresh.finishSteps());
   for (const key of ['paths','routes','units','routesByName']) assert.deepEqual(current[key],fresh[key]);
   assert.notDeepEqual(current.units[1].ids,prior.units[1].ids);
   assert.notEqual(current.units[1].slices,prior.units[1].slices);
@@ -91,7 +109,7 @@ test('a shared rename keeps mixed clocks only if timing priority and track ident
   const build=(start,names=['Compile','Read','Decode'])=>{
     const index=X.traceIndex(1);
     X.tasks.finish(index.addSteps(0,{rows:[0,-1,0,20,0, 1,0,0,10,0, 2,0,start,10,1]},names));
-    index.finish();
+    X.tasks.finish(index.finishSteps());
     return index;
   };
   const alias=source=>new Map([[source,{from:['Compile',source],name:'Z'}]]);
@@ -141,7 +159,9 @@ test('one very wide unit can yield while counting calls and indexing presence',(
     rows.push(r,0,r-1,1,r===n ? 1 : 0);
   }
   X.tasks.finish(index.addSteps(0,{rows},names));
-  index.finish();
+  const finishing=index.finishSteps();
+  assert.equal(finishing.next().done,false);
+  X.tasks.finish(finishing);
   const unit=index.units[0], last=unit.rowRoute[n];
   let calls=0;
   const counts=index.routeSteps(unit,(_,count)=>{calls+=count;});
@@ -375,7 +395,7 @@ test('dense clocks preserve scope across a missing caller, independent tails and
   near(ms(add('B')),.1);
   const index=X.traceIndex(1);
   X.tasks.finish(index.addSteps(0,{rows},names));
-  index.finish();
+  X.tasks.finish(index.finishSteps());
   const r=name=>index.routesByName.get(name)[0];
   const weights=new Float64Array(index.patterns.length);
   index.eachDuration(index.units[0],false,(p,w)=>{weights[p]+=w;});

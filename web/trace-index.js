@@ -12,7 +12,7 @@
       routesByName = new Map(), aliases = new Map()} = shared;
     const variants = [], derivedRoutes = new Map();
     const overlaps=X.overlapIndex(patterns,routes);
-    const roots={kids:noChildren,depth:-1}, branches=[], scratch=[];
+    const roots={children:null,depth:-1}, branches=[], scratch=[];
     const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
     const nestedPatterns = [];
     let orderUsesNames=false;
@@ -31,26 +31,30 @@
       }
       return paths[a].name<paths[b].name ? -1 : 1;
     }
+    // A chain needs only the next ID. Name lookups are useful only at
+    // forks. Discard those maps at finish, preserving insertion order.
     function intern(name, parent) {
-      // Sampled call stacks often have just one continuation. Resolve that
-      // edge directly without building a string key for each occurrence.
-      const owner=parent<0 ? roots : paths[parent], ids=owner.kids;
-      if (ids.length===1 && paths[ids[0]].name===name) return ids[0];
-      if (ids.length>1) {
-        const found=branches[parent+1].get(name);
+      const owner=parent<0 ? roots : paths[parent], children=owner.children;
+      if (typeof children==='number') {
+        if (paths[children].name===name) return children;
+        owner.children=new Map([[paths[children].name,children]]);
+        branches.push(owner);
+      } else if (children) {
+        const found=children.get(name);
         if (found!==undefined) return found;
       }
       const id=paths.length;
-      paths.push({id,name,parent,depth:owner.depth+1,kids:noChildren,
+      paths.push({id,name,parent,depth:owner.depth+1,children:null,
         independent:true,flow:false,dependency:false,mainRoute:undefined,selfPattern:undefined});
-      if (!ids.length) owner.kids=[id];
-      else {
-        if (ids.length===1) branches[parent+1]=new Map([[paths[ids[0]].name,ids[0]]]);
-        branches[parent+1].set(name,id);
-        ids.push(id);
-      }
+      if (children===null) owner.children=id;
+      else owner.children.set(name,id);
       return id;
     }
+    function childrenOf(id) {
+      const children=paths[id].children;
+      return typeof children==='number' ? [children] : children || noChildren;
+    }
+    const hasChildren=id=>paths[id].children!==null;
     function routeFor(path, parent, independent) {
       // Ordinary routes are already interned in path.mainRoute.
       const key=independent || path<0 ? path+'/'+parent : null;
@@ -528,14 +532,20 @@
     }
     // Only the builder needs these interning tables. The frozen recording
     // uses compact IDs for every later layout, matching and picker operation.
-    function finish() {
+    function* finishSteps() {
       routeIds.clear();patternIds.clear();variantIds.clear();
+      for (let j=0;j<branches.length;j++) {
+        if (j && !(j&8191)) yield;
+        const owner=branches[j];
+        owner.children=Array.from(owner.children.values());
+      }
       branches.length=scratch.length=nestedPatterns.length=0;
       // Aggregate scans visit distinct IDs in recording order. These dense
       // tables avoid random walks over the full path objects on every edit.
       mainRoutes=new Uint32Array(paths.length);
       selfPatterns=new Uint32Array(paths.length);
       for (let p=0;p<paths.length;p++) {
+        if (p && !(p&32767)) yield;
         mainRoutes[p]=paths[p].mainRoute;
         selfPatterns[p]=paths[p].selfPattern;
       }
@@ -574,7 +584,7 @@
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
-    return {addSteps, finish, relabel, reuseFrom, nameIndex, paths, routes, units,
+    return {addSteps, finishSteps, relabel, reuseFrom, nameIndex, paths, routes, units, childrenOf, hasChildren,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       containment:X.nameContainment(paths,nameIndex),
       routeSteps, eachDuration, durationSteps, jointSteps};
