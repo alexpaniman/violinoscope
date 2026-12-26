@@ -107,7 +107,8 @@ probe.arm=([type,settleOn,label])=>{
           if (settleOn==='view' && TX.viewLoader?.busy && !document.querySelector('#view-loading button').hidden) {
             reject(Error(document.querySelector('#view-loading').innerText));return;
           }
-          const waiting=settleOn==='duration' ? TX.range.preparing :
+          const waiting=settleOn==='picker' ? TX.edit.preparing :
+            settleOn==='duration' ? TX.range.preparing :
             settleOn==='view' ? TX.viewLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
             TX.edit.adding || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
@@ -161,7 +162,7 @@ async def exercise(page, args):
     measurements = defaultdict(list)
     streams = []
     chosen = []
-    settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
+    settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
               'applyFilter': 'setup', 'openProfile': 'view', 'openComparison': 'view',

@@ -15,7 +15,7 @@
     mode = 'spans',
     at = null;
   const expanded = new Set(), collapsedMatches = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
-  let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=null;
+  let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=null, preparing=null;
   let highlightedPaths = new Set();
   let hoveredRoute = null, selectable = [], pickerSide = null;
   X.picked = new Set();
@@ -258,6 +258,7 @@
   }
   function openAdd(id, rect, what, ancestors = null) {
     if (accepting) return;
+    if (!menu.hidden) closeAdd();
     delete menu.dataset.ancestors;
     if (ancestors) menu.dataset.ancestors = JSON.stringify(ancestors);
     under = id===X.ROOT ? X.layout.rootKey() : id;
@@ -322,6 +323,10 @@
   }
   function closeAdd(restoreFocus=false) {
     if (menu.hidden) return false;
+    preparing=null;
+    // A search result can queue a native scroll just before Escape.
+    // Detach its handler before removing the rows or opening another list.
+    menu.querySelector('.add-list').onscroll=null;
     menu.hidden = true;
     highlight([]);
     delete menu.dataset.ancestors;
@@ -381,6 +386,31 @@
     const transfers=pickerSide ? p.transfers.filter(m=>m.ms[pickerSide==='left' ? 0 : 1]>0) : p.transfers;
     highlight(transfers.map(m=>m.owner),!!existing);
   }
+  // Loading the recording's timings is independent of the search text.
+  // Keep the search and close button live and render the latest query once.
+  function prepareList(author,list) {
+    if (preparing?.author===author && preparing.parent===under) return true;
+    preparing=null;
+    const steps=author.preparePicker(under,mode==='spans' && !!pickerSide);
+    const first=X.tasks.batch(steps);
+    if (first.done) return false;
+    const job=preparing={author,parent:under};
+    list.onscroll=null;
+    rows=[];selectable=[];
+    menu.querySelector('.add-foot').replaceChildren();
+    const body=list.querySelector('.add-rows');
+    body.innerHTML='<p class="add-none" role="status">Preparing call paths…</p>';
+    X.tasks.prepare(steps,()=>preparing!==job,first).then(()=>{
+      if (preparing!==job) return;
+      preparing=null;
+      renderList();
+    },error=>{
+      if (preparing!==job) return;
+      preparing=null;
+      body.firstChild.textContent='Could not prepare paths. '+error.message;
+    });
+    return true;
+  }
   function renderList(reset=true) {
     if(menu.hidden || under===null || accepting)return;
     if (under!==X.ROOT2 && under!==X.layout.rootKey() && !X.layout.modelParent(under)) {closeAdd();return;}
@@ -397,6 +427,7 @@
     graph=null;rowWindow=null;
     if(mode!=='hidden') {
       const author=X.layout.author;
+      if (prepareList(author,list)) {head.hidden=true;placeAdd();return;}
       if (mode==='flame') {
         rows=[];
         const bars=X.pickerFlame(author.forest(under,side),side,author,under);
@@ -416,7 +447,10 @@
             return `<button type="button" class="quiet-btn small" data-graph-zoom="${factor}" aria-label="${label}" title="${label}"${(factor===2 ? graphZoom>=256 : graphZoom<=1) ? ' disabled' : ''}>${X.icon(factor===2?'plus':factor===0?'maximize-2':'minus',13)}</button>`;
           }).join('')+'</div>';
       }
-    } else rows=X.layout.hiddenCandidates(under,query);
+    } else {
+      preparing=null;
+      rows=X.layout.hiddenCandidates(under,query);
+    }
     if(mode==='hidden' && menu.dataset.ancestors)
       rows=JSON.parse(menu.dataset.ancestors).filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase())).map(id=>({id,label:X.layout.label(id)}));
     menu.classList.toggle('picker-graph',mode==='flame');
@@ -489,6 +523,7 @@
     menu.querySelector('[data-slab][data-route="'+route+'"]')?.focus({preventScroll:true});
   }
   function zoomGraph(value,clientX) {
+    if (!graph) return;
     const list=menu.querySelector('.add-list');
     const anchor=clientX==null ? list.clientWidth/2 : clamp(clientX-list.getBoundingClientRect().left,0,list.clientWidth);
     const at=(list.scrollLeft+anchor)/graphZoom;
@@ -631,6 +666,7 @@
     closeAdd,
     cancelAdd,
     get adding() { return !!accepting; },
+    get preparing() { return !!preparing; },
     pick,
     clearPicked,
     removePicked,

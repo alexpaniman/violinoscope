@@ -297,6 +297,40 @@ async def picker_observations(page):
     assert snapshots[5:] == [[[40, None], [40, None]], full], snapshots
 
 
+async def pending_lookup(page):
+    """Keep search live while recording totals load. Never reopen a closed picker."""
+    await page.evaluate("""()=>{
+      window.holdLookup=()=>{
+        TX.layout.fresh();
+        const {batch}=TX.tasks, schedule=TX.yieldTask;
+        TX.tasks.batch=steps=>steps.next();
+        TX.yieldTask=()=>new Promise(resolve=>window.releaseLookup=resolve);
+        const rect=document.querySelector('[data-add]').getBoundingClientRect();
+        try {TX.edit.openAdd(TX.ROOT,rect);}
+        finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
+      };
+    }""")
+    menu=page.locator('#v-add')
+    search=menu.locator('[data-filter]')
+    await page.evaluate('holdLookup()')
+    assert await page.evaluate('TX.edit.preparing')
+    await search.fill('Shared')
+    await search.press('Escape')
+    await page.evaluate('releaseLookup()')
+    assert await menu.is_hidden()
+    await page.evaluate('holdLookup()')
+    await search.fill('Left')
+    await search.fill('Deep 47')
+    assert await page.evaluate('TX.edit.preparing')
+    await page.evaluate('releaseLookup()')
+    await page.wait_for_function('!TX.edit.preparing')
+    assert await menu.get_by_text('Deep 47',exact=True).is_visible()
+    assert await search.evaluate('el=>el===document.activeElement')
+    old_list=await menu.locator('.add-list').element_handle()
+    await search.press('Escape')
+    await old_list.evaluate("el=>el.dispatchEvent(new Event('scroll'))")
+
+
 async def pending_add(page):
     """A canceled or stale picker edit must never win over the current layout."""
     await page.evaluate("""()=>{
@@ -353,6 +387,7 @@ async def main():
             errors = []
             await first_actions(browser,Path(tmp),errors)
             page = await opened(browser, url, errors)
+            await pending_lookup(page)
             await pending_add(page)
             await picker_observations(page)
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")

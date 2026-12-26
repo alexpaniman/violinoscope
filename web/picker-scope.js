@@ -7,7 +7,7 @@
   const compare=(a,b)=>a<b ? -1 : a>b ? 1 : 0;
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
-  X.pickerScope=function ({tree,index,parent,plan,seen,preview}) {
+  X.pickerScopeSteps=function* ({tree,index,parent,plan,seen,preview}) {
     const {routes,routesByName,patterns,comparePaths,pickerIndex}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
@@ -27,6 +27,7 @@
     const n=routes.length, anchor=new Int32Array(n).fill(-2), mask=new Uint8Array(n);
     const allowed=new Uint8Array(n), first=new Int32Array(n+1).fill(-1), next=new Int32Array(n);
     for (const {id,path,parent:p,name,independent} of routes) {
+      if (id && !(id&16383)) yield;
       if (main && independent) continue;
       const source=path<0 ? p : id;
       const sides=seen[0].recorded[source] | (seen[1].recorded[source]<<1);
@@ -42,8 +43,11 @@
     // outside the group against the whole selection before filtering sides.
     if (group) {
       const outside=new Set(), eligible=new Map();
-      for (const r of routes) if (!mask[r.id] && !anchors.has(r.id) && (!main || !r.independent) &&
-        (seen[0].recorded[r.id] || seen[1].recorded[r.id])) outside.add(r.name);
+      for (const r of routes) {
+        if (r.id && !(r.id&16383)) yield;
+        if (!mask[r.id] && !anchors.has(r.id) && (!main || !r.independent) &&
+          (seen[0].recorded[r.id] || seen[1].recorded[r.id])) outside.add(r.name);
+      }
       for (let r=0;r<n;r++) if (allowed[r] && outside.has(routes[r].name)) {
         const name=routes[r].name;
         if (!eligible.has(name)) {
@@ -55,7 +59,9 @@
     }
     // Parent-before-child route IDs let us link retained descendants and
     // prune out-of-scope leaves without allocating a row per recorded path.
-    for (let r=n-1;r>=0;r--) if (mask[r]) {
+    for (let r=n-1;r>=0;r--) {
+      if (!(r&65535)) yield;
+      if (!mask[r]) continue;
       if (allowed[r]===2) {
         allowed[r]=0;
         if (first[r]<0 && !addedId(r)) {mask[r]=0;continue;}
@@ -68,7 +74,9 @@
     // A projection may outlive its caller. Only the time when both are
     // present counts in "In parent". Overlapping calls on one route count once.
     const totals=duration=>patterns.byRoute(duration,projection ? null : anchor);
-    const [left,right]=seen.map(side=>totals(side.duration));
+    const left=totals(seen[0].duration);
+    yield;
+    const right=totals(seen[1].duration);
     function eachPattern(r,visit) {
       // Main-flow slices are already clipped. Only a scoped projection
       // with missing ancestors needs an explicit intersection.

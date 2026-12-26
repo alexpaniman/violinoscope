@@ -26,13 +26,15 @@
       : [querySamples(X.comparison.align(X.comparison.byQuery(X.allInView()), X.comparison.byQuery([])).groups, 0), []];
     const sideUnits=sides.map(samples=>samples.map(s=>s.i));
     const shared=units.every(u=>u.slices===u.projectionSlices), clocks=new Map();
-    function clock(main) {
+    function* clockSteps(main) {
       if (shared) main=true;
       if (clocks.has(main)) return clocks.get(main);
       // Count distinct (pattern, unit) pairs while weighting the two sides.
       // Several disjoint intervals can have exactly the same active calls.
       const offsets=new Uint32Array(patterns.length+1), last=new Uint32Array(patterns.length);
-      const weights=reference.map(samples=>{
+      const weights=[];
+      let work=0;
+      for (const samples of reference) {
         const duration=new Float64Array(patterns.length), recorded=new Uint8Array(routes.length);
         let total=0;
         const mark=r=>{recorded[r]=1;};
@@ -44,31 +46,38 @@
           });
           eachRoute(u,mark);
           total+=u.L*weight/1000;
+          if ((work+=u.ids.length)>=32768) {work=0;yield;}
         }
-        return {duration,recorded,total};
-      });
+        weights.push({duration,recorded,total});
+      }
       const result={weights,offsets};
       clocks.set(main,result);
       return result;
     }
-    function durations(main) {
-      const data=clock(main);
+    function* durationSteps(main) {
+      const data=yield* clockSteps(main);
       if (data.times) return data.times;
       // Fill backwards so the ending offsets become the start of each
-      // pattern's slice. Observation masks independently track measured zeroes.
-      const {offsets}=data, last=new Uint32Array(patterns.length);
+      // pattern's slice. Keep counts intact until all times are ready so
+      // closing the picker mid-pass cannot leave a half-built lookup.
+      const offsets=data.offsets.slice(), last=new Uint32Array(patterns.length);
       for (let p=1;p<offsets.length;p++) offsets[p]+=offsets[p-1];
       const Id=units.length<=65536 ? Uint16Array : Uint32Array;
       const ids=new Id(offsets[patterns.length]), us=new Float64Array(ids.length);
+      let work=0;
       for (const samples of reference) for (const {i} of samples) {
         eachDuration(units[i],main,(p,t)=>{
           if (last[p]!==i+1) {last[p]=i+1;ids[--offsets[p]]=i;}
           us[offsets[p]]+=t;
         });
+        if ((work+=units[i].ids.length)>=32768) {work=0;yield;}
       }
+      data.offsets=null;
       return data.times={offsets,ids,us};
     }
-    return {sides,sideUnits,reference,durations,sideWeights:main=>clock(main).weights};
+    const clock=main=>clocks.get(shared || main) || X.tasks.finish(clockSteps(main));
+    const durations=main=>clock(main).times || X.tasks.finish(durationSteps(main));
+    return {sides,sideUnits,reference,durations,sideWeights:main=>clock(main).weights,clockSteps,durationSteps};
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
@@ -92,12 +101,14 @@
         i=>base ? base[i]+(delta?.[i] || 0) : NaN;
       return sideUnits.map(side=>X.phaseStats.summarize(side,mode,stat,i=>times[i],denominator,available).value);
     }
-    function scope(parent) {
+    const scope=parent=>forests.get(parent) || X.tasks.finish(scopeSteps(parent));
+    function* scopeSteps(parent) {
       if (forests.has(parent)) return forests.get(parent);
       const projection = parent === X.ROOT2;
       const plan = plans.get(tree.analysis.get(parent));
-      const main = tree.analysis.get(parent) === root, seen=sideWeights(main);
-      const {forest,totals,scopePatterns,eachPattern,pickName}=X.pickerScope({tree,index,parent,plan,seen,preview});
+      const main = tree.analysis.get(parent) === root;
+      const {weights:seen}=yield* samples.clockSteps(main);
+      const {forest,totals,scopePatterns,eachPattern,pickName}=yield* X.pickerScopeSteps({tree,index,parent,plan,seen,preview});
       let scopeTimes;
       const values=new Map();
       function recorded(row,mode,stat) {
@@ -387,7 +398,11 @@
       }
       return branches(roots,parent===V.ROOT2 ? 0 : 1);
     }
-    return { selectedBranches,
+    function* preparePicker(parent,showValues) {
+      yield* scopeSteps(parent);
+      if (showValues) yield* samples.durationSteps(tree.analysis.get(parent)===root);
+    }
+    return {selectedBranches,preparePicker,
       coverage:(parent,side)=>scope(parent).coverage(side),
       detail:(parent,route,side)=>scope(parent).detail(route,side),
       forest:(parent,side,query)=>scope(parent).forest(side,query),
