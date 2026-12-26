@@ -2103,8 +2103,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const X=window.TX;
   // A boosted continuation can repeatedly run ahead of rendering when
   // indexing one huge thread. Return to the ordinary task queue instead.
-  X.yieldTask=()=>typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
-    new Promise(resolve=>setTimeout(resolve,0));
+  X.yieldTask=(delay=0)=>!delay && typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
+    new Promise(resolve=>setTimeout(resolve,delay));
   function batch(steps) {
     const deadline=typeof performance==='undefined' ? null : performance.now()+12;
     let result;
@@ -2134,13 +2134,17 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       active=null;
       setBusy(false);
     }
-    async function run(steps,publish) {
+    async function run(steps,publish,delay=0) {
       cancel();
-      const first=X.tasks.batch(steps);
-      if (first.done) {publish?.(first.value);return;}
+      const first=delay ? undefined : X.tasks.batch(steps);
+      if (first?.done) {publish?.(first.value);return;}
       active=steps;
       setBusy(true);
       try {
+        if (delay) {
+          await X.yieldTask(delay);
+          if (active!==steps) return;
+        }
         const result=await prepare(steps,()=>active!==steps,first);
         if (active===steps) {cancel();publish?.(result);}
       } finally {
@@ -3460,7 +3464,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     constructor(parent,name,index) {
       super(parent,name);
       this.index=index;
-      this.kids=null;
+      this.children=null;
       this.mask=0;
       this.fullMask=0;
       this.datasets=noDatasets;
@@ -3468,6 +3472,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       this.right=0;
       this.weight=0;
       this.bar=null;
+    }
+    // A chain stores just its next ID. The chart and ancestor pass
+    // request child lists as they visit nodes.
+    get kids() {
+      const children=this.children;
+      return typeof children==='number' ? [children] : children;
     }
   }
   class Entry {
@@ -3716,18 +3726,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         else n.datasets.push(id);
       }
     }
-    // The painter accepts either a list of child IDs or a map. Keep
-    // one-child paths as lists until a second branch appears.
     function child(parent,name,create=true) {
-      const kids=parent.kids;
-      const i=kids instanceof Map ? kids.get(name) : kids && nodes[kids[0]].name===name ? kids[0] : undefined;
+      const kids=parent.children;
+      const i=kids instanceof Map ? kids.get(name) : kids!==null && nodes[kids].name===name ? kids : undefined;
       if (i!==undefined || !create) return nodes[i];
       const n=new Destination(parent,name,nodes.length);
       nodes.push(n);
-      if (!kids) parent.kids=[n.index];
+      if (kids===null) parent.children=n.index;
       else {
-        if (!(kids instanceof Map)) parent.kids=new Map([[nodes[kids[0]].name,kids[0]]]);
-        parent.kids.set(name,n.index);
+        if (!(kids instanceof Map)) parent.children=new Map([[nodes[kids].name,kids]]);
+        parent.children.set(name,n.index);
       }
       return n;
     }
@@ -3807,7 +3815,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     for (let i=nodes.length-1;i>=0;i--) {
       if ((i&8191)===8191) yield;
       const n=nodes[i];
-      if ((virtual || i===0) && n.kids) for (const j of n.kids.values()) {
+      const kids=(virtual || i===0) && n.kids;
+      if (kids) for (const j of kids.values()) {
         const c=nodes[j];
         n.mask|=c.mask;
         n.fullMask|=c.fullMask;
@@ -5771,7 +5780,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       routesByName = new Map(), aliases = new Map()} = shared;
     const variants = [], derivedRoutes = new Map();
     const overlaps=X.overlapIndex(patterns,routes);
-    const roots={kids:noChildren,depth:-1}, branches=[], scratch=[];
+    const roots={children:null,depth:-1}, branches=[], scratch=[];
     const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
     const nestedPatterns = [];
     let orderUsesNames=false;
@@ -5790,26 +5799,30 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       }
       return paths[a].name<paths[b].name ? -1 : 1;
     }
+    // A chain needs only the next ID. Name lookups are useful only at
+    // forks. Discard those maps at finish, preserving insertion order.
     function intern(name, parent) {
-      // Sampled call stacks often have just one continuation. Resolve that
-      // edge directly without building a string key for each occurrence.
-      const owner=parent<0 ? roots : paths[parent], ids=owner.kids;
-      if (ids.length===1 && paths[ids[0]].name===name) return ids[0];
-      if (ids.length>1) {
-        const found=branches[parent+1].get(name);
+      const owner=parent<0 ? roots : paths[parent], children=owner.children;
+      if (typeof children==='number') {
+        if (paths[children].name===name) return children;
+        owner.children=new Map([[paths[children].name,children]]);
+        branches.push(owner);
+      } else if (children) {
+        const found=children.get(name);
         if (found!==undefined) return found;
       }
       const id=paths.length;
-      paths.push({id,name,parent,depth:owner.depth+1,kids:noChildren,
+      paths.push({id,name,parent,depth:owner.depth+1,children:null,
         independent:true,flow:false,dependency:false,mainRoute:undefined,selfPattern:undefined});
-      if (!ids.length) owner.kids=[id];
-      else {
-        if (ids.length===1) branches[parent+1]=new Map([[paths[ids[0]].name,ids[0]]]);
-        branches[parent+1].set(name,id);
-        ids.push(id);
-      }
+      if (children===null) owner.children=id;
+      else owner.children.set(name,id);
       return id;
     }
+    function childrenOf(id) {
+      const children=paths[id].children;
+      return typeof children==='number' ? [children] : children || noChildren;
+    }
+    const hasChildren=id=>paths[id].children!==null;
     function routeFor(path, parent, independent) {
       // Ordinary routes are already interned in path.mainRoute.
       const key=independent || path<0 ? path+'/'+parent : null;
@@ -6287,14 +6300,20 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     // Only the builder needs these interning tables. The frozen recording
     // uses compact IDs for every later layout, matching and picker operation.
-    function finish() {
+    function* finishSteps() {
       routeIds.clear();patternIds.clear();variantIds.clear();
+      for (let j=0;j<branches.length;j++) {
+        if (j && !(j&8191)) yield;
+        const owner=branches[j];
+        owner.children=Array.from(owner.children.values());
+      }
       branches.length=scratch.length=nestedPatterns.length=0;
       // Aggregate scans visit distinct IDs in recording order. These dense
       // tables avoid random walks over the full path objects on every edit.
       mainRoutes=new Uint32Array(paths.length);
       selfPatterns=new Uint32Array(paths.length);
       for (let p=0;p<paths.length;p++) {
+        if (p && !(p&32767)) yield;
         mainRoutes[p]=paths[p].mainRoute;
         selfPatterns[p]=paths[p].selfPattern;
       }
@@ -6333,7 +6352,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
-    return {addSteps, finish, relabel, reuseFrom, nameIndex, paths, routes, units,
+    return {addSteps, finishSteps, relabel, reuseFrom, nameIndex, paths, routes, units, childrenOf, hasChildren,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       containment:X.nameContainment(paths,nameIndex),
       routeSteps, eachDuration, durationSteps, jointSteps};
@@ -6661,7 +6680,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   };
 
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
-    const {units,paths,routes,patterns,observed,durationSteps}=index;
+    const {units,routes,patterns,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
     const previews=new Map(), forests=new Map(), parentTotals=new Map();
     // The cohort and measured layout are fixed for this author. Each trial
@@ -6946,7 +6965,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       return currentValues.get(key);
     }
     function* suggestSteps() {
-      const state = yield* suggest(root, paths, units, reference);
+      const state = yield* suggest(root, index, reference);
       if (!state.main.children.length) return state;
       // A higher selector can own a shared name on a second recorded path.
       // Keep only phases with actual attributed time in the selected cohorts.
@@ -7027,7 +7046,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   };
 
   // Score recorded paths on each filled side before choosing a small set of splits.
-  function* suggest(root, paths, units, sides) {
+  function* suggest(root, {paths, units, childrenOf}, sides) {
     if (!sides.some((s) => s.length)) throw Error('Select a dataset to suggest a layout');
     // Path IDs are contiguous. Accumulate scores without allocating an
     // object per path, or a new array for every sibling comparison.
@@ -7078,16 +7097,17 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       // Step through wrappers which contain almost the entire parent.
       let base = path;
       while (true) {
-        const children = base.kids.filter(k=>scores[k]>=.025 && paths[k].name!==root);
+        const kids = childrenOf(base.id);
+        const children = kids.filter(k=>scores[k]>=.025 && paths[k].name!==root);
         // A flat trace can have thousands of short calls and no single
         // standout. Give both sides space even when all scores tie.
         if (top && !children.length) {
           const picked=new Set();
           for (const {time} of profiles) {
-            const measured=base.kids.filter(k=>time[k]>0 && paths[k].name!==root);
+            const measured=kids.filter(k=>time[k]>0 && paths[k].name!==root);
             for (const k of X.rows.ordered(measured,rank).slice(0,3)) picked.add(k);
           }
-          const rest=base.kids.filter(k=>scores[k]>0 && paths[k].name!==root && !picked.has(k));
+          const rest=kids.filter(k=>scores[k]>0 && paths[k].name!==root && !picked.has(k));
           return [...picked,...X.rows.ordered(rest,rank).slice(0,6-picked.size)].sort(rank);
         }
         if (
@@ -7791,7 +7811,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   'use strict';
   const X = window.TX, V = window.ViolinTree, ROOT2 = X.ROOT2;
   X.selectorPreview = function (index) {
-    const {paths, routes, units, patterns, routesByName, eachDuration} = index;
+    const {routes, units, patterns, routesByName, eachDuration} = index;
     // A trace and its weights outlive any number of edits. Only the result
     // for a particular allocation depends on the configured tree.
     const previewWeights = new Map(), previewSums = new Map(), previews = new WeakMap();
@@ -7866,7 +7886,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const ids=routesByName.get(name);
         if (ids.length!==1 || configured.has(name)) return;
         const r=routes[ids[0]];
-        if (r.path<0 || r.independent || paths[r.path].kids.length) return;
+        if (r.path<0 || r.independent || index.hasChildren(r.path)) return;
         // A new group base can enter from outside the group. A descendant
         // of a base must already be inside it. All existing bases are stable.
         const enters=!topGroup || inParent(current.owners[r.id]) || !bases.some(base=>tree.containment.has(base,name));
@@ -7972,7 +7992,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     if (indexed<X.NU) {
       indexed+=last-first;
-      if (indexed===X.NU) {reuse=null;index.finish();}
+      if (indexed===X.NU) {reuse=null;yield* index.finishSteps();}
     }
   }
   async function indexChunk(k,chunk,publish) {
@@ -8667,7 +8687,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     dependency,
     hasName: name => routesByName.has(name),
     get pathCount() { return paths.length; },
-    get hasMainChildren() { return paths[0].kids.some(id=>!paths[id].independent); },
+    get hasMainChildren() { return index.childrenOf(0).some(id=>!paths[id].independent); },
     nameIndex:index.nameIndex,
     path: (p) => paths[p],
     pathsOf: (i) => units[i],
@@ -10442,9 +10462,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         (levels[depth] ||= []).push(current);
         width=Math.max(width,x1);
       }
-      if (!node.kids?.size && !node.kids?.length) continue;
-      if (node.kids.length===1) {
-        const k=node.kids[0], value=weight(k);
+      const kids=node.kids;
+      if (!kids?.size && !kids?.length) continue;
+      if (kids.length===1) {
+        const k=kids[0], value=weight(k);
         if (!(value>0)) continue;
         const child=bar(k,value);
         child.x0=x0;
@@ -10457,7 +10478,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       let sum=0;
       // One caller can have hundreds of thousands of distinct children.
       // Bound the work inside that caller as well as between parents.
-      for (const k of node.kids.values()) {
+      for (const k of kids.values()) {
         if (!(++visited&8191)) yield;
         const value=weight(k);
         if (value>0) {children.push(bar(k,value));sum+=value;}
@@ -10918,7 +10939,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const body=list.querySelector('.add-rows'), header=list.querySelector('.add-columns');
     const timings=X.tasks.latest(busy=>body.setAttribute('aria-busy',String(busy)));
     const mounted=new Map();
-    let frame;
+    let frame, lastScroll=-Infinity;
     function paint() {
       const rail=X.rows.rail(rows.length,height,(list.clientHeight||320)-header.offsetHeight);
       // Reveal a deeply nested match once, keeping its callers in view.
@@ -10927,6 +10948,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const next=rail.frame(scroll), {first,end,top}=next;
       if (frame && first===frame.first && end===frame.end && top===frame.top) return;
       const items=rows.slice(first,end);
+      // One name can match thousands of paths. Keep completed timings
+      // for overlapping rows and defer new trials during fast scrolling.
+      const now=performance.now(), moving=frame && now-lastScroll<64;
+      if (frame) lastScroll=now;
+      if (author) for (const r of items) r.timing=mounted.get(r.route)?.timing;
       // Tabbing past the viewport scrolls the list. Keep the newly focused
       // control if its row is still mounted after the scroll.
       const active=document.activeElement;
@@ -10944,7 +10970,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         body.querySelectorAll('.add-row')[index-first].querySelector(target)?.focus({preventScroll:true});
       }
       if (show) list.scrollTop=scroll;
-      if (author && sideName) timings.run(fillTimes(items)).catch(error=>{
+      if (!author || !sideName) return;
+      const elements=body.querySelectorAll('.tree-row');
+      let missing=false;
+      for (let j=0;j<items.length;j++) {
+        const r=items[j];
+        if (r.timing) writeTime(elements[j],r.timing);
+        else if (r.match) missing=true;
+      }
+      if (!missing) {timings.cancel();return;}
+      timings.run(fillTimes(items,elements),null,moving ? 48 : 0).catch(error=>{
         if (frame!==next) return;
         for (const cell of body.querySelectorAll('.picker-pair .pct'))
           if (cell.textContent==='…') cell.textContent='—';
@@ -10956,26 +10991,29 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       body.style.height='';
       timings.cancel();
     }
-    // Rows follow the scrollbar immediately. A broad search can make
-    // individual previews expensive, so fill their cells in place. Replacing
-    // the window cancels its work without resetting focus or checked paths.
-    function* fillTimes(items) {
+    // Fill cells in place without resetting focus or checked paths.
+    function writeTime(row,{recorded,violin,owner,error}) {
+      const pair=row.querySelector('.picker-pair');
+      pair.firstElementChild.textContent=recorded;
+      pair.lastElementChild.textContent=violin;
+      if (owner) pair.lastElementChild.title=owner;
+      if (error) row.querySelector('.nm').title=error;
+    }
+    function* fillTimes(items,elements) {
       const {mode,stat}=X.S, side=sideName==='right' ? 1 : 0;
       const value=v=>Number.isFinite(v) ? X.phaseStats.format(v,mode) : '—';
-      const elements=body.querySelectorAll('.tree-row');
       for (let j=0;j<items.length;j++) {
         const r=items[j];
-        if (!r.match) continue;
+        if (!r.match || r.timing) continue;
         const preview=r.pick ? yield* author.previewSteps(parent,r.name) : null;
         const current=!r.pick && r.addedId;
         const violin=current ? author.current(X.layout.parentOf(current) ?? X.ROOT2,current,mode,stat) : preview?.display?.(mode,stat);
         const recorded=author.recorded(parent,r,mode,stat);
         const retained=preview?.retained.filter(m=>m.ms[side]>0).map(m=>m.label);
-        const pair=elements[j].querySelector('.picker-pair');
-        pair.firstElementChild.textContent=value(recorded[side]);
-        pair.lastElementChild.textContent=value(violin?.[side]);
-        if (retained?.length) pair.lastElementChild.title='Time stays in '+retained.join(', ');
-        if (preview?.error && !r.conflict) elements[j].querySelector('.nm').title=preview.error;
+        r.timing={recorded:value(recorded[side]),violin:value(violin?.[side]),
+          owner:retained?.length ? 'Time stays in '+retained.join(', ') : '',
+          error:!r.conflict && preview?.error};
+        writeTime(elements[j],r.timing);
         yield;
       }
     }
@@ -11762,9 +11800,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const existing=!row.pick && row.addedId;
     if (existing===X.layout.rootKey()) return;
     const request=hover={route};
-    // Removing a phase can affect every path. Wait for the pointer to
-    // settle before simulating a removal as rows scroll past it.
-    if (existing) request.timer=setTimeout(()=>previewTransfers(request,row,existing),160);
+    // Let the pointer settle before simulating a removal or duplicating
+    // the table's unfinished preview as rows scroll past it.
+    if (existing || table?.busy) request.timer=setTimeout(()=>previewTransfers(request,row,existing),160);
     else previewTransfers(request,row);
   }
   async function previewTransfers(request,row,existing) {
