@@ -1,0 +1,356 @@
+// The path editor needs one immutable index of recorded names and durations,
+// and one projected tree per draft. A path is identified by its parent and
+// name. Only materialize full name arrays when a rule or label needs them.
+(function () {
+  'use strict';
+  const X=window.TX;
+  const noDatasets=Object.freeze([]);
+  class Path {
+    constructor(parent,name) {
+      this.parent=parent;
+      this.name=name;
+      this.depth=parent ? parent.depth+1 : -1;
+    }
+    get path() {
+      if (!this.names) {
+        const names=new Array(this.depth+1);
+        for (let p=this;p.depth>=0;p=p.parent) names[p.depth]=p.name;
+        this.names=names;
+      }
+      return this.names;
+    }
+  }
+  class Recorded extends Path {
+    constructor(parent,name) {
+      super(parent,name);
+      this.children=null;
+      this.index=-1;
+      this.group=null;
+      this.total=0;
+      this.groups=null;
+    }
+    // Most sampled stacks are chains. Allocate a name map only where a
+    // path branches. The singleton also supports lookup for imported rules.
+    get(name) {
+      const kids=this.children;
+      return kids instanceof Map ? kids.get(name) : kids?.name===name ? kids : undefined;
+    }
+    child(name) {
+      const found=this.get(name);
+      if (found) return found;
+      const n=new Recorded(this,name);
+      if (!this.children) this.children=n;
+      else {
+        const first=this.children;
+        if (!(first instanceof Map)) this.children=new Map([[first.name,first]]);
+        this.children.set(name,n);
+      }
+      return n;
+    }
+    find(path) {
+      let n=this;
+      for (const name of path) {
+        n=n.get(name);
+        if (!n) return;
+      }
+      return n;
+    }
+    count(group,us) {
+      this.group ??= group;
+      if (this.group===group) this.total+=us;
+      else {
+        this.groups ||= new Map();
+        this.groups.set(group,(this.groups.get(group)||0)+us);
+      }
+    }
+  }
+  class Destination extends Path {
+    constructor(parent,name,index) {
+      super(parent,name);
+      this.index=index;
+      this.kids=null;
+      this.mask=0;
+      this.datasets=noDatasets;
+      this.left=0;
+      this.right=0;
+      this.weight=0;
+      this.bar=null;
+    }
+  }
+  class Entry {
+    constructor(source,parent,dest,rule) {
+      this.source=source;
+      this.parent=parent;
+      this.dest=dest;
+      this.rule=rule;
+    }
+    get from() {return this.source.path;}
+    get to() {return this.dest?.path || null;}
+  }
+
+  // Keep the destination inherited by the children of each recorded path.
+  // A skipped row passes its children on to another parent. A hole means
+  // the source was outside the range. Expand edit records only on demand.
+  class Mapping {
+    constructor(recording,rules,root) {
+      this.recording=recording;
+      this.rules=rules;
+      this.root=root;
+      this.targets=new Array(recording.nodes.length);
+      this.skipped=null;
+      this.renamed=[];
+    }
+    *values(selected) {
+      const {recording,targets,skipped,rules,root}=this;
+      for (let i=0;i<targets.length;i++) {
+        if (!targets[i]) continue;
+        const dest=skipped?.[i] ? null : targets[i], source=recording.nodes[i];
+        // A move also rebases explicit exceptions below the new parent.
+        if (selected && dest!==selected && !rules.has(source)) continue;
+        yield new Entry(source,targets[source.parent.index] || root,dest,rules.get(source));
+      }
+    }
+  }
+
+  // An imported mapping can already have moved a path. Read those inputs
+  // once from the recording. Otherwise reuse the compact unit summaries.
+  function recordedTotals(root,c,j) {
+    const f=c.trees[j].rows, stack=[], totals=new Map();
+    for (let r=0;r<f.length/5;r++) {
+      const node=stack[r]=(stack[f[5*r+1]] || root).child(c.names[f[5*r]]);
+      if (node.index<0) {
+        node.index=root.nodes.length;
+        root.nodes.push(node);
+      }
+      totals.set(node.index,(totals.get(node.index) || 0)+f[5*r+3]);
+    }
+    return {ids:Uint32Array.from(totals.keys()),dur:Float64Array.from(totals.values())};
+  }
+  // Unit summaries use global path IDs. A recorded dataset has its own
+  // parent-first node order, independent of any later rule application.
+  // Dense lookup is bounded by the actual set of distinct paths.
+  function* addGroup(root,group,touched,totals) {
+    const {nodes}=root, pending=[];
+    const lookup=root.lookup ||= touched.length*4>=totals.length ? new Uint32Array(totals.length) : new Map();
+    const sparse=lookup instanceof Map;
+    for (let j=0;j<touched.length;j++) {
+      if ((j&8191)===8191) yield;
+      const id=touched[j];
+      // Zero is the absent sentinel. A child can start before its caller
+      // on irregular recordings, so create any missing ancestors first.
+      let k=id, node=root;
+      while (k>=0) {
+        const code=sparse ? lookup.get(k) : lookup[k];
+        if (code) {node=nodes[code-1]; break;}
+        pending.push(k);
+        k=X.layout.path(k).parent;
+      }
+      while (pending.length) {
+        k=pending.pop();
+        node=node.child(X.layout.path(k).name);
+        node.index=nodes.length;
+        nodes.push(node);
+        if (sparse) lookup.set(k,nodes.length);
+        else lookup[k]=nodes.length;
+      }
+      node.count(group,totals[id]);
+      totals[id]=-1;
+    }
+  }
+
+  function* source(dataset,changes) {
+    const paths=new Map(), rows=new Array(X.NU), inputs=new Map();
+    for (let i=0;i<X.NU;i++) {
+      if ((i&4095)===4095) yield;
+      const u=X.data.units[i], id=dataset(u);
+      if (!inputs.has(id)) inputs.set(id,new Map());
+      const groups=inputs.get(id);
+      if (!groups.has(u.g)) groups.set(u.g,[]);
+      groups.get(u.g).push(i);
+    }
+    // A long recording can revisit the same function millions of times.
+    // Sum by integer ID first, then resolve each distinct path once per
+    // group. -1 distinguishes a missing path from an observed zero.
+    const totals=new Float64Array(X.layout.pathCount).fill(-1);
+    for (const [id,groups] of inputs) {
+      const root=new Recorded(null);
+      root.nodes=[];
+      paths.set(id,root);
+      const translated=changes(id);
+      // Imported rules use raw source indices directly. Others may share
+      // a global ID with another dataset but have different local indices.
+      root.lookup=null;
+      for (const [group,indices] of groups) {
+        const touched=[];
+        let work=0;
+        for (const i of indices) {
+          const u=X.data.units[i];
+          const {ids,dur}=translated
+            ? recordedTotals(root,X.recordedChunk(u.k),i-u.k*X.meta.chunk)
+            : X.layout.pathsOf(i);
+          for (let j=0;j<ids.length;j++) {
+            const k=ids[j];
+            if (translated) root.nodes[k].count(group,dur[j]);
+            else {
+              if (totals[k]<0) {touched.push(k);totals[k]=0;}
+              totals[k]+=dur[j];
+            }
+          }
+          rows[i]={ids,dur,root};
+          if ((work+=ids.length)>=32768) {work=0;yield;}
+        }
+        if (!translated) yield* addGroup(root,group,touched,totals);
+      }
+    }
+    return {paths,rows};
+  }
+  function* inRange(recordings,roles,[lo,hi]) {
+    // Keep presence separate from elapsed time. The third bit records a
+    // path that belongs to the range even when its dataset is disabled.
+    const totals=new Map();
+    for (const root of recordings.paths.values()) {
+      const n=root.nodes.length;
+      totals.set(root,{seen:new Uint8Array(n),left:new Float64Array(n),right:new Float64Array(n)});
+    }
+    for (let i=0;i<X.NU;i++) {
+      if ((i&127)===127) yield;
+      const u=X.data.units[i];
+      if (u.ms<lo || u.ms>hi) continue;
+      const {ids,dur,root}=recordings.rows[i], {lookup}=root;
+      const {seen,left,right}=totals.get(root);
+      const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 4;
+      const times=bit===1 ? left : bit===2 ? right : null;
+      for (let j=0;j<ids.length;j++) {
+        const k=lookup ? (lookup instanceof Map ? lookup.get(ids[j]) : lookup[ids[j]])-1 : ids[j];
+        seen[k]|=bit;
+        if (times) times[k]+=dur[j];
+      }
+    }
+    return totals;
+  }
+
+  function* project(recordings,config,roles,groups) {
+    const paths=new Map(), aliases=[], counts=[0,0,0,0], members=[new Set(),new Set()];
+    const root=new Destination(null,undefined,0), nodes=[root];
+    // Most paths belong to one dataset. Share those singleton lists and
+    // allocate a private list only for paths present in several datasets.
+    const single=new Map(), both=recordings.paths.size===2 && [...recordings.paths.keys()].sort();
+    function include(n,id) {
+      if (!n.datasets.length) n.datasets=single.get(id);
+      else if (!n.datasets.includes(id)) {
+        if (both) n.datasets=both;
+        else if (n.datasets.length===1) n.datasets=[n.datasets[0],id];
+        else n.datasets.push(id);
+      }
+    }
+    // The painter accepts either a list of child IDs or a map. Keep
+    // one-child paths as lists until a second branch appears.
+    function child(parent,name,create=true) {
+      const kids=parent.kids;
+      const i=kids instanceof Map ? kids.get(name) : kids && nodes[kids[0]].name===name ? kids[0] : undefined;
+      if (i!==undefined || !create) return nodes[i];
+      const n=new Destination(parent,name,nodes.length);
+      nodes.push(n);
+      if (!kids) parent.kids=[n.index];
+      else {
+        if (!(kids instanceof Map)) parent.kids=new Map([[nodes[kids[0]].name,kids[0]]]);
+        parent.kids.set(name,n.index);
+      }
+      return n;
+    }
+    function resolve(names,create=false) {
+      let n=root;
+      for (const name of names) {
+        n=child(n,name,create);
+        if (!n) return;
+      }
+      return n;
+    }
+    let virtual=false;
+    for (const [id,recording] of recordings.paths) {
+      single.set(id,[id]);
+      const spec=Object.hasOwn(config,id) ? config[id] : {};
+      const rules=new Map();
+      for (const rule of [...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])]) {
+        const node=recording.find(rule.from);
+        if (node) rules.set(node,rule);
+      }
+      const mapping=new Mapping(recording,rules,root), samples=groups?.get(recording);
+      const {targets,renamed}=mapping;
+      const changed=rules.size ? new Uint8Array(targets.length) : null;
+      if (rules.size) virtual=true;
+      // The source index always interns a parent before its children. A
+      // skipped span hands its children the translated parent, or promoteTo.
+      for (const node of recording.nodes) {
+        if ((node.index&8191)===8191) yield;
+        if (samples && !samples.seen[node.index]) continue;
+        const prev=node.parent.index;
+        const parent=targets[prev] || root, rule=changed && rules.get(node);
+        const dest=rule ? rule.to && resolve(rule.to,true) :
+          spec.only && parent!==root ? null : child(parent,node.name);
+        if (changed && (rule || changed[prev])) changed[node.index]=1;
+        if (!dest) {
+          mapping.skipped ||= new Uint8Array(targets.length);
+          mapping.skipped[node.index]=1;
+          targets[node.index]=rule?.promoteTo ? resolve(rule.promoteTo,true) : parent;
+          continue;
+        }
+        targets[node.index]=dest;
+        let mask=0;
+        function add(group,us) {
+          if (roles[group]==='left') {mask|=1;dest.left+=us;}
+          if (roles[group]==='right') {mask|=2;dest.right+=us;}
+        }
+        if (samples) {
+          mask=samples.seen[node.index]&3;
+          dest.left+=samples.left[node.index];
+          dest.right+=samples.right[node.index];
+        } else {
+          add(node.group,node.total);
+          if (node.groups) for (const [group,us] of node.groups) add(group,us);
+        }
+        if (!mask) continue;
+        if (mask&1) members[0].add(id);
+        if (mask&2) members[1].add(id);
+        dest.mask|=mask;
+        include(dest,id);
+        if (changed?.[node.index]) renamed.push(node.index);
+      }
+      if (renamed.length) aliases.push(mapping);
+      paths.set(id,mapping);
+    }
+    // Virtual ancestors have no recorded duration. Give them room for their
+    // children, without double counting a recorded parent on the other side.
+    for (let i=nodes.length-1;i>=0;i--) {
+      if ((i&8191)===8191) yield;
+      const n=nodes[i], recorded=n.mask;
+      if ((virtual || i===0) && n.kids) for (const j of n.kids.values()) {
+        const c=nodes[j];
+        n.mask|=c.mask;
+        for (const id of c.datasets) include(n,id);
+        if (!(recorded & 1)) n.left+=c.left;
+        if (!(recorded & 2)) n.right+=c.right;
+      }
+      if (!both && n.datasets.length>1) n.datasets.sort();
+      if (n.depth>0 && n.mask) counts[n.mask]++;
+    }
+    const paired=members.every(set=>set.size>0);
+    return {paths,nodes,aliases,find:resolve,members,paired,counts,shared:counts[3],unmatched:paired ? counts[1]+counts[2] : 0};
+  }
+
+  X.pathReview=function(dataset,changes) {
+    let recordings,filtered,filterKey;
+    function* steps(config,roles,range=null) {
+      if (!recordings) recordings=yield* source(dataset,changes);
+      const key=range && JSON.stringify([range,roles]);
+      if (key!==filterKey) {
+        filtered=range ? yield* inRange(recordings,roles,range) : null;
+        filterKey=key;
+      }
+      return yield* project(recordings,config,roles,filtered);
+    }
+    const review=(...args)=>X.tasks.finish(steps(...args));
+    review.steps=steps;
+    return review;
+  };
+})();

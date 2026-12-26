@@ -14,6 +14,46 @@ from synth import Trace
 ROOT = Path(__file__).resolve().parents[1]
 
 
+async def dense_waterfall(browser, folder, errors):
+    trace = Trace(random.Random(101), 101)
+    root = trace.span('Request', '', 0, 100_000_000)
+    for i in range(5000):
+        trace.span('Step', root, i*20_000, i*20_000+10_000)
+    source, target = folder/'dense.jsonl', folder/'dense.html'
+    source.write_text(''.join(json.dumps(s)+'\n' for s in trace.spans))
+    subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), str(source), '-o', str(target)],
+                   capture_output=True, check=True)
+    page = await opened(browser, target.as_uri(), errors)
+    await page.evaluate("""()=>{
+      TX.layout.add(['~pick:Step'],TX.layout.rootKey());
+      TX.S.slabColors.timeline='through';
+      TX.go('timeline','waterfall');
+    }""")
+    row = page.locator('.tl-row.root')
+    await row.locator('canvas.tl-critical').wait_for()
+    assert await row.locator('.tl-critical').count() == 1
+    assert await row.locator('.tl-bar canvas').count() == 1
+    assert len(await row.inner_html()) < 4000
+    result = await row.evaluate("""el=>{
+      const line=el.querySelector('canvas.tl-critical');
+      const image=line.getContext('2d').getImageData(0,0,line.width,1).data;
+      const bar=el.querySelector('.tl-bar').getBoundingClientRect();
+      let total=0;
+      for(let j=3;j<image.length;j+=4) total+=image[j]/255;
+      return {fraction:total/line.width*line.getBoundingClientRect().width/bar.width,
+              pixels:line.width, track:el.querySelector('.tl-track').clientWidth};
+    }""")
+    assert abs(result['fraction']-.5) < .005, result
+    assert result['pixels'] <= 2*result['track']+1
+    # Zooming back in restores the exact individual positions, including
+    # intervals in the middle of a root much wider than the viewport.
+    await page.evaluate("TX.nav.set(45,45.1)")
+    await page.wait_for_function("!document.querySelector('.tl-row.root canvas')")
+    assert await row.locator('.tl-critical').count() == 5
+    assert 'linear-gradient' in await row.locator('.tl-bar').evaluate("e=>e.style.background")
+    await page.close()
+
+
 async def main():
     errors = []
     with tempfile.TemporaryDirectory(prefix='violinoscope-causal-') as folder:
@@ -78,6 +118,7 @@ async def main():
             await page.evaluate('TX.nav.set(20,40)')
             await page.wait_for_timeout(100)
             assert await page.locator('.tl-row').count()==before
+            await dense_waterfall(browser, folder, errors)
             assert not errors,errors
             await browser.close()
     print('Generic causal spans: conversion, inherited flows, await allocation and critical waterfall passed')

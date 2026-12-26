@@ -32,7 +32,7 @@
   function durationTicks(ctx,total,d0,d1,xL,xR,top,labelEdge=xR) {
     if (!(total>0)) return;
     const span=(d1-d0)*total, step=X.niceStep(Math.max(span,1e-6),Math.max(2,(xR-xL)/110));
-    for (let t=Math.ceil(d0*total/step)*step;t<=d1*total;t+=step) {
+    for (const t of X.gridTicks(d0*total,d1*total,step)) {
       const x=xL+(t/total-d0)/(d1-d0)*(xR-xL);
       const label=t===0 ? '0' : step>=1000 ? X.round3(t/1000)+' s' : X.fmtSpan(t,step);
       ctx.fillRect(Math.round(x),top-5,1,5);
@@ -79,7 +79,7 @@
       // A start and an end have opposite signs at the same row and column.
       const key=side*(row*width+x);
       if (ends.has(-key)) {
-        (lines ||= new Path2D()).rect(css(x)-.5,y,1,h);
+        (lines ||= []).push(css(x)-.5,y,h);
       } else ends.add(key);
     }
     function add(row,left,right,y,h) {
@@ -91,9 +91,50 @@
     function draw(background) {
       if (!lines) return;
       ctx.fillStyle=background;
-      ctx.fill(lines);
+      for (let j=0;j<lines.length;j+=3) ctx.fillRect(lines[j],lines[j+1],1,lines[j+2]);
     }
     return {density,offset,pixel,css,snap,add,draw};
+  }
+  // Reuse a single physical scanline. A zero index is transparent and all
+  // other indices select a frame. Convert to RGBA in place before drawing.
+  let scan;
+  function denseRow(ctx,line,first,y,h,edges,d0,d1,xL,scale,style,T) {
+    const width=ctx.canvas.width;
+    if (!scan || scan.image.width!==width) {
+      const canvas=document.createElement('canvas');
+      canvas.width=width;canvas.height=1;
+      const c=canvas.getContext('2d'),image=c.createImageData(width,1);
+      scan={canvas,c,image,pixels:new Uint32Array(image.data.buffer),rgb:new Map()};
+    }
+    const {canvas,c,image,pixels,rgb}=scan;
+    const wide=X.flameGeometry.pixelRow(line,first,d0,d1,xL,scale,edges.density,edges.offset,pixels);
+    const strip=style.strip;
+    for (let x=0;x<width;x++) if (pixels[x]) {
+      const bar=line[pixels[x]-1], node=bar.node;
+      let fill;
+      if (strip) {
+        // Pick the band covering this device pixel. A collapsed frame
+        // contributes its final band, exactly as it does in visitStrip.
+        let lo=0, hi=strip.length;
+        while (lo<hi) {
+          const mid=(lo+hi)>>>1, end=strip[mid].end;
+          if (end<bar.x1 && edges.pixel(xL+(end-d0)*scale)<=x) lo=mid+1; else hi=mid;
+        }
+        fill=T.cols[strip[lo]?.part] ?? T.unowned;
+      } else fill=style.color(node,T);
+      let packed=rgb.get(fill);
+      if (packed===undefined) {
+        packed=new Uint32Array(new Uint8ClampedArray([...X.rgb(fill),255]).buffer)[0];
+        rgb.set(fill,packed);
+      }
+      pixels[x]=packed;
+      if (style.dim!=null && node.name!==style.dim) image.data[x*4+3]=77;
+    }
+    c.putImageData(image,0,0);
+    ctx.save();ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(canvas,edges.css(0),y,width/edges.density,h);
+    ctx.restore();
+    return wide;
   }
   function rows(ctx,chart,{d0,d1,xL,xR,y0,top,bottom},style,T) {
     const rowHeight=style.rowHeight || ROWH, edges=frameEdges(ctx);
@@ -108,8 +149,15 @@
         const mid=(lo+hi)>>>1;
         if (line[mid].x1<d0) lo=mid+1; else hi=mid;
       }
-      for (let k=lo; k<line.length && line[k].x0<=d1; k++) {
-        const rc=line[k];
+      let frames=line;
+      const threshold=2*ctx.canvas.width;
+      if (depth>0 && line[lo+threshold]?.x0<=d1) {
+        const y=y0+depth*rowHeight;
+        frames=denseRow(ctx,line,lo,y,rowHeight-1,edges,d0,d1,xL,scale,style,T);
+        lo=0;
+      }
+      for (let k=lo; k<frames.length && frames[k].x0<=d1; k++) {
+        const rc=frames[k];
         const sx = X_(rc.x0), ex = X_(rc.x1);
         const bw = ex - sx;
         const x0=edges.pixel(sx), x1=edges.pixel(ex);
@@ -118,7 +166,7 @@
 
         const node = rc.node, color = style.color(node,T);
         // Asynchronous spans hollow, as in the flame chart.
-        const hollow = node.async && bw >= 4, fill = hollow ? X.mix(color,T.bg,.8) : color;
+        const hollow = node.async && bw >= 4, fill = hollow ? shade(T,color) : color;
         ctx.globalAlpha = style.dim != null && node.name !== style.dim ? 0.3 : 1;
         edges.add(depth,x0,x1,y,rowHeight-1);
         if (strip) {

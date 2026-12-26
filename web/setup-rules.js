@@ -1,35 +1,134 @@
 // The graph is a filtered preview. The rule list and its change count cover entire datasets.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc}=X, M=X.setupModel, key=JSON.stringify;
-  function render(saved,draft,review,display) {
-    const rows=[], other=[], changes=[];
-    const members=new Set(review.members.flatMap(side=>[...side]));
-    const all=new Set([...Object.keys(draft),...Object.keys(saved)]);
-    for (const id of all) {
-      const current=M.configFor(draft,id), old=M.configFor(saved,id);
-      const previous=new Map((old.rules||[]).map(r=>[key(r.from),key(r)]));
-      let count=Number(!!current.only!==!!old.only || key(current.admitted)!==key(old.admitted));
-      for (const [i,r] of (current.rules||[]).entries()) {
-        const path=key(r.from), changed=previous.get(path)!==key(r);
-        previous.delete(path);
-        if (changed) count++;
-        const dest=r.to ? display(r.to) : r.promoteTo ? 'Skip · Children under '+display(r.promoteTo) : 'Skip and promote children';
-        (members.has(id)?rows:other).push('<div class="setup-rule"'+(changed?' data-pending':'')+'><span>'+esc(X.groupName(id))+'</span><span>'+esc(display(r.from))+
-          '</span><span class="rule-to">'+X.icon('chevron-right',13)+esc(dest)+
-          '</span><button class="quiet-btn" data-id="'+esc(id)+'" data-rule="'+i+'" aria-label="'+
-          esc('Remove rule for '+display(r.from)+' in '+X.groupName(id))+'">'+X.icon('trash-2',14)+'</button></div>');
-      }
-      if (count+previous.size) changes.push(X.groupName(id)+' ('+(count+previous.size)+')');
+  const X=window.TX, {$,esc}=X, M=X.setupModel;
+  const nav=$('setup-rule-nav'), input=nav.querySelector('input'), size=20;
+  const [prev,next]=nav.querySelectorAll('button');
+  const pending=$('setup-pending'), title=$('setup-rules-title');
+  let delta, members, rows=[], filtered=[], start=0, reviewing=false;
+  const destination=r=>r.to ? M.caption(r.to) : r.promoteTo ? 'Skip · Children under '+M.caption(r.promoteTo) : 'Skip and promote children';
+  function ruleHtml({id,i,r,changed,before,filter}) {
+    const dataset=esc(X.groupName(id)), from=(r || before)?.from;
+    const source=from ? '<span title="'+esc(M.display(from))+'">'+esc(M.caption(from))+'</span>' : '';
+    const target=rule=>'<span class="rule-to" title="'+esc(rule.to ? M.display(rule.to) : destination(rule))+'">'+
+      X.icon('chevron-right',13)+esc(destination(rule))+'</span>';
+    let label='', details='';
+    if (reviewing) {
+      label=filter ? 'Filter '+filter : !r ? 'Removed' : before ? 'Changed' : 'Added';
+      if (filter) details='<span>Keep only matched paths</span>';
+      if (before) details+='<del>'+target(before)+'</del>';
+      if (r) details+=target(r);
+    } else {
+      details=target(r)+'<button class="quiet-btn" data-id="'+esc(id)+'" data-rule="'+i+'" aria-label="'+
+        esc('Remove rule for '+M.display(from)+' in '+X.groupName(id))+'">'+X.icon('trash-2',14)+'</button>';
     }
-    const scope=X.S.range ? 'Rules apply to all queries' : '';
-    $('setup-pending').textContent=[changes.length ? 'Pending · '+changes.join(', ') : '',scope].filter(Boolean).join(' · ');
-    $('setup-pending').title='Changes apply to all queries in each dataset.';
-    $('setup-rules').innerHTML=(rows.join('') || '<p>No rules for these fills.</p>')+
-      (other.length?'<details><summary>Other datasets ('+other.length+')</summary>'+other.join('')+'</details>':'');
+    return '<div class="setup-rule"'+(changed?' data-pending':'')+'><span>'+dataset+
+      (label?' · '+label:'')+'</span>'+source+details+'</div>';
+  }
+  // Keep the visible rule list small even for an imported mapping with
+  // thousands of entries. Remove buttons address the original rule index.
+  function page(at) {
+    start=Math.max(0,Math.min(at,Math.floor((filtered.length-1)/size)*size));
+    const active=[], other=[];
+    for (const row of filtered.slice(start,start+size))
+      (members.has(row.id)?active:other).push(ruleHtml(row));
+    prev.disabled=!start;
+    next.disabled=start+size>=filtered.length;
+    nav.querySelector('span').textContent=filtered.length ? (start+1)+'–'+Math.min(start+size,filtered.length)+' of '+X.fmtInt(filtered.length) : 'No matches';
+    const open=reviewing || input.value || !active.length || $('setup-rules').querySelector('details[open]');
+    $('setup-rules').innerHTML=active.join('')+
+      (other.length?'<details'+(open?' open':'')+'><summary>Other datasets ('+other.length+')</summary>'+other.join('')+'</details>':'');
+  }
+  function filter(at) {
+    const q=input.value.trim().toLowerCase();
+    filtered=q ? rows.filter(({id,r,before,filter})=>{
+      const terms=[X.groupName(id)];
+      for (const rule of [r,before]) if (rule)
+        terms.push(M.display(rule.from),rule.to ? M.display(rule.to) : destination(rule));
+      if (filter) terms.push('Keep only matched paths',filter);
+      return terms.some(s=>s.toLowerCase().includes(q));
+    }) : rows;
+    page(at);
+  }
+  input.oninput=()=>filter(0);
+  prev.onclick=()=>page(start-size);
+  next.onclick=()=>page(start+size);
+  // Renaming a recorded span does not rewrite a saved phase selector.
+  // Show only names that disappear entirely, including off-view datasets.
+  // A range-filtered preview cannot establish that a name has disappeared.
+  function phaseImpact(nodes) {
+    const selectors=[], missing=new Set();
+    const {main,projections}=X.layout.state();
+    function inspect(n) {
+      if (n.span && n.span!==window.ViolinTree.GAP) {
+        const names=n.sources || [n.span];
+        if (names.some(X.layout.hasName)) {
+          selectors.push({id:n.id,names});
+          for (const name of names) missing.add(name);
+        }
+      }
+      n.children.forEach(inspect);
+    }
+    main.children.forEach(inspect);
+    projections.forEach(inspect);
+    for (const node of nodes) {
+      if (!missing.size) return '';
+      missing.delete(node.name);
+    }
+    const lost=selectors.filter(s=>s.names.every(name=>missing.has(name)));
+    if (!lost.length) return '';
+    const labels=lost.slice(0,2).map(s=>'“'+X.layout.label(s.id)+'”');
+    if (lost.length>2) labels.push(X.fmtInt(lost.length-2)+' more');
+    return labels.join(lost.length>2 ? ', ' : ' and ')+' will have no matching spans. Saved phase definitions stay unchanged.';
+  }
+  function list(changes,focus=false) {
+    reviewing=changes && !!delta.edits.length;
+    const items=reviewing ? delta.edits : delta.rows;
+    rows=items.filter(r=>members.has(r.id)).concat(items.filter(r=>!members.has(r.id)));
+    title.firstElementChild.textContent=reviewing ? 'Pending changes' : 'Path rules';
+    $('setup-rule-count').textContent=X.fmtInt(rows.length);
+    $('setup-show-rules').hidden=!reviewing;
+    nav.hidden=rows.length<=size;
+    if (nav.hidden || focus) input.value='';
+    filter(focus ? 0 : start);
+    if (focus) {
+      title.focus({preventScroll:true});
+      title.scrollIntoView({block:'start'});
+    }
+  }
+  $('setup-show-rules').onclick=$('setup-jump-rules').onclick=()=>list(false,true);
+  pending.onclick=()=>list(true,true);
+
+  function render(changes,draft,scope,before,after) {
+    const fresh=delta!==changes;
+    delta=changes;
+    members=new Set(scope.members.flatMap(side=>[...side]));
+    const names=Array.from(delta.counts,([id,count])=>X.groupName(id)+' ('+X.fmtInt(count)+')');
+    pending.hidden=!names.length;
+    pending.textContent=names.length ? 'Review changes · '+names.join(', ') : '';
+    pending.title=pending.textContent;
+    list(!fresh && reviewing);
+    const impact=$('setup-impact');
+    impact.hidden=!before || (before.shared===after.shared && before.unmatched===after.unmatched);
+    if (!impact.hidden) {
+      const change=k=>X.fmtInt(before[k])+' → '+X.fmtInt(after[k]);
+      impact.textContent='Unmatched '+change('unmatched')+' · Shared '+change('shared');
+    }
+    const phases=$('setup-phases');
+    phases.textContent=names.length && !X.S.range ? phaseImpact(after.nodes) : '';
+    phases.hidden=!phases.textContent;
+    $('setup-scope').textContent=X.S.range ?
+      'This preview follows the duration filter. Rules apply to every recording in each affected dataset.' :
+      'Apply rules to update Phases, Flame graph and Spans. Timeline keeps the original calls.';
+    const limited=X.alignment.datasets.filter(id=>M.configFor(draft,id).only);
+    $('setup-limits').hidden=!limited.length && X.data.groups.length<2;
+    $('setup-limits').querySelector('summary').textContent='Keep only matched paths'+(limited.length?' · '+limited.length:'');
+    $('setup-limit-help').textContent=scope.paired ?
+      'For each checked dataset, keep shared paths and explicit rules. Other spans are skipped and their children move up.' :
+      'Choose left and right datasets to filter paths. You can turn off an existing filter at any time.';
     $('setup-limits').querySelector('div').innerHTML=X.alignment.datasets.map(id=>{
-      const checked=M.configFor(draft,id).only, available=review.paired && members.has(id);
-      return '<label'+(available?'':' title="Select this dataset and a comparison fill first."')+'><input type="checkbox" data-id="'+
+      const checked=M.configFor(draft,id).only, available=checked || (scope.paired && members.has(id));
+      return '<label'+(available?'':' title="Choose this dataset and a second side first."')+'><input type="checkbox" data-id="'+
         esc(id)+'"'+(checked?' checked':'')+(available?'':' disabled')+'>'+esc(X.groupName(id))+'</label>';
     }).join('');
   }

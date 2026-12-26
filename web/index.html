@@ -2,8 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>[hidden]{display:none!important}body{margin:0}</style>
 <title>Violinoscope</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="setup.css">
 </head><body>
 <div class="app" id="app">
   <main class="stage" id="stage">
@@ -15,6 +15,15 @@
       <canvas class="layer" id="v-hover" aria-hidden="true"></canvas>
       <div class="hitpad" id="hitpad"></div>
       <div id="v-scroll" role="region" aria-label="Scroll phases horizontally" tabindex="0" hidden><div></div></div>
+      <div id="v-scroll-y" role="region" aria-label="Scroll phases vertically" tabindex="0" hidden><div></div></div>
+      <section id="v-start" aria-labelledby="v-start-heading" hidden>
+        <h2 id="v-start-heading"></h2>
+        <p></p>
+        <div>
+          <button type="button" class="text-btn primary" id="v-start-main"></button>
+          <button type="button" class="text-btn" id="v-start-more"></button>
+        </div>
+      </section>
       <div id="v-factors"></div>
       <select class="plot-select" id="v-stat" aria-label="Violin statistic" hidden>
         <option value="median">Median</option><option value="mean">Mean</option><option value="total">Total</option>
@@ -34,29 +43,111 @@
 
     <div class="view list" id="phase-overview" hidden></div>
     <section class="view list" id="setup" aria-label="Set up span paths" hidden>
-      <div id="setup-frames" role="group" aria-label="Span paths by dataset"><canvas id="setup-canvas" aria-hidden="true"></canvas><div id="setup-hits"></div></div>
-      <div id="setup-preview" hidden></div>
-      <div class="setup-selection">
-        <div id="setup-selected">Select a slab to edit its path.</div>
-        <div class="setup-actions" id="setup-actions" hidden>
-          <input id="setup-name" aria-label="Span name" autocomplete="off" spellcheck="false">
-          <button type="button" class="text-btn small" id="setup-rename">Rename</button>
-          <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select the other end of a parent–child chain (Shift-click)">Select chain</button>
-          <button type="button" class="text-btn small" id="setup-destination" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false">Merge into…</button>
-          <div id="setup-choices" popover role="dialog" aria-label="Merge into">
-            <input id="setup-search" role="combobox" aria-controls="setup-options" aria-expanded="true" aria-autocomplete="list" aria-label="Find a destination" placeholder="Find a destination…" autocomplete="off" spellcheck="false">
-            <div id="setup-options" role="listbox" aria-label="Destinations"></div>
-            <button type="button" class="text-btn" id="setup-enter-path">Enter full path…</button>
-          </div>
-          <button type="button" class="text-btn small" id="setup-skip" title="Remove this slab and promote its children (Backspace)">Skip</button>
-        </div>
-        <form id="setup-custom" hidden><label for="setup-path">Full destination path</label>
-          <input id="setup-path" autocomplete="off" spellcheck="false"><button class="text-btn small">Set path</button>
-          <button type="button" class="text-btn small" id="setup-cancel-path">Cancel</button></form>
+      <div id="setup-loading" role="status" hidden>
+        <span></span>
+        <button type="button" class="text-btn small" id="setup-retry" hidden>Retry</button>
       </div>
-      <div class="setup-rules-head"><h2>Path rules</h2><span id="setup-pending"></span><button type="button" class="text-btn small" id="setup-undo" disabled>Undo</button><button type="button" class="text-btn primary" id="setup-apply" disabled>Apply rules</button></div>
-      <p id="setup-hint" role="status"></p><div id="setup-rules"></div>
-      <details id="setup-limits"><summary>Keep only matched paths</summary><div></div></details>
+      <div class="setup-chart">
+        <div class="setup-heading">
+          <h2 id="setup-title">Match span paths</h2>
+          <div class="setup-key" aria-label="Path presence"></div>
+          <button type="button" class="text-btn small" id="setup-jump-find" aria-controls="setup-find">Find</button>
+          <button type="button" class="text-btn small" id="setup-jump-rules" aria-controls="setup-rules">Rules</button>
+          <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
+        </div>
+        <canvas id="setup-axis" height="32" aria-hidden="true"></canvas>
+        <div id="setup-chart-scroll">
+          <div id="setup-frames" role="group" aria-label="Span paths by dataset"><canvas id="setup-canvas" aria-hidden="true"></canvas><div id="setup-hits"></div></div>
+        </div>
+        <div id="setup-preview" hidden></div>
+      </div>
+      <div class="setup-browse">
+        <div class="setup-heading">
+          <div id="setup-filters" class="seg" role="group" aria-label="Paths to review">
+            <button type="button" id="setup-unmatched" aria-pressed="true">Unmatched</button>
+            <button type="button" id="setup-all" aria-pressed="false">All paths</button>
+          </div>
+          <input type="search" id="setup-find" aria-label="Find a span path" aria-controls="setup-paths" placeholder="Find a path…" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="setup-columns" id="setup-columns"></div>
+        <div id="setup-paths" role="group" aria-label="Paths by total duration"></div>
+      </div>
+      <div class="setup-editor">
+        <div class="setup-selection">
+          <div class="setup-heading">
+            <h2 id="setup-edit-title">Path editor</h2>
+            <button type="button" id="setup-deselect" class="quiet-btn" title="Clear selection (Esc)" aria-label="Clear path selection" hidden><i data-icon="x"></i></button>
+          </div>
+          <div id="setup-selected"></div>
+          <button type="button" class="text-btn small" id="setup-review" hidden></button>
+          <button type="button" id="setup-datasets" class="text-btn small" hidden>Choose datasets…</button>
+          <div class="setup-actions" id="setup-actions" hidden>
+            <div class="setup-rename">
+              <input id="setup-name" aria-label="Span name" autocomplete="off" spellcheck="false">
+              <button type="button" class="text-btn small" id="setup-rename">Rename</button>
+            </div>
+            <div class="setup-buttons">
+              <button type="button" class="text-btn small" id="setup-destination" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false">Merge into…</button>
+              <button type="button" class="text-btn small" id="setup-move">Set path…</button>
+              <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select a parent and descendant together (Shift-click)">Select chain</button>
+              <button type="button" class="text-btn small" id="setup-skip" title="Remove this span and move its children up a level (Backspace)">Skip span</button>
+            </div>
+            <div id="setup-match" hidden aria-live="polite">
+              <p></p><strong></strong>
+              <div class="setup-buttons">
+                <button type="button" class="text-btn small" id="setup-use-match">Merge into this path</button>
+                <button type="button" class="text-btn small" id="setup-reverse" aria-label="Switch source and destination" title="Switch source and destination">Swap</button>
+                <button type="button" class="text-btn small" id="setup-next" aria-label="Next possible match">Next</button>
+              </div>
+            </div>
+            <div id="setup-choices" popover role="dialog" aria-label="Merge into">
+              <input id="setup-search" role="combobox" aria-controls="setup-options" aria-expanded="true" aria-autocomplete="list" aria-label="Find a destination" placeholder="Find a destination…" autocomplete="off" spellcheck="false">
+              <div id="setup-options" role="listbox" aria-label="Destinations"></div>
+              <div id="setup-more" hidden>
+                <button type="button" class="text-btn small">Previous</button><span></span>
+                <button type="button" class="text-btn small">Next</button>
+              </div>
+              <button type="button" class="text-btn" id="setup-enter-path">Enter full path…</button>
+            </div>
+          </div>
+          <form id="setup-custom" hidden><label for="setup-path">Full destination path</label>
+            <input id="setup-path" autocomplete="off" spellcheck="false">
+            <div class="setup-buttons"><button class="text-btn small">Set path</button>
+            <button type="button" class="text-btn small" id="setup-cancel-path">Cancel</button></div>
+          </form>
+          <p id="setup-help"></p>
+        </div>
+        <div class="setup-rules-head">
+          <div class="setup-heading">
+            <h2 id="setup-rules-title" tabindex="-1"><span>Path rules</span> <span id="setup-rule-count"></span></h2>
+            <button type="button" class="text-btn small" id="setup-show-rules" hidden>All rules</button>
+          </div>
+          <div id="setup-impact" role="status" hidden></div>
+          <p id="setup-phases" role="status" hidden></p>
+          <p id="setup-scope"></p>
+          <div id="setup-rule-nav" hidden>
+            <input type="search" aria-label="Find a path rule" aria-controls="setup-rules" placeholder="Find a rule…" autocomplete="off" spellcheck="false">
+            <div class="setup-heading">
+              <button type="button" class="text-btn small">Previous</button>
+              <span role="status"></span>
+              <button type="button" class="text-btn small">Next</button>
+            </div>
+          </div>
+        </div>
+        <div id="setup-rules"></div>
+        <details id="setup-limits"><summary>Keep only matched paths</summary>
+          <p id="setup-limit-help"></p><div></div></details>
+      </div>
+      <div class="setup-footer">
+        <p id="setup-hint" role="status"></p>
+        <button type="button" class="text-btn small" id="setup-pending" aria-controls="setup-rules" hidden></button>
+        <div class="setup-buttons">
+          <button type="button" class="text-btn small" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" disabled>Undo</button>
+          <button type="button" class="text-btn small" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" disabled>Redo</button>
+          <button type="button" class="text-btn small" id="setup-discard" disabled>Discard</button>
+          <button type="button" class="text-btn primary" id="setup-apply" disabled>Apply rules</button>
+        </div>
+      </div>
     </section>
     <div class="controls" id="controls">
       <div class="row">
@@ -66,11 +157,6 @@
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
           <button type="button" data-tab="spans" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
           <button type="button" id="open-setup" data-tab="setup" aria-pressed="false" title="Match span paths across datasets" disabled>Setup<span id="setup-badge" hidden></span></button>
-        </div>
-        <div class="setup-bar" data-for="setup" hidden>
-          <div class="setup-key" aria-label="Path presence"><span data-fill="1">Left</span><span data-fill="2">Right</span><span data-fill="3">Both</span></div>
-          <input type="search" id="setup-find" list="setup-paths" aria-label="Find a span path" placeholder="Find a path…" autocomplete="off"><datalist id="setup-paths"></datalist>
-          <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
         </div>
         <div class="seg" id="phase-modes" role="group" aria-label="Phases" data-for="violins">
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
@@ -137,6 +223,8 @@
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
         <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
+        <div id="dataset-key" aria-hidden="true"></div>
+        <p id="dataset-scope" hidden>Only left and right fills are compared.</p>
         <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
       </section>
       <button type="button" class="quiet-btn dataset-close" data-preset-close aria-label="Close datasets and presets" title="Close"><i data-icon="x"></i></button>
@@ -144,6 +232,9 @@
     <div id="layout-menu" class="layout-menu" role="dialog" aria-label="Layouts" hidden></div>
     <input type="file" id="layout-file" accept=".json,application/json" hidden>
     <div class="toast" id="toast" role="status" hidden></div>
+    <div id="load-error" role="alert" hidden>
+      <span></span><button type="button" class="text-btn small">Retry</button>
+    </div>
 
     <section class="card" id="rangecard" role="dialog" data-u aria-label="{unit} time range" hidden>
       <div class="card-head">
@@ -159,14 +250,23 @@
         <button type="button" id="range-picture" class="quiet-btn" aria-label="Save time chart as PNG" title="Copy time chart as PNG · Shift-click to download"><i data-icon="image"></i></button>
       </div>
       <svg id="range-svg" data-u aria-label="Histogram of {unit} times: drag the handles or across it to pick a range, double-click to show all"></svg>
-      <div class="dom-legend" id="dom-legend" hidden></div>
-
       <button type="button" class="quiet-btn" id="range-resize" aria-label="Resize time chart" title="Drag to resize · double-click to reset"><i data-icon="maximize-2"></i></button>
       <div class="card-cross" id="card-cross" hidden></div>
     </section>
 
     <div class="card-pop" id="card-pop" role="dialog" aria-label="Part" hidden></div>
-    <div class="tip" id="tip" hidden><div class="t1"></div><div class="k"></div><div></div><div class="k"></div><div class="k"></div></div>
+    <dialog id="download-choice" aria-labelledby="download-title" aria-describedby="download-description">
+      <form method="dialog">
+        <h2 id="download-title">Include the edits in Setup?</h2>
+        <p id="download-description">Some path rules are still in preview. Apply them to this report and the downloaded copy, or download the current report and keep editing here.</p>
+        <div>
+          <button type="submit" class="text-btn" value="cancel" autofocus>Cancel</button>
+          <button type="submit" class="text-btn" value="current">Download without edits</button>
+          <button type="submit" class="text-btn primary" value="apply">Apply and download</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="tip" id="tip" role="tooltip" hidden></div>
   </main>
 
   <section class="about" id="keys" aria-label="Keyboard" hidden></section>
@@ -176,20 +276,33 @@
 <script src="data/summary.js"></script>
 <script src="data/layout.js"></script>
 <script src="core.js"></script>
+<script src="tasks.js"></script>
+<script src="recording.js"></script>
+<script src="time-axis.js"></script>
+<script src="phase-data.js"></script>
+<script src="rows.js"></script>
 <script src="path-matching.js"></script>
+<script src="alignment-review.js"></script>
 <script src="alignment.js"></script>
 <script src="flows.js"></script>
 <script src="critical.js"></script>
 <script src="definition-model.js"></script>
 <script src="tree-model.js"></script>
+<script src="patterns.js"></script>
+<script src="trace-index.js"></script>
+<script src="picker-scope.js"></script>
 <script src="phase-authoring.js"></script>
 <script src="phase-colors.js"></script>
+<script src="measurements.js"></script>
+<script src="scenario.js"></script>
+<script src="selector-preview.js"></script>
 <script src="layout.js"></script>
 <script src="gl.js"></script>
 <script src="violins.js"></script>
 <script src="flame-geometry.js"></script>
 <script src="flame-paint.js"></script>
 <script src="picker-flame.js"></script>
+<script src="picker-plot.js"></script>
 <script src="edit.js"></script>
 <script src="download.js"></script>
 <script src="layout-files.js"></script>
@@ -198,6 +311,8 @@
 <script src="layout-menu.js"></script>
 <script src="nav.js"></script>
 <script src="parts.js"></script>
+<script src="range.js"></script>
+<script src="profile.js"></script>
 <script src="flame.js"></script>
 <script src="column-widths.js"></script>
 <script src="spans.js"></script>
@@ -206,7 +321,10 @@
 <script src="comparison.js"></script>
 <script src="phase-table.js"></script>
 <script src="report.js"></script>
+<script src="dataset-menu.js"></script>
 <script src="setup-model.js"></script>
+<script src="setup-chart.js"></script>
+<script src="setup-paths.js"></script>
 <script src="setup-rules.js"></script>
 <script src="setup-picker.js"></script>
 <script src="setup.js"></script>

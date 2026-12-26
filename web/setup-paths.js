@@ -1,0 +1,145 @@
+// Browse even the paths that have less than one pixel in the chart. The
+// search includes recorded names, so a moved path can still be found.
+(function () {
+  'use strict';
+  const X=window.TX, {$,esc,clamp}=X, {display,presence}=X.setupModel;
+  const panel=$('setup-paths'), input=$('setup-find'), all=$('setup-all'), unmatched=$('setup-unmatched');
+  const body=document.createElement('div');
+  panel.appendChild(body);
+  const height=36;
+  let model, choose, items=[], results=[], only, searchOnly=false, selected=null, cursor=0, rendered;
+  const rail=()=>X.rows.rail(results.length,height,panel.clientHeight);
+  const time=(n,i)=>n.mask & (1<<i) ? X.fmtUs((i ? n.right : n.left)/1000) : '–';
+  const label=n=>n.label ??= display(n.path);
+  function paint() {
+    if (!model || X.S.view!=='setup') return;
+    const {first,end,top}=rail().frame(panel.scrollTop,3);
+    if (rendered?.first===first && rendered.end===end && rendered.top===top) return;
+    rendered={first,end,top};
+    const focused=body.contains(document.activeElement);
+    const rows=[], visible=results.slice(first,end);
+    for (let i=first;i<end;i++) {
+      const n=visible[i-first], parent=X.setupModel.caption(n.path.slice(0,-1));
+      const title=label(n)+' · '+presence[n.mask]+' · '+n.datasets.map(X.groupName).join(', ');
+      rows.push('<button type="button" class="setup-path-row" data-i="'+i+'" data-fill="'+n.mask+
+        '" aria-pressed="'+(selected===n)+'" tabindex="'+(i===cursor ? 0 : -1)+'" style="top:'+(top+(i-first)*height)+'px" title="'+esc(title)+
+        '" aria-label="'+esc(title)+'"><span class="setup-path-label"><span>'+esc(n.name)+'</span><small dir="rtl"><bdi>'+esc(parent)+'</bdi></small></span>'+
+        '<span>'+time(n,0)+'</span><span>'+time(n,1)+'</span></button>');
+    }
+    body.innerHTML=rows.join('') || '<p>'+(input.value.trim() ? 'No path matches this search.' : 'No unmatched paths in this comparison.')+'</p>';
+    if (rows.length && !body.querySelector('[tabindex="0"]')) body.firstElementChild.tabIndex=0;
+    if (focused && rows.length) body.querySelector('[tabindex="0"]').focus({preventScroll:true});
+  }
+  function filter(autoSelect) {
+    const value=input.value.trim();
+    if (!value) searchOnly=false;
+    const narrow=value ? searchOnly : only;
+    const {hits,exact}=value ? X.setupModel.search(model,value) : {};
+    const filtered=!hits && !narrow ? items.slice() : items.filter(n=>(!narrow || n.mask!==3) && (!hits || hits[n.index]));
+    results=X.rows.ordered(filtered,X.setupModel.byDuration);
+    const match=exact ? results.indexOf(exact) : -1;
+    cursor=Math.max(0,match);
+    const track=rail();
+    body.style.height=track.size+'px';
+    panel.scrollTop=track.offset(cursor);rendered=null;
+    unmatched.setAttribute('aria-pressed',String(narrow));
+    all.setAttribute('aria-pressed',String(!narrow));
+    $('setup-count').textContent=X.fmtInt(results.length);
+    paint();
+    if (autoSelect && match>=0) choose(exact,true);
+  }
+  function show(onlyUnmatched) {
+    if (input.value.trim()) searchOnly=onlyUnmatched;
+    else only=onlyUnmatched;
+    filter(false);
+  }
+  function reset() {input.value='';only=undefined;}
+  function release() {
+    model=rendered=selected=null;
+    items=results=[];
+    body.replaceChildren();
+  }
+  function bind(graph,review,onChoose) {
+    if (model===graph) return;
+    model=graph;choose=onChoose;
+    items=graph.items;
+    const names=review.members.map(s=>[...s].map(X.groupName).join(', '));
+    const legend=[];
+    for (let side=0;side<2;side++) if (names[side]) {
+      const count=review.counts[side+1];
+      const label=review.members[side].size===1 ? names[side] : presence[side+1];
+      legend.push('<span data-fill="'+(side+1)+'" title="'+esc(presence[side+1]+' · '+names[side])+'"><b>'+esc(label)+'</b>'+
+        (review.paired?' only':'')+' <strong>'+X.fmtInt(count)+'</strong></span>');
+    }
+    if (review.paired) legend.push('<span data-fill="3">Shared <strong>'+X.fmtInt(review.shared)+'</strong></span>');
+    const key=$('setup').querySelector('.setup-key');
+    key.innerHTML=legend.join('');
+    key.toggleAttribute('data-large',items.length>=10000);
+    $('setup-title').textContent=review.paired?'Match span paths':'Edit span paths';
+    $('setup-paths').parentElement.dataset.sides=names[0] ? names[1] ? 'both' : 'left' : 'right';
+    $('setup-columns').innerHTML='<span>Paths <span id="setup-count"></span> · Total duration ↓</span>'+
+      names.map((name,i)=>'<span title="'+esc(name)+'">'+esc(name ? review.members[i].size===1 ? name : presence[i+1] : '–')+'</span>').join('');
+    $('setup-filters').hidden=!review.paired;
+    unmatched.textContent='Unmatched '+X.fmtInt(review.unmatched);
+    all.textContent='All paths '+X.fmtInt(items.length);
+    unmatched.disabled=!review.unmatched;
+    $('setup').querySelector('.setup-browse').hidden=!items.length;
+    only=!!review.unmatched && (only ?? true);
+    filter(false);
+  }
+  function highlight(n) {
+    selected=n;
+    for (const el of body.querySelectorAll('[data-i]')) el.setAttribute('aria-pressed',String(results.at(+el.dataset.i)===n));
+  }
+  function reveal(n) {
+    let i=results.indexOf(n);
+    if (i<0) {
+      input.value='';
+      if (n.mask===3) only=false;
+      filter(false);
+      i=results.indexOf(n);
+    }
+    if (i<0) return;
+    cursor=i;
+    panel.scrollTop=rail().reveal(i,panel.scrollTop);
+    rendered=null;paint();
+  }
+  function focus(index) {
+    cursor=clamp(index,0,results.length-1);
+    panel.scrollTop=rail().reveal(cursor,panel.scrollTop);
+    paint();
+    const previous=body.querySelector('[tabindex="0"]'), next=body.querySelector('[data-i="'+cursor+'"]');
+    if (previous) previous.tabIndex=-1;
+    if (next) { next.tabIndex=0;next.focus({preventScroll:true}); }
+  }
+  all.onclick=()=>show(false);
+  unmatched.onclick=()=>show(true);
+  $('setup-jump-find').onclick=()=>{
+    input.focus({preventScroll:true});
+    input.select();
+    input.closest('.setup-browse').scrollIntoView({block:'start'});
+  };
+  // Begin a search across all paths. The user can then narrow the results
+  // without losing the query, including when searching for a recorded alias.
+  input.oninput=()=>filter(true);
+  input.onkeydown=e=>{
+    if (e.key==='Enter' && results.length) {e.preventDefault();choose(results.at(cursor),true);}
+    if (e.key==='ArrowDown' && results.length) {e.preventDefault();focus(0);}
+  };
+  panel.addEventListener('scroll',()=>X.schedule(paint),{passive:true});
+  new ResizeObserver(()=>X.schedule(paint)).observe(panel);
+  body.onclick=e=>{
+    const row=e.target.closest('[data-i]');
+    if (row) {cursor=+row.dataset.i;choose(results.at(cursor),false);}
+  };
+  body.onkeydown=e=>{
+    const i=+e.target.dataset.i;
+    if (e.key==='ArrowDown') focus(i+1);
+    else if (e.key==='ArrowUp') focus(i-1);
+    else if (e.key==='Home') focus(0);
+    else if (e.key==='End') focus(results.length-1);
+    else return;
+    e.preventDefault();
+  };
+  X.setupPaths={bind,highlight,reveal,reset,release};
+})();

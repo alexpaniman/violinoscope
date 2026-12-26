@@ -37,29 +37,33 @@
     return families;
   };
 
-  X.phaseColors = function ({units=[], routes=[], patterns=[], analyses=new Map(), selects, occurrenceRoute, visible}={}) {
-    const main = analyses.get('main');
+  X.phaseColors = function ({units=[], routes=[], patterns, mainId, analyses=new Map(), visible}={}) {
+    const main = analyses.get(mainId);
     const mapOwners = a => {
       const parts=a.plan.all.map(n=>visible(n.id));
-      return Int32Array.from(a.ownedPatterns,k=>parts[k] ?? -1);
+      const source=a.ownedPatterns, colors=new Int32Array(source.length);
+      for (let p=0;p<source.length;p++) colors[p]=source[p]<0 ? -1 : parts[source[p]];
+      return colors;
     };
-    const mainColors = main && mapOwners(main), projections = [], flowRoutes = new Int32Array(routes.length);
-    for (const r of routes) flowRoutes[r.id] = r.parent < 0 ? r.id : flowRoutes[r.parent];
-    for (const [id,a] of analyses) if (id !== 'main')
-      projections.push({analysis:a, colors:mapOwners(a), flows:new Map()});
+    const mainColors=main && mapOwners(main), projections=[];
+    for (const [id,a] of analyses) if (id!==mainId && a.hasIndependent)
+      projections.push({analysis:a, parts:a.plan.all.map(n=>visible(n.id)), flows:new Map()});
+    const flowRoutes=projections.length ? new Int32Array(routes.length) : null;
+    if (flowRoutes) for (const r of routes) flowRoutes[r.id] = r.parent < 0 ? r.id : flowRoutes[r.parent];
 
     function projectionColor(p, route) {
       let color = -1;
-      for (const {analysis, colors, flows} of projections) {
-        if (colors[p] < 0 || !analysis.independentPatterns[p]) continue;
+      for (const {analysis, parts, flows} of projections) {
+        if (!analysis.independentAt(p)) continue;
+        const part=parts[analysis.ownerAt(p)];
+        if (part<0) continue;
         if (!flows.has(p)) {
-          const winner = patterns[p].find(entry => selects(analysis.plan,entry));
-          flows.set(p,flowRoutes[occurrenceRoute(winner)]);
+          flows.set(p,flowRoutes[patterns.resolve(analysis.plan,p)]);
         }
         if (flows.get(p) !== route) continue;
         // An interval shared by independent projections has no single phase color.
-        if (color >= 0 && color !== colors[p]) return -1;
-        color = colors[p];
+        if (color >= 0 && color !== part) return -1;
+        color = part;
       }
       return color;
     }
@@ -128,6 +132,6 @@
       return [...mix].sort((a,b)=>b[1]-a[1]).slice(0,4).map(([part,us])=>
         (part<0 ? 'Unassigned' : X.data.columns[part].label)+' · '+X.fmtMs(us/1000));
     }
-    return {visit,sampleMain,accumulate,describe};
+    return {visit,sampleMain,accumulate,describe,mainPart:p=>mainColors?.[p] ?? -1};
   };
 })();

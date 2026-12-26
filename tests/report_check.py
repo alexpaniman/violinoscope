@@ -21,13 +21,16 @@ async def main():
         zero = {**root, 'name': 'Zero', 'spanId': '3' * 16, 'parentSpanId': root['spanId'],
                 'endTimeUnixNano': root['startTimeUnixNano']}
         (path / 'spans.json').write_text(json.dumps({'resourceSpans': [{'scopeSpans': [{'spans': [root, zero]}]}]}))
+        short=[dict(root,traceId=str(i+4)*32,endTimeUnixNano=str(1_000_000_000+ns))
+               for i,ns in enumerate([0,100,200,10_000])]
+        (path / 'short.json').write_text(json.dumps({'resourceSpans': [{'scopeSpans': [{'spans': short}]}]}))
         preset = {'format': 'violinoscope-layout', 'version': 5, 'unit': 'R', 'name': 'Human',
                   'tree': {'id': 'R', 'span': 'R', 'open': True, 'children': [
                       {'id': 'zero', 'span': 'Zero'}, {'id': 'absent', 'span': 'Absent'}]},
                   'view': {'mode': 'ms', 'linear': True, 'axisMs': [0, 25], 'range': [0, 50]}}
         (path / 'layout.json').write_text(json.dumps(preset))
         manifest = {'format': 'violinoscope-report', 'version': 1, 'unit': 'R', 'layout': 'layout.json',
-                    'inputs': [{'id': 'M', 'path': 'spans.json'}, {'id': 'P', 'path': 'spans.json'}],
+                    'inputs': [{'id': 'M', 'path': 'spans.json'}, {'id': 'P', 'path': 'short.json'}],
                     'views': [{'id': 'pair', 'name': 'Pair', 'left': ['M'], 'right': ['P']},
                               {'id': 'main', 'name': 'Main', 'left': ['M']}]}
         (path / 'report.json').write_text(json.dumps(manifest))
@@ -50,6 +53,41 @@ async def main():
             }''')
             assert result == {'zero': 0, 'missing': True, 'same': True, 'axis': [0, 25],
                               'view': preset['view'], 'legend': ['M', 'P']}, result
+            axes=await page.evaluate("""()=>{
+              const results=[];
+              for (const [linear,axisMs] of [[false,[0,.005]],[false,[.002,.004]],
+                  [true,[.002,.004]],[false,[3,7]],[false,null]]) {
+                Object.assign(TX.S,{axisMs,linear});
+                TX.render({force:true});
+                const {p,pts}=TX.violins.G, {lo,hi,ticks,above,below}=p.scale;
+                const valid=hi>lo && ticks.length>1 && ticks.every(t=>Number.isFinite(t.v)) &&
+                  pts.every(a=>a.y.every(Number.isFinite)) &&
+                  !/NaN|Infinity/.test(document.querySelector('#v-over').innerHTML);
+                results.push({valid,above,below});
+              }
+              return results;
+            }""")
+            assert all(a['valid'] for a in axes),axes
+            assert [(a['above'],a['below']) for a in axes]==[(1,0),(1,1),(1,1),(1,1),(0,0)],axes
+            # Changing just the upper bound must preserve zeros. Two
+            # different sub-microsecond calls must remain distinguishable.
+            await page.evaluate("()=>{TX.report.select('pair');TX.setRange(null);}")
+            await page.click('#range-chip')
+            assert await page.input_value('#range-lo')=='0'
+            await page.fill('#range-hi','0.00015')
+            await page.press('#range-hi','Enter')
+            visible='TX.allInView().map(i=>TX.data.units[i].ms).sort((a,b)=>a-b)'
+            assert await page.evaluate(visible)==[0,.0001]
+            assert await page.evaluate("""()=>{
+              const svg=document.querySelector('#range-svg');
+              return !/NaN|Infinity/.test(svg.innerHTML) &&
+                [...svg.querySelectorAll('text')].some(el=>el.textContent==='0');
+            }""")
+            await page.fill('#range-lo','0.00005')
+            await page.press('#range-lo','Enter')
+            assert await page.evaluate(visible)==[.0001]
+            await page.click('#range-all')
+            assert await page.evaluate(visible)==[0,.0001,.0002,.01,10]
             assert not errors, errors
             await browser.close()
     print('Fixed axes, preset view export, dataset views and absent/zero medians passed')

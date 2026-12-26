@@ -121,7 +121,11 @@ async def delayed_tail(browser, folder, errors):
         return append.call(this,n);
       };""")
     await broken.goto(url)
+    await broken.wait_for_selector('#load-error:not([hidden])')
+    assert 'trace part' in await broken.locator('#load-error').inner_text()
+    await broken.locator('#load-error button').click()
     await broken.wait_for_function('TX.layout.ready && TX.chunksLoaded()===2', timeout=10000)
+    assert await broken.locator('#load-error').is_hidden()
     assert await broken.evaluate('reads') == [2,2]
     await broken.close()
 
@@ -181,7 +185,8 @@ async def main():
             })""")
             actual = await page.evaluate('''() => {
               const T=TX.layout,root=T.rootKey(),pick=n=>'~pick:'+encodeURIComponent(n),phase=T.add([pick('Annotate IO')],root)[0],join=T.add([pick('Await table metadata')],phase)[0],copy=T.copyOver(join);window.flowTest={phase,join};
-              const rows=TX.spansOf(0).rows, request=rows.find(s=>s.name==='Resolve'), child=rows.find(s=>s.name==='Decode');
+              const rows=[]; TX.eachSpan(0,s=>rows.push({...s}));
+              const request=rows.find(s=>s.name==='Resolve'), child=rows.find(s=>s.name==='Decode');
               return {join:T.msOf(join)[0],copy:T.msOf(copy)[0],phase:T.msOf(phase)[0],
                 sameFlow:request.flowRoot===child.flowRoot&&request.track===child.track&&request.lane===child.lane,
                 childDepth:child.flowDepth,childStartsFlow:child.flowStart,
@@ -204,7 +209,8 @@ async def main():
                   return {total:TX.totalMs(0),fine:Array.from(T.breakdown().rows[0].values()).reduce((s,v)=>s+v,0)*100};
                 }''', shown)
                 assert abs(projection['total'] - 70) < 1e-8 and abs(projection['fine'] - 70) < 1e-8, projection
-            await page.evaluate('TX.S.factors.clear();TX.setFactor("__none__",1);TX.go("profile","table")')
+            await page.evaluate('TX.layout.clearFactors();TX.go("profile","table")')
+            assert await page.evaluate('TX.totalMs(0)') == 100
             for name in ('Resolve', 'Decode'):
                 assert await page.locator(f'.spans-table tr[data-name="{name}"] i.async').count() == 1
             mixed = page.locator('.spans-table tr[data-name="Mixed flow"] i.async.mixed')
@@ -215,7 +221,11 @@ async def main():
             request = page.locator('.spans-table tr[data-name="Resolve"]')
             assert await child.count() == 1, (await page.locator('.spans-table tbody').inner_text(),
                 await page.evaluate('({side:TX.S.side,range:TX.S.range,units:TX.allInView(),groups:TX.data.groups})'),errors)
-            assert await child.get_attribute('data-path') == (await request.get_attribute('data-path')) + '\x01Decode'
+            # Closing Resolve hides its child while preserving the track root.
+            await request.locator('.twist').click()
+            assert await child.count() == 0 and await request.count() == 1
+            await request.locator('.twist').click()
+            assert await child.count() == 1
             assert await child.locator('i.async').count() == 1
             # Same-flow child time is deducted from its request's self time, both in aggregate and selection.
             assert await request.locator('td.time').first.get_attribute('title') == '35% of Compile query time'

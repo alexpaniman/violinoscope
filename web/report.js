@@ -38,6 +38,12 @@
     apply(view);
     if (render) changed();
   }
+  function setRole(id,role) {
+    X.S.side[id]=role;
+    const sides=Object.values(X.S.side);
+    if (!sides.includes('left') || !sides.includes('right')) X.S.compareFlame=false;
+    changed();
+  }
   function changed() {
     const state = X.S;
 
@@ -125,5 +131,5 @@
     return {view:matchId,
       layout:X.layoutFiles.encode(X.layouts.current()),rows};
   }
-  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, changed};
+  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, setRole};
 })();

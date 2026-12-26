@@ -59,6 +59,42 @@ async def main():
                 choice([root(0),root(9.998)]),choice([{at:0,ms:60000,ds:'A'},root(72000)])];
             }""")
             assert initial == ['wall','wall','wall','unit','unit','wall','unit','wall','wall'],initial
+            # Adding the wall-clock epoch used to round the first tick back
+            # into a folded gap forever. A view wholly inside a gap is empty.
+            clock=await page.evaluate("""()=>{
+              const ids=TX.data.units.map((u,i)=>i).filter(i=>TX.data.units[i].ms===100).slice(0,3);
+              const units=ids.map(i=>TX.data.units[i]), times=units.map(u=>u.at);
+              try {
+                units.forEach((u,i)=>u.at=[0,20000.000099,22000][i]);
+                const fold=TX.timeFold(ids), run=fold.runs[0];
+                const near=TX.clockTicks(fold,1549.99,1600.01,1000);
+                const after=TX.clockTicks(fold,1570,1630,1000);
+                const large=[...TX.gridTicks(1e17,1e17+32,1)];
+                return [fold.gaps.length,near.length,after.map(t=>t.d),large.length,run.toR(run.toD(units[1].at))];
+              } finally {units.forEach((u,i)=>u.at=times[i]);}
+            }""")
+            assert clock[0:2]==[1,0] and clock[2] and all(d>=1600 for d in clock[2]),clock
+            assert clock[3]==1 and abs(clock[4]-20000.000099)<1e-8,clock
+            # Ten-nanosecond steps remain distinct across an absolute second
+            # boundary, and a later unit can cover a seemingly idle gap.
+            precision=await page.evaluate("""()=>{
+              const identity={d0:0,d1:2000,toD:t=>t,toR:t=>t,gaps:[]};
+              const ticks=TX.clockTicks({runs:[identity]},999.99995,1000.00005,1500);
+              const ids=[0,1,2], times=ids.map(i=>TX.data.units[i].at), extent=TX.spanExtent;
+              try {
+                ids.forEach(i=>TX.data.units[i].at=i*30000);
+                TX.spanExtent=i=>[i===2 ? -60000 : 0,100];
+                const fold=TX.timeFold(ids);
+                return [ticks.map(t=>t.label),fold.gaps.length,fold.runs[0].toD(60000),
+                        TX.fmtSpan(61234.00012,.00001),TX.fmtSpan(-60010,10)];
+              } finally {
+                TX.spanExtent=extent;ids.forEach(i=>TX.data.units[i].at=times[i]);
+              }
+            }""")
+            ticks=precision[0]
+            assert len(ticks)>5 and len(set(ticks))==len(ticks),ticks
+            assert any(t.endswith('.99999999') for t in ticks) and any(t.endswith('.00000000') for t in ticks),ticks
+            assert precision[1:]==[0,60000,'1:01.23400012','−1:00.01'],precision
             # A zoom moves the minimap window over the same drawing. A resize repaints its base.
             await page.evaluate("TX.go('timeline','chart')")
             mini=await page.evaluate("""async()=>{
@@ -120,7 +156,8 @@ async def main():
             await page.mouse.click(*point)
             # A control reflow between native clicks must not change the zoom target.
             await page.evaluate("document.querySelector('#controls').style.paddingBottom='20px';TX.render()")
-            await page.wait_for_timeout(30)
+            await page.wait_for_function("y=>chartText.find(r=>r.text==='Concurrent lane 3')?.y>=y+20",
+                                         arg=label['y'])
             expected_y = await page.evaluate("chartText.find(r=>r.text==='Concurrent lane 3').y+11")
             await page.mouse.down(click_count=2)
             await page.mouse.up(click_count=2)
@@ -128,7 +165,7 @@ async def main():
             assert await page.evaluate('TX.S.sel')==target
             measured = await page.evaluate('''i=>{const [a,b]=TX.nav.win();return {width:b-a,center:(a+b)/2-TX.nav.model().start[i],labels:chartText.filter(r=>r.text.includes(TX.data.units[i].l))};}''',target)
             assert abs(measured['width']-110)<.001 and abs(measured['center']-50)<.001,measured
-            assert measured['labels'] and abs(measured['labels'][0]['y']-expected_y)<1,measured
+            assert measured['labels'] and abs(measured['labels'][0]['y']-expected_y)<1,(measured,expected_y)
             # Line-mode wheel events move vertically; they never zoom implicitly.
             before = await page.evaluate("({window:TX.nav.win().slice(),label:chartText.find(r=>r.text==='Concurrent lane 3')})")
             await page.locator('#flame-canvas').dispatch_event('wheel',{'deltaY':3,'deltaMode':1,'bubbles':True,'cancelable':True})

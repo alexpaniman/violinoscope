@@ -6,7 +6,7 @@
   const X = window.TX, S = X.S, data = X.data;
   const { $, esc, clamp, n1 } = X;
 
-  let chip, card, anchorLeft;
+  let chip, card, anchorLeft, chipHtml;
 
   function init() {
     chip = $('sel-chip'); card = $('card-pop');
@@ -16,10 +16,9 @@
       if (e.target.closest('[data-clear]')) { X.select(null); return; }
       const copy = e.target.closest('[data-copy]');
       if (copy) {
-        navigator.clipboard.writeText(copy.dataset.copy).then(() => {
-          copy.textContent = '✓';
-          setTimeout(() => { copy.textContent = '⧉'; }, 1400);
-        }, () => X.toast(`Trace id ${copy.dataset.copy}`));
+        const manual = () => window.prompt('Copy the trace ID',copy.dataset.copy);
+        if (!navigator.clipboard?.writeText) { manual(); return; }
+        navigator.clipboard.writeText(copy.dataset.copy).then(()=>X.copied(copy), manual);
       }
     });
     card.addEventListener('click', (e) => {
@@ -113,18 +112,20 @@
   // The selected compilation.
 
   function renderChip() {
-    if (S.sel === null) { chip.hidden = true; chip.innerHTML = ''; return; }
+    if (S.sel === null) {
+      if (chipHtml) { chip.hidden = true; chip.innerHTML = chipHtml = ''; }
+      return;
+    }
     const i = S.sel, u = data.units[i], T = X.T, side = X.sideKey(u.g);
     const times = [`${X.fmtMs(u.ms)}`, u.cpu !== null && u.cpu !== undefined ? `${X.fmtMs(u.cpu)} CPU` : '', X.proj() ? `${X.fmtMs(X.totalMs(i, false))} if the scenario held` : '']
       .filter(Boolean).join(' · ');
     chip.hidden = false;
-    chip.innerHTML = `<span class="chip" title="${esc(`${u.l}, ${X.groupName(u.g)}: ${times}\n${X.runTitle(X.runOf(i))}`)}">`
+    const html = `<span class="chip" title="${esc(`${u.l}, ${X.groupName(u.g)}: ${times}\n${X.runTitle(X.runOf(i))}`)}">`
       + `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${esc(u.l)}</b><span>${X.fmtMs(u.ms)}</span></span>`
       + `<button class="chip-x" type="button" data-copy="${esc(u.t)}" title="Copy its trace id, ${esc(u.t)}" aria-label="Copy its trace id">${X.icon('copy',14)}</button>`
       + `<button class="chip-x" type="button" data-clear title="Clear the selection (Esc)" aria-label="Clear the selection">${X.icon('x',14)}</button>`;
+    if (html!==chipHtml) chip.innerHTML=chipHtml=html;
   }
-  // The span picked in a view; the Timeline follows it.
-  X.panelShowSpan = () => {};
 
   // ---------------------------------------------------------------------------------------------------------
   // The part card.
@@ -235,13 +236,13 @@
   // them. Else what the count is, and what each run takes.
   function runsOf(k, halves, col) {
     const counts = new Map();
-    for (const [, u] of halves) for (const i of u) { const n = data.units[i].c[k]; if (n > 0) counts.set(n, (counts.get(n) || 0) + 1); }
+    for (const [, u] of halves) for (const i of u) { const n = data.measuredColumns[k].count[i]; if (n > 0) counts.set(n, (counts.get(n) || 0) + 1); }
     const present = [...counts.values()].reduce((a, b) => a + b, 0);
     if (!present) return '';
     const what = (n) => (col.merged ? (n === 1 ? 'span' : 'spans') : (n === 1 ? 'run' : 'runs'));
     if ([...counts.values()].filter((m) => m >= 0.05 * present).length >= 2) return runsScatter(k, halves, what(2));
     const [n, m] = [...counts].sort((a, b) => b[1] - a[1])[0];
-    const units = halves.flatMap(([, u]) => u).filter((i) => data.units[i].c[k] === n);
+    const units = halves.flatMap(([, u]) => u).filter((i) => data.measuredColumns[k].count[i] === n);
     const each = n > 1 ? `, ${X.fmtUs(X.median(units.map((i) => X.partMs(i, k, true) / n)))} each` : '';
     const how = m === present ? 'Always' : `In ${X.fmtPct(m / present)} of ${esc(X.UNIT)} spans`;
     return `<p class="runs-line"><b>Runs</b> ${how}: ${n} ${what(n)}${each}</p>`;
@@ -252,7 +253,7 @@
 
   function madeOf(id, halves) {
     const group = X.layout.isMerged(id), members = X.layout.members(id);
-    const units = halves.flatMap(([, u]) => u);
+    const units = halves.flatMap(([, u]) => u).filter(i=>data.units[i].ms>0);
     const rows = members.map(member => {
       const key = esc(member), label = esc(group ? X.layout.label(member) : X.layout.spanName(id));
       const ms = X.layout.msOf(member);
@@ -279,13 +280,13 @@
     const pts = [];
     let xmin = Infinity, xmax = -Infinity, ymax = 0;
     for (const [hk, u] of halves) for (const i of u) {
-      const x = Math.log10(Math.max(data.units[i].ms, 1e-3)), y = data.units[i].s[k];
+      const x = Math.log10(Math.max(data.units[i].ms, 1e-3)), y = data.units[i].ms ? X.partMs(i,k,true)/data.units[i].ms : 0;
       xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymax = Math.max(ymax, y);
       pts.push([hk, x, y]);
     }
     if (pts.length < 3 || ymax <= 0) return '';
     xmin = Math.floor(xmin); xmax = Math.max(xmin + 1, Math.ceil(xmax));
-    const step = ymax > 0.5 ? 0.25 : ymax > 0.2 ? 0.1 : ymax > 0.08 ? 0.05 : ymax > 0.04 ? 0.02 : 0.01;
+    const step = ymax > 1 ? X.niceStep(ymax,4) : ymax > 0.5 ? 0.25 : ymax > 0.2 ? 0.1 : ymax > 0.08 ? 0.05 : ymax > 0.04 ? 0.02 : 0.01;
     const y1 = Math.ceil(ymax / step) * step;
     const Xp = (x) => L + (x - xmin) / (xmax - xmin) * (W - L - Rt), Yp = (y) => Tp + (1 - y / y1) * (H - Tp - B);
     const out = [`<section class="card-chart"><p class="section-title">Share against ${esc(X.UNIT)} time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Its share of each ${esc(X.UNIT)} span against that span's time">`];
@@ -312,7 +313,7 @@
     const pts = [];
     let xmax = 1, ymin = Infinity, ymax = -Infinity;
     for (const [hk, u] of halves) for (const i of u) {
-      const n = data.units[i].c[k], ms = data.units[i].s[k] * data.units[i].ms;
+      const n = data.measuredColumns[k].count[i], ms = X.partMs(i,k,true);
       if (n < 1 || ms <= 0) continue;
       const x = Math.log10(n), y = Math.log10(Math.max(ms, 1e-4));
       xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
@@ -320,6 +321,7 @@
     }
     if (!pts.length) return '';
     ymin = Math.floor(ymin * 2) / 2; ymax = Math.ceil(ymax * 2) / 2;
+    if (ymin===ymax) { ymin-=.5; ymax+=.5; }
     const x1 = Math.max(1, Math.ceil(xmax * 4) / 4);
     const Xp = (x) => L + x / x1 * (W - L - Rt), Yp = (y) => Tp + (ymax - y) / (ymax - ymin) * (H - Tp - B);
     const out = [`<section class="card-chart"><p class="section-title">Runs against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Runs against time for each ${esc(X.UNIT)} span">`,

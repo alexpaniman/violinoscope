@@ -12,10 +12,31 @@ function simple(names, rows, count = 1) {
   const { T, X } = fixture({ names, rows, count });
   return { T, X, add: (n, p = 'Compile') => T.add([pick(n)], p)[0], ms: (id) => T.msOf(id)[0] };
 }
-// Independent interval-union calculation in the what-if engine, with identity factors.
+// Check the production parent subtraction against an independent sweep.
+// At any instant the deepest visible interval owns the time.
 function checkPartition(T, X) {
-  const projected = T.project(new Map());
-  X.data.units.forEach((u, i) => u.p.forEach((v, k) => near(v, projected.own[i * projected.P + k])));
+  const {columns, measuredColumns, units, partition} = X.data, n = partition.length-1;
+  units.forEach((_, i) => {
+    const length=T.pathsOf(i).L, expected=new Float64Array(n+1), events=[];
+    for (let k=0; k<n; k++) {
+      const iv = measuredColumns[k].iv[i];
+      for (let j=0; j<iv.length; j+=2) events.push([iv[j],k,1],[iv[j+1],k,-1]);
+    }
+    const active=new Set();
+    let start=0;
+    for (const [end,k,delta] of events.sort((a,b)=>a[0]-b[0] || a[2]-b[2])) {
+      if (end>start) {
+        let owner=n;
+        for (const candidate of active)
+          if (owner===n || columns[candidate].depth>columns[owner].depth) owner=candidate;
+        expected[owner]+=(end-start)/length;
+      }
+      if (delta>0) active.add(k); else active.delete(k);
+      start=end;
+    }
+    expected[n]+=length ? (length-start)/length : 1;
+    T.partitionOf(i).forEach((v,k)=>near(v,expected[k]));
+  });
 }
 function malloc() {
   return simple(
@@ -23,12 +44,169 @@ function malloc() {
     [0, -1, 0, 130000, 0, 1, 0, 0, 100000, 0, 2, 1, 10000, 10000, 0, 3, 0, 100000, 30000, 0, 2, 3, 100000, 20000, 0],
   );
 }
+test('layout edits never change recorded unit fields', () => {
+  const {T,X}=fixture();
+  const unit=X.data.units[0];
+  unit.s='recorded-span-id';
+  const original=JSON.stringify(unit);
+  T.add([pick('Prepare')],'Compile');
+  T.undo();
+  T.redo();
+  assert.equal(JSON.stringify(unit),original);
+});
+test('undo reuses the preceding allocation while selector changes invalidate it', () => {
+  const {T,X,add,ms}=malloc();
+  const id=add('Work'), before=T.msOf(id);
+  const other=add('malloc'), after=T.msOf(id);
+  near(ms(id),90);
+  assert.notEqual(after,before);
+  T.rename(id,'Renamed');
+  T.undo();
+  assert.equal(T.msOf(id),after);
+  T.undo();
+  assert.equal(T.msOf(id),before);
+  near(ms(id),100);
+  T.redo();
+  assert.equal(T.msOf(id),after);
+  near(ms(other),30);
+  const state=T.state();
+  state.main.children.find(child=>child.id===other).span='Elsewhere';
+  T.load(state);
+  near(ms(other),30);
+  near(ms(id),100);
+  checkPartition(T,X);
+});
+test('compact interval storage preserves excursions, long times and fractional microseconds', () => {
+  const {X,T}=fixture({names:['Compile','A'],trees:[
+    {rows:[0,-1,0,10,0, 1,0,1,7,0]},
+    {rows:[0,-1,0,10,0, 1,0,-1,7,0]},
+    {rows:[0,-1,0,5000000000,0, 1,0,4000000000,1000000000,0]},
+    {rows:[0,-1,0,10,0, 1,0,.001,.002,0]},
+  ]});
+  const [id]=T.add([pick('A')],'Compile');
+  [7,6,1000000000,.002].forEach((us,i)=>near(T.msOf(id)[i],us/1000));
+  assert.equal(T.pathsOf(0).slices.BYTES_PER_ELEMENT,4);
+  for (const i of [1,2,3]) assert.equal(T.pathsOf(i).slices.BYTES_PER_ELEMENT,8);
+  assert.throws(()=>X.traceFlows({rows:[0,-1,0,1,0, 1,1,0,1,0]}),/parent/);
+  assert.throws(()=>X.traceFlows({rows:[0,-1,0,1,0, 1,2,0,1,0]}),/parent/);
+  assert.throws(()=>X.traceFlows({rows:[0,-1,0,NaN,0]}),/time/);
+});
 test('nanosecond endpoints do not create phantom parent tails', () => {
   const {T}=fixture({names:['Compile','A','B'],rows:[0,-1,0,1,0, 1,0,0,.3,0, 2,1,.1,.2,0]});
   const a=T.add(['~pick:A'],'Compile')[0],b=T.add(['~pick:B'],a)[0];
   near(T.msOf(b)[0],.0002);
   assert.equal(T.stats().variants,0);
   assert.equal(T.stats().mainSlices,T.stats().projectionSlices);
+});
+
+test('sub-microsecond recordings keep their actual duration and zero and absent observations stay distinct', () => {
+  const {T,X}=fixture({names:['Compile','A','B','Tail'],trees:[
+    {rows:[0,-1,0,.5,0, 1,0,0,.25,0]},
+    {rows:[0,-1,0,0,0, 1,0,0,0,0, 3,0,0,100,1]},
+    {rows:[0,-1,0,0,0, 2,0,0,0,0]}
+  ]});
+  const [a]=T.add([pick('A')],'Compile'), [tail]=T.add([pick('Tail')],X.ROOT2);
+  assert.deepEqual([...T.availability(a)],[1,1,0]);
+  near(T.partitionOf(0)[0],.5);
+  near(T.msOf(tail)[1],.1);
+  const p=T.project(new Map([[a,.5]]));
+  near(p.total[0],.000375);
+  near(p.total[1],0);
+  assert.ok([...p.total,...p.col].every(Number.isFinite));
+  T.setFactor(a,0);
+  near(T.project(X.S.factors).total[0],.00025);
+  T.check();
+  const empty=fixture({names:['Compile','A','B'],trees:[
+    {rows:[0,-1,0,10,0,1,0,0,0,0]}, {rows:[0,-1,0,10,0,2,0,0,0,0]}
+  ]}).T;
+  const [id]=empty.add([pick('A')],'Compile'), before=empty.sig(id), state=empty.state();
+  state.main.children[0].span='B';
+  empty.load(state);
+  assert.deepEqual([...empty.availability(id)],[0,1]);
+  assert.notEqual(empty.sig(id),before);
+});
+test('a projection named main cannot replace the elapsed-time analysis', () => {
+  const {T,X}=fixture(), state=T.state();
+  state.projections.push({id:'main',span:'Prepare',children:[]});
+  T.load(state);
+  near(T.msOf('Compile')[0],100);
+  near(T.msOf('main')[0],60);
+  assert.equal(T.treeOf('main'),2);
+  checkPartition(T,X);
+});
+test('deleting before a moved Rest keeps its position relative to surviving siblings', () => {
+  const {T}=fixture(), rest='~rest:Compile';
+  const [a,b,c]=T.add(['Prepare','Optimize','Wait'].map(pick),'Compile');
+  T.add([rest],'Compile');
+  T.transfer(rest,'Compile',b);
+  T.remove([a]);
+  assert.deepEqual([...T.displayOrder('Compile')],[rest,b,c]);
+  T.undo();
+  const g=T.merge([a,b],'Pair');
+  T.ungroup(g);
+  assert.deepEqual([...T.displayOrder('Compile')],[a,b,rest,c]);
+});
+test('a long alternating trace keeps gaps and what-if segments in time order', () => {
+  const n=16000, rows=[0,-1,0,n*2,0];
+  for (let i=0;i<n;i++) rows.push(1,0,2*i,1,0);
+  const {T,X}=fixture({names:['Compile','A'],rows});
+  const [a,gap]=T.add(['A','@uncovered'].map(pick),'Compile');
+  near(T.msOf(a)[0],n/1000);
+  near(T.msOf(gap)[0],n/1000);
+  assert.equal(T.stats().mainSlices,2*n);
+  T.setFactor(a,.25);
+  near(T.project(X.S.factors).total[0],1.25*n/1000);
+  near([...T.breakdown().rows[0].values()].reduce((v,x)=>v+x,0),.625);
+});
+test('nested stacks with self time at every level share ancestors with overlapping recordings',()=>{
+  const n=16000, rows=[0,-1,0,10*n,0];
+  for (let i=1;i<=n;i++) rows.push(i===n ? 2 : 1,i-1,i,10*n-2*i,0);
+  const {T,X}=fixture({names:['Compile','Frame','Leaf'],trees:[{rows},{rows:[
+    0,-1,0,100,0, 1,0,20,60,0, 2,1,25,30,0, 1,0,30,60,0,
+  ]}]});
+  const flat=T.candidates(X.ROOT2);
+  near(flat.find(row=>row.label==='Frame').share,(10*n-2+70)/(10*n+100));
+  const [frame]=T.add([pick('Frame')],T.rootKey());
+  const [leaf]=T.add([pick('Leaf')],frame);
+  const [projection]=T.add([pick('Frame')],X.ROOT2);
+  for (const id of [frame,projection]) {
+    near(T.msOf(id)[0],(10*n-2)/1000);
+    near(T.msOf(id)[1],.07);
+  }
+  near(T.msOf(leaf)[0],8*n/1000);
+  near(T.msOf(leaf)[1],.03);
+  near(T.project(new Map([[leaf,.5]])).total[0],6*n/1000);
+  assert.equal(T.stats().mainSlices,2*n+1+5);
+  T.check();
+});
+test('repeated overlapping calls retain counts without duplicating interval owners', () => {
+  const n=20000, trees=[0,1].map(flag=>{
+    const rows=[0,-1,0,2*n,0];
+    for (let i=0;i<n;i++) rows.push(1,0,i,n,flag);
+    return {rows};
+  });
+  const {T,X}=fixture({names:['Compile','work'],trees});
+  const [main]=T.add([pick('work')],T.rootKey()), [copy]=T.add([pick('work')],X.ROOT2);
+  const measured=X.data.measuredColumns[X.data.columnIndex.get(copy)];
+  assert.deepEqual([...measured.count],[n,n]);
+  assert.ok(T.stats().patterns<=4);
+  assert.equal(T.stats().projectionSlices,4);
+  near(T.msOf(main)[1],0);
+  for (const ms of T.msOf(copy)) near(ms,(2*n-1)/1000);
+  const p=T.project(new Map([[main,.5]]));
+  near(p.total[0],(n+.5)/1000);
+  near(p.total[1],2*n/1000);
+  T.check();
+});
+test('ending a same-name winner restores the next eligible call and the correct interleaved owner',()=>{
+  const {T}=fixture({names:['Compile','A','B'],rows:[
+    0,-1,0,100,0, 1,0,0,100,0, 2,0,20,60,0, 1,0,30,20,0,
+    1,0,30,10,0, 2,0,30,15,0, 1,0,10,25,0,
+  ]});
+  const [a,b]=T.add([pick('A'),pick('B')],T.rootKey());
+  // A owns 0–20, 30–40, 45–50 and 80–100. B owns the other intervals.
+  near(T.msOf(a)[0],.055);
+  near(T.msOf(b)[0],.045);
 });
 
 test('grouping keeps the first branch position, member order and the Rest slot', () => {
@@ -74,6 +252,29 @@ test('fresh layout contains only the expanded unit', () => {
   assert.equal(T.state().main.children.length, 0);
   assert.equal(X.data.columns.length, 0);
   near(T.msOf('Compile')[0], 100);
+  T.check();
+});
+test('batch edits preserve alias ownership, ID order and history at the size limit',()=>{
+  const {T,X}=fixture();
+  const state=T.state();
+  state.main.children=[{id:'n8',span:'Frontend',sources:['Prepare','Other'],children:[],hidden:true}];
+  T.load(state);
+  const child=name=>({name,pick:true,children:[]});
+  const branch=(name,leaf)=>({name,pick:true,children:[child(leaf)]});
+  T.addSubtree('Compile',branch('Prepare','Annotate IO'));
+  T.addSubtree('Compile',branch('Other','Wait'));
+  assert.deepEqual([...T.configuredChildren('Compile')],['n8']);
+  assert.deepEqual([...T.configuredChildren('n8')],['n9','n10']);
+  assert.ok(T.shown('n8'));
+  const picks=['Optimize','Optimize','Wait'].map(pick);
+  const before=JSON.stringify(T.state());
+  assert.deepEqual([...T.add(picks,'Compile')],['n11','n11','n12']);
+  const saved=JSON.stringify(T.state());
+  assert.throws(()=>T.add(Array.from({length:20000},(_,i)=>pick('other '+i)),'Compile'),/20,000/);
+  assert.equal(JSON.stringify(T.state()),saved);
+  assert.ok(T.undo());
+  assert.equal(JSON.stringify(T.state()),before);
+  assert.deepEqual([...T.add(picks,X.ROOT2)],['n11','n12','n13']);
   T.check();
 });
 test('only recorded descendants or configured children offer expansion', () => {
@@ -592,6 +793,32 @@ test('deleted identities cannot pass their factors to new violins', () => {
   assert.equal(X.S.factors.get(a), 0.5);
   T.check();
 });
+test('batched standalone projections match nested plans for intervals, counts, zeros, gaps and what-if', () => {
+  const {T,X}=fixture({names:['Compile','A','B','C'],trees:[
+    {rows:[0,-1,0,100,0, 1,0,1,80,0, 1,1,5,50,0, 2,1,55,0,0, 2,0,81,10,0]},
+    {rows:[0,-1,0,100,0, 1,0,3,70,0, 2,0,22,83,1, 1,2,27,45,0, 3,2,83,22,0]},
+    {rows:[0,-1,0,100,0, 2,0,12,10,0, 1,0,5,10,0]},
+  ]});
+  const [a]=T.add([pick('A')],'Compile');
+  T.setFactor(a,.5);
+  const ids=T.add(['A','B','C'].map(pick),X.ROOT2);
+  const [gap]=T.add([pick('@uncovered')],X.ROOT2);
+  near(T.msOf(gap)[0],.010);
+  assert.deepEqual([...X.data.measuredColumns[X.data.columnIndex.get(ids[0])].count],[2,2,1]);
+  function result(id) {
+    const k=X.data.columnIndex.get(id), d=X.data.measuredColumns[k], p=T.project(X.S.factors);
+    return {iv:d.iv.map(iv=>[...iv]),ms:[...d.ms],count:[...d.count],mask:[...T.availability(id)],
+      whatIf:X.data.units.map((_,i)=>p.col[i*X.data.columns.length+k])};
+  }
+  for (const id of [...ids,gap]) {
+    const sparse=result(id);
+    const [child]=T.add([pick('Never observed')],id);
+    assert.deepEqual(result(id),sparse);
+    T.remove([child]);
+    assert.deepEqual(result(id),sparse);
+  }
+  T.check();
+});
 test('independent projections retain full duration under a main latency scenario', () => {
   const { T, X, add } = simple(
     ['Compile', 'A', 'Job'],
@@ -622,8 +849,62 @@ test('scenario parts retain the displayed Rest bucket', () => {
   T.setFactor(a, 0.5);
   const p = T.project(X.S.factors),
     k = X.data.columns.findIndex((c) => c.id === rest);
-  near(p.own[k], 45 / 130);
-  near(p.own[X.data.columns.findIndex((c) => c.id === a)], 0);
+  near(p.col[k], 45);
+  near(p.col[X.data.columnIndex.get(a)]-p.col[X.data.columnIndex.get(m)]-p.col[k], 0);
+  near(p.total[0],80);
+  checkPartition(T,X);
+});
+test('scenario cache keys preserve arbitrary IDs and handle invalid factors consistently', () => {
+  const {T,X}=fixture();
+  const state=T.state();
+  state.main.children=['Prepare','Optimize','Wait'].map((span,i)=>({id:['a','b','a=2,b'][i],span,children:[]}));
+  T.load(state);
+  const one=new Map([['a=2,b',3]]), two=new Map([['a',2],['b',3]]);
+  assert.notEqual(T.scenarioKey(one),T.scenarioKey(two));
+  assert.equal(T.scenarioKey(two),T.scenarioKey(new Map([...two].reverse())));
+  assert.notEqual(T.project(one).total[0],T.project(two).total[0]);
+  const bad=new Map([['a',NaN],['b',-1],['a=2,b',Infinity],['unknown',.05]]);
+  for (const [id,f] of bad) T.setFactor(id,f);
+  assert.equal(X.S.factors.size,0);
+  assert.equal(T.scenarioKey(bad),'');
+  near(T.project(bad).total[0],100);
+});
+test('factor changes and their history preserve measurements and simultaneous clock ownership', () => {
+  const {T,X}=fixture({names:['Compile','A','B','Job'],trees:[
+    {rows:[0,-1,0,100,0, 1,0,10,70,0, 2,1,20,20,0, 3,0,-10,150,1]},
+    {rows:[0,-1,0,100,0, 1,0,10,70,0, 2,1,20,20,0]},
+    {rows:[0,-1,0,100,0, 2,0,20,20,0, 1,0,10,70,0, 3,0,110,30,1]},
+  ]});
+  const [a]=T.add([pick('A')],'Compile'), [b]=T.add([pick('B')],a);
+  const [copy,job]=T.add([pick('B'),pick('Job')],X.ROOT2);
+  T.add(['~rest:'+a],a);
+  const version=T.version, columns=X.data.measuredColumns;
+  const check=(childFactor)=>{
+    const scenario=T.project(X.S.factors), index=X.data.columnIndex;
+    for (let i=0;i<3;i++) {
+      const read=id=>scenario.col[i*index.size+index.get(id)]*1000;
+      const child=i<2 ? childFactor : 1;
+      // 30 unmodified, 50 in A only and 20 under both A and projection B.
+      const expected=30+50*.5+20*.5*child*3;
+      near(scenario.total[i]*1000,expected);
+      near(read(a),expected-30);
+      near(read(b),i<2 ? 20*.5*child*3 : 0);
+      near(read(copy),20*.5*child*3);
+      near(read(job),[150,0,30][i]);
+      near([...T.breakdown().rows[i].values()].reduce((sum,v)=>sum+v,0)*100,expected);
+    }
+    assert.equal(T.version,version);
+    assert.equal(X.data.measuredColumns,columns);
+  };
+  T.setFactor(a,.5);
+  T.setFactor(copy,3);
+  T.setFactor(b,.25);
+  check(.25);
+  T.undo(); check(1);
+  T.redo(); check(.25);
+  T.clearFactors();
+  for (const ms of T.project(X.S.factors).total) near(ms,.1);
+  T.undo(); check(.25);
 });
 test('mixed projections preserve independent coverage and scenario group sums', () => {
   const { T, X, add } = simple(
@@ -681,11 +962,11 @@ test('matching occurrence counts refresh even when allocated intervals are ident
     [0, -1, 0, 100000, 0, 1, 0, 0, 100000, 0, 2, 0, 0, 50000, 0, 2, 0, 50000, 50000, 0],
   );
   const id = add('A');
-  assert.equal(X.data.units[0].c[0], 1);
+  assert.equal(X.data.measuredColumns[0].count[0], 1);
   const state = T.state();
   state.main.children[0].span = 'B';
   T.load(state);
-  assert.equal(X.data.units[0].c[0], 2);
+  assert.equal(X.data.measuredColumns[0].count[0], 2);
   T.check();
 });
 test('generated recursive and overlapping traces agree with cold recomputation', () => {

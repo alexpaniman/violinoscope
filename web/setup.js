@@ -1,69 +1,110 @@
 // Edit the shared path tree. A draft can contain several gestures before the report is reindexed.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc,clamp}=X, M=X.setupModel, P=X.flamePaint;
-  const key=JSON.stringify, presence=['','Left','Right','Both'];
-  const display=path=>path.map(s=>s.replaceAll('\\','\\\\').replaceAll('/','\\/')).join(' / ');
-  let saved=null,draft=null,roles='',review,graph,selection=[],win=[0,1];
-  let dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null;
-  let drawn=null,drawWindow='',drawView='',drawTheme=null,listed=null;
-  const searches=new Map();
-  const history=[];
+  const X=window.TX, {$,esc,clamp}=X, M=X.setupModel, chart=X.setupChart;
+  const {display,caption}=M;
+  const loading=$('setup-loading'), retry=$('setup-retry');
+  let saved=null,draft=null,roles='',review,committed,graph,selection=[],win=[0,1];
+  let delta,dirty=false,busy=false,extend=false,drag=null,suppressClick=false,focusPath=null,tap=null;
+  let listed=null, listedVersion, editing=null, scope, pending=null, restoring=null;
+  const history=[],future=[];
   function status() {
     if (!X.layout.ready) return;
     const active=X.alignment.spec, fills=X.viewKey();
-    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();}
-    if (!busy && active!==saved) {saved=draft=active;history.length=0;dirty=false;invalidate();}
+    if (X.S.view!=='setup') {cancelDrag();X.setupPicker.close();pending=null;loading.hidden=true;}
+    if (!busy && active!==saved) {
+      saved=draft=active;history.length=future.length=0;dirty=false;delta=null;committed=null;
+      selection=[];focusPath=null;extend=false;invalidate();
+    }
     if (fills!==roles) {
       cancelDrag();X.setupPicker.close();roles=fills;win=[0,1];selection=[];focusPath=null;extend=false;note('');
-      $('setup-find').value='';$('setup-custom').hidden=true;invalidate();
+      scope=X.alignment.scope(X.S.side);
+      X.setupPaths.reset();$('setup-custom').hidden=true;committed=null;invalidate();
     }
-    if (!review) review=X.alignment.review(draft,X.S.side,X.S.range);
+    committed ||= X.alignment.presence(X.S.side,X.S.range);
+    const {unmatched}=committed;
     const tab=$('open-setup'), badge=$('setup-badge');
-    tab.disabled=false;badge.hidden=!dirty && !review.unmatched;
-    badge.textContent=dirty?'•':String(review.unmatched);
+    tab.disabled=false;badge.hidden=!dirty && !unmatched;
+    badge.textContent=dirty?'•':X.compactInt(unmatched);
     tab.setAttribute('aria-label','Setup');
-    tab.title=dirty?'Setup has unapplied rules':review.unmatched+' unmatched paths in the selected fills';
+    tab.title=dirty?'Setup has unapplied rules':unmatched ? X.fmtInt(unmatched)+(unmatched===1?' path appears':' paths appear')+' on only one side · Review in Setup' : 'Edit and match span paths';
+    tab.setAttribute('aria-description',tab.title);
   }
-  function invalidate() {review=graph=listed=null;}
+  function invalidate() {
+    review=graph=listed=pending=restoring=editing=tap=null;
+    chart.release();
+    X.setupPaths.release();
+    loading.hidden=true;
+  }
+  function* previewSteps() {
+    const review=yield* X.alignment.review.steps(draft,X.S.side,X.S.range);
+    yield;
+    return {review,graph:M.graph(review)};
+  }
+  // The iterator identifies the exact draft, range and dataset selection.
+  // Leaving Setup or changing any of them invalidates its remaining work.
+  async function resume(steps,first) {
+    pending=steps;
+    loading.hidden=false;
+    retry.hidden=true;
+    loading.firstElementChild.textContent=dirty ? 'Updating the preview…' : 'Preparing span paths…';
+    try {
+      const next=await X.tasks.prepare(steps,()=>pending!==steps,first);
+      if (pending!==steps) return;
+      ({review,graph}=next);
+      pending=null;loading.hidden=true;
+      render();X.nav.draw();
+    } catch (e) {
+      if (pending!==steps) throw e;
+      pending=null;retry.hidden=false;
+      loading.firstElementChild.textContent='Could not prepare paths. '+e.message;
+    }
+  }
   function model() {
-    status();
-    if (!graph && review) graph=M.graph(review);
+    if (!graph && loading.hidden && X.S.view==='setup' && X.layout.ready) {
+      const steps=previewSteps(), first=X.tasks.batch(steps);
+      if (first.done) ({review,graph}=first.value);
+      else resume(steps,first);
+    }
     return graph;
   }
   const note=message=>{$('setup-hint').textContent=message;};
   const leaf=()=>selection.at(-1);
+  const snapshot=()=>({config:draft,path:leaf()?.path,win,roles});
   function stage(next,path,message) {
-    if (busy || key(next)===key(draft)) return;
-    history.push({config:draft,path:leaf()?.path,win,roles});
+    if (busy || !M.compare(draft,next).edits.length) return;
+    history.push(snapshot());
+    if (history.length>100) history.shift();
+    future.length=0;
     restore(next,path);note(message);
   }
   function restore(next,path,previous) {
     cancelDrag();X.setupPicker.close();
     $('setup-find').value='';
-    draft=next;dirty=key(next)!==key(saved);invalidate();model();
-    const n=path && graph.byPath.get(key(path));
-    $('setup-custom').hidden=true;selection=n && n.depth>0 ? [n] : [];extend=false;
-    focusPath=n?.id;
-    if (previous) win=previous;
-    else if (n) reveal(n);
-    else win=[0,1];
-    render();X.nav.draw();
-    if (n) scrollToFrame(n);
+    draft=next;delta=M.compare(saved,draft);dirty=!!delta.edits.length;invalidate();
+    restoring={path,previous};
+    $('setup-custom').hidden=true;selection=[];extend=false;focusPath=null;
+    status();render();X.nav.draw();
   }
-  function undo() {
-    if (busy || !history.length) return;
-    const edit=history.pop();restore(edit.config,edit.path,edit.roles===roles && edit.win);
-    note(dirty?'Edit undone. Apply rules to update all views.':'Edit undone.');
+  function step(from,to) {
+    if (busy || !from.length) return;
+    const edit=from.pop();
+    to.push(snapshot());
+    restore(edit.config,edit.path,edit.roles===roles && edit.win);
+    note(from===history ? 'Edit undone.' : 'Edit redone.');
   }
+  const undo=()=>step(history,future), redo=()=>step(future,history);
   async function apply() {
-    if (busy || !dirty) return;
-    busy=true;controls();note('Updating all report views…');
+    if (busy || !dirty) return !busy;
+    busy=true;
+    if (graph && X.S.view==='setup') controls();
+    note('Updating all report views…');
     try {
-      await X.alignment.apply(draft);
-      saved=draft;dirty=false;listed=null;note('Rules applied to all report views.');
-    } catch (e) {note(e.message);}
-    finally {busy=false;render();}
+      await X.alignment.apply(draft,note);
+      saved=draft;dirty=false;delta=committed=listed=null;note('Rules applied. Timeline keeps the original calls.');
+      return true;
+    } catch (e) {note(e.message);return false;}
+    finally {busy=false;status();if (X.S.view==='setup') render();}
   }
   function setWindow(a,b) {
     cancelDrag();X.setupPicker.close();
@@ -74,7 +115,7 @@
     return [left,left+span];
   }
   function reveal(n) {
-    const bar=graph.bars.get(n.id);
+    const bar=n.bar;
     if (!bar) return;
     const width=$('setup-frames').clientWidth, [a,b]=win;
     const visible=Math.min(b,bar.x1)-Math.max(a,bar.x0);
@@ -82,76 +123,16 @@
     const span=(bar.x1-bar.x0)*Math.max(1.5,width/200);
     win=bounds((bar.x0+bar.x1-span)/2,span);
   }
-  function scrollToFrame(n,focus=false) {
-    const el=$('setup-hits').querySelector('[data-node="'+n.index+'"]');
-    if (focus) el?.focus({preventScroll:true});
-    el?.scrollIntoView({block:'nearest'});
-  }
+  const scrollToFrame=chart.scrollTo;
   function zoom(n) {
-    const bar=graph?.bars.get(n?.id);
+    const bar=n?.bar;
     if (bar) setWindow(bar.x0,bar.x1);
   }
-  function color(n,T) {
-    return n.mask===1 ? T.left : n.mask===2 ? T.right : T.flameRoot;
-  }
-  function drawMini(ctx,w,h,T) {
-    if (model()) P.mini(ctx,w,h,graph.chart,1,color,T);
-  }
-  function frames() {
-    const box=$('setup-frames'), width=box.clientWidth;
-    if (!graph || !width) return;
-    const canvas=$('setup-canvas'), panel=$('setup'), hits=$('setup-hits');
-    const rowHeight=matchMedia('(pointer:coarse)').matches ? 28 : P.rowHeight;
-    const y0=P.axisHeight+8, height=y0+Math.max(1,graph.chart.levels.length)*rowHeight;
-    box.style.height=height+'px';
-    const stamp=[...win,width,rowHeight].join('|'), rebuild=drawn!==graph || drawWindow!==stamp;
-    // Keep the backing canvas within the visible panel even for very deep recordings.
-    const view=X.layerView(box,width,height);
-    const y=Math.min(height-1,Math.max(0,Math.floor(panel.scrollTop-box.offsetTop)));
-    const bottom=Math.min(height,y+panel.clientHeight+1,view.y+view.h);
-    view.y=Math.max(y,view.y);view.h=Math.max(1,bottom-view.y);
-    const viewport=[view.x,view.y,view.w,view.h,view.s].join('|');
-    if (!rebuild && viewport===drawView && drawTheme===X.T) return;
-    drawn=graph;drawWindow=stamp;drawView=viewport;drawTheme=X.T;
-    const ctx=canvas.getContext('2d'), T=X.T, [d0,d1]=win;
-    ctx.setTransform(...X.toView(X.fitCanvas(canvas,width,height,view)));
-    ctx.clearRect(view.x,view.y,view.w,view.h);
-    if (!graph.chart.rects.length) {
-      hits.innerHTML=X.S.range ? '<p>No queries in this time range. <button class="text-btn small" id="setup-clear">Clear range</button></p>' :
-        '<p>Select a left or right fill in Datasets to see its paths.</p>';
-      return;
-    }
-    P.axisLine(ctx,0,width,P.axisHeight,T);
-    P.durationTicks(ctx,graph.totalMs,d0,d1,0,width,P.axisHeight);
-    const html=[];
-    function hitbox(rc,sx,ex,y) {
-      const n=rc.node,left=Math.max(0,sx),right=Math.min(width,Math.max(sx+1,ex));
-      if (right<=left) return;
-      const title=display(n.path)+' · '+presence[n.mask]+' · '+[...n.datasets].map(X.groupName).join(', ');
-      html.push('<button type="button" class="setup-frame" data-node="'+n.index+'" data-fill="'+n.mask+
-        '" aria-label="'+esc(title)+'" title="'+esc(title)+'" style="left:'+left+'px;width:'+(right-left)+
-        'px;top:'+y+'px;height:'+rowHeight+'px">'+esc(n.name)+'</button>');
-    }
-    // The painted rectangles also define the pointer and keyboard hit targets.
-    P.rows(ctx,graph.chart,{d0,d1,xL:0,xR:width,y0,top:rebuild?0:view.y,bottom:rebuild?height:bottom},
-      {color,rowHeight,frame:rebuild?hitbox:null},T);
-    if (!rebuild) return;
-    const focused=hits.contains(document.activeElement);
-    hits.innerHTML=html.join('');
-    mark();
-    if (focused) hits.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
-  }
+  function drawMini(...args) {chart.drawMini(graph,...args);}
+  function frames() {chart.render(graph,win);}
   function mark() {
-    const buttons=$('setup-frames').querySelectorAll('[data-node]');
-    let tab=null;
-    for (const el of buttons) {
-      const n=graph.nodes[Number(el.dataset.node)];
-      el.tabIndex=-1;if (n.id===focusPath) tab=el;
-      el.setAttribute('aria-pressed',String(selection.includes(n)));
-      el.toggleAttribute('data-target',!!drag?.moving && M.canMerge(selection,n));
-    }
-    if (!tab) tab=buttons[0];
-    if (tab) tab.tabIndex=0;
+    chart.highlight(selection,focusPath,!!drag?.moving);
+    X.setupPaths.highlight(leaf());
   }
   function pick(n,add=false) {
     if (!n || busy) return;
@@ -159,18 +140,17 @@
     if (n.depth===0) {if (add) return;selection=[];}
     else if ((add || extend) && selection.length) {
       const chain=M.chain(selection[0],n);
-      if (!chain.length) {note('Choose an ancestor or descendant of the selected slab.');return;}
+      if (!chain.length) {note('Choose an ancestor or descendant of the selected span.');return;}
       selection=chain;
     } else selection=[n];
-    focusPath=n.id;extend=false;mark();controls();note('');
-  }
-  function fullReview() {
-    return X.S.range ? X.alignment.review(draft,X.S.side) : review;
+    focusPath=n;extend=false;mark();controls();note('');
+    // On wide screens the editor scrolls independently of the chart.
+    $('setup-selected').closest('.setup-editor').scrollTop=0;
   }
   function translate(to) {
     const n=leaf();if (!n || busy) return;
-    const full=fullReview();
-    stage(M.move(draft,full,n,to),to,to?'':'Children moved to '+display(n.parent.path)+'.');
+    const full=X.S.range ? X.alignment.review(draft,X.S.side) : review;
+    stage(M.move(draft,full,n,to),to,to?'':'Children moved to '+caption(n.parent.path)+'.');
   }
   function merge(n) {
     if (M.canMerge(selection,n)) translate(n.path);
@@ -179,71 +159,138 @@
   function rename() {
     const input=$('setup-name'),name=input.value.trim();
     if (!name || !leaf()) {input.focus();return;}
+    if (name===leaf().name) {note('Choose a different name.');input.select();return;}
+    input.blur();
     translate([...leaf().path.slice(0,-1),name]);
   }
+  function reviewPair(source) {
+    if (busy || !source) return;
+    X.setupPaths.reveal(source);
+    browse(source,false);
+    $('setup-match').scrollIntoView({block:'nearest'});
+  }
   function controls() {
-    const n=leaf(),readonly=busy || !n;
-    $('setup-selected').textContent=n ? display(n.path)+' · '+[...n.datasets].map(X.groupName).join(', '):
-      matchMedia('(pointer:coarse)').matches ? 'Tap a slab to edit it. Use Select chain to include a parent.' :
-      'Select a slab to edit it. Drag to a different color to merge. Shift-click to select a chain.';
-    $('setup-selected').parentElement.hidden=!graph.chart.rects.length;
+    const n=leaf(), readonly=busy || !n, selected=$('setup-selected'), help=$('setup-help');
+    const canChoose=X.data.groups.length>1;
+    const filteredSide=X.S.range && scope.paired && !review.paired && graph.chart.rects.length;
+    $('setup-edit-title').textContent=selection.length>1 ? 'Chain · '+selection.length+' spans' : n ? 'Selected path' : 'Path editor';
+    $('setup-deselect').hidden=!n;
+    $('setup-datasets').hidden=!!n || review.paired || (!canChoose && graph.chart.rects.length>0);
+    $('setup-datasets').textContent=filteredSide?'Clear time range':'Choose datasets…';
+    if (n) {
+      selected.innerHTML='<span class="setup-full" title="'+esc(display(n.path))+'">'+esc(caption(n.path.slice(0,-1)))+' / <strong>'+esc(n.name)+'</strong></span>'+
+        '<span class="setup-sources">Applies to '+esc([...n.datasets].map(X.groupName).join(', '))+'</span>';
+      const names=selected.firstElementChild;
+      names.scrollTop=names.scrollHeight;
+      help.textContent=extend ? 'Select an ancestor or descendant in the chart to move the end of the chain.' :
+        selection.length>1 ? 'Merge moves the last span and its children. The parent spans stay in place.' :
+        'Skip removes this span and moves its children up one level.';
+    } else {
+      selected.textContent=filteredSide ? 'The time range hides one side of the comparison.' :
+        !graph.items.length && graph.chart.rects.length ?
+          (Object.keys(draft).length ? 'No child spans remain in this preview. Review the rules below to restore paths.' :
+            'Only the unit itself was recorded. There are no child paths to edit.') :
+        review.paired ?
+        (review.unmatched ? 'Unmatched paths appear on one side. Merge paths that describe the same work, or skip a wrapper to compare its children. Other paths can stay unmatched.' :
+          'Every path is shared. Select a path to rename it or skip a wrapper on both sides.') :
+        graph.chart.rects.length ? 'Select a path to rename it, change its location or skip a wrapper.' :
+        X.S.range ? 'The current duration filter hides all paths.' : 'No dataset is assigned to the left or right side.';
+      help.textContent=!graph.items.length || filteredSide ? '' : review.paired ?
+        (matchMedia('(pointer:coarse)').matches ? 'Use Merge into to pick a destination.' :
+          'You can also drag to a different color. Shift-click to select a chain.') :
+        canChoose ? 'Choose a left and a right dataset to compare paths.' : '';
+    }
+    const match=$('setup-match'), start=$('setup-review');
+    const suggestions=!X.S.range && review.counts[1] && review.counts[2] ? M.possiblePairs(graph,review.counts) : null;
+    const sources=suggestions?.sources, count=sources?.length || 0;
+    start.hidden=!!n || !count;
+    start.disabled=busy;
+    if (!start.hidden) start.textContent='Review '+X.fmtInt(count)+' possible '+(count===1?'match':'matches');
+    const target=selection.length===1 && !extend && suggestions?.pairs.get(n);
+    match.hidden=!target;
+    if (target) {
+      match.querySelector('p').textContent='Same name in '+[...target.datasets].map(X.groupName).join(', ')+'. Check that the work is the same.';
+      match.querySelector('strong').textContent=caption(target.path);
+      match.title=display(target.path);
+      $('setup-next').hidden=count<2;
+    }
+    help.hidden=!help.textContent;
     $('setup-extend').textContent=extend?'Pick other end':'Select chain';
+    $('setup-extend').hidden=!review.paired;
+    $('setup-destination').hidden=!review.paired;
+    $('setup-move').hidden=review.paired;
     $('setup-actions').hidden=!n;
     const name=$('setup-name');
-    if (name.dataset.path!==n?.id) {name.value=n?.name||'';name.dataset.path=n?.id || '';}
+    if (editing!==n) {name.value=n?.name||'';editing=n;}
     $('setup-extend').setAttribute('aria-pressed',String(extend));
     $('setup-fit').disabled=$('setup-find').disabled=!graph.chart.rects.length;
+    $('setup-jump-find').hidden=!graph.items.length;
     for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
     $('setup-undo').disabled=busy || !history.length;
-    $('setup-apply').disabled=busy || !dirty;
+    $('setup-redo').disabled=busy || !future.length;
+    $('setup-discard').disabled=$('setup-apply').disabled=busy || !dirty;
+    $('setup-apply').textContent=busy?'Applying…':'Apply rules';
+    $('setup-rules').inert=$('setup-limits').inert=$('setup-custom').inert=busy;
   }
-  function lists() {
-    if (listed===graph) return;
-    listed=graph;
-    searches.clear();
-    for (const n of graph.nodes) if (n.depth>0) searches.set(display(n.path),n);
-    // An imported rule can already have moved the span the user is looking for.
-    for (const entries of review.paths.values()) for (const r of entries.values()) {
-      if (!r.sides || !r.to || r.from.length<2) continue;
-      const label=display(r.from);
-      if (!searches.has(label)) searches.set(label,graph.byPath.get(r.dest));
+  function browse(n,zoomIn) {
+    if (busy) return;
+    pick(n);
+    if (zoomIn) zoom(n);
+    else {reveal(n);frames();X.nav.draw();}
+    scrollToFrame(n);
+    if (matchMedia('(max-width:800px)').matches) {
+      $('setup-selected').parentElement.scrollIntoView({block:'nearest'});
     }
-    $('setup-paths').innerHTML=[...searches.keys()].sort().map(s=>'<option value="'+esc(s)+'"></option>').join('');
-    X.setupRules.render(saved,draft,fullReview(),display);
   }
   function render() {
-    const box=$('setup');box.style.top=X.contentTop()+'px';
+    $('setup').style.top=X.contentTop()+'px';
     if (!model()) return;
-    frames();lists();controls();mark();
-    $('setup-rules').inert=$('setup-limits').inert=busy;
+    const restore=restoring;
+    if (restore) {
+      restoring=null;
+      const node=restore.path && graph.find(restore.path);
+      if (node?.mask) focusPath=node;
+      if (focusPath?.depth>0) selection=[focusPath];
+      if (restore.previous) win=restore.previous;
+      else if (focusPath) reveal(focusPath);
+      else win=[0,1];
+    }
+    X.setupPaths.bind(graph,review,browse);
+    if (listed!==graph || listedVersion!==X.layout.version) {
+      listed=graph;
+      listedVersion=X.layout.version;
+      delta ||= M.compare(saved,draft);
+      X.setupRules.render(delta,draft,scope,dirty && review.paired ? committed : null,review);
+    }
+    controls();frames();mark();
+    if (restore && focusPath) scrollToFrame(focusPath);
   }
-  function find(exact) {
-    const value=$('setup-find').value.trim(), q=value.toLowerCase();
-    if (!q || !graph) return;
-    const n=searches.get(value) || (!exact && [...searches].find(([name])=>name.toLowerCase().includes(q))?.[1]);
-    if (n) {extend=false;pick(n);zoom(n);scrollToFrame(n);}
-    else if (!exact) note('No matching path.');
-  }
-  const hit=el=>el?.closest?.('#setup-frames [data-node]');
-  const frame=el=>el && graph?.nodes[Number(el.dataset.node)];
+  const {button:hit,frame}=chart;
   function keydown(e) {
     if (e.key==='Escape' && drag) {cancelDrag();mark();note('Drag canceled.');e.preventDefault();return true;}
     if (drag?.moving) {e.preventDefault();return true;}
     if (e.key==='Escape' && e.target.closest('#setup-custom')) {
       e.preventDefault();$('setup-cancel-path').click();return true;
     }
+    if (e.key==='Escape' && e.target.closest('#setup input')) {
+      if (e.target===$('setup-name')) e.target.value=leaf()?.name || '';
+      if (e.target.type!=='search' || !e.target.value) e.target.blur();
+      return true;
+    }
     if (e.target.closest('input,select,textarea')) return false;
     const k=e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && k==='z' && !e.shiftKey) {e.preventDefault();undo();return true;}
+    if ((e.ctrlKey || e.metaKey) && k==='z') {e.preventDefault();if(e.shiftKey)redo();else undo();return true;}
+    if (!graph) return false;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && k==='f') {e.preventDefault();fit();return true;}
     if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup')) return false;
     if (k==='backspace' || k==='delete') {
       if (!e.target.closest('#setup-frames,#setup-actions')) return false;
       const focused=frame(hit(e.target));
       if (focused && leaf() && !selection.includes(focused)) pick(focused);
       if (!e.repeat) translate(null);
-    } else if (k==='f') setWindow(0,1);
+    }
     else if (k==='f2' && leaf()) {$('setup-name').focus();$('setup-name').select();}
-    else if (k==='escape') {extend=false;selection=[];$('setup-custom').hidden=true;controls();mark();note('');}
+    else if (k==='escape') clear();
     else return false;
     e.preventDefault();return true;
   }
@@ -269,48 +316,49 @@
     tip.style.left=clamp(e.clientX+12,6,innerWidth-tip.offsetWidth-6)+'px';
     tip.style.top=(e.clientY+tip.offsetHeight+22<innerHeight ? e.clientY+16 : e.clientY-tip.offsetHeight-12)+'px';
   }
+  function clear() {
+    extend=false;selection=[];$('setup-custom').hidden=true;controls();mark();note('');
+  }
+  function fit() {
+    setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
+  }
   function init() {
+    retry.onclick=()=>{loading.hidden=true;render();X.nav.draw();};
     const box=$('setup-frames');
-    $('setup').addEventListener('scroll',()=>X.schedule(frames),{passive:true});
     window.addEventListener('blur',cancelDrag);
     window.addEventListener('resize',cancelDrag);
     box.onfocusin=e=>{
-      const n=frame(hit(e.target));if (n) {focusPath=n.id;mark();}
+      const n=frame(hit(e.target));if (n) {focusPath=n;mark();}
     };
     box.onkeydown=e=>{
       const n=frame(hit(e.target));if (!n) return;
-      const siblings=graph.chart.levels[n.depth].filter(b=>b.node.parent===n.parent).map(b=>b.k), i=siblings.indexOf(n.index);
-      let next;
-      switch (e.key) {
-        case 'ArrowUp': next=n.parent.depth>=0?n.parent.index:undefined;break;
-        case 'ArrowDown': next=graph.chart.levels[n.depth+1]?.find(b=>b.node.parent===n)?.k;break;
-        case 'ArrowLeft': next=siblings[i-1];break;
-        case 'ArrowRight': next=siblings[i+1];break;
-        case 'Home': next=siblings[0];break;
-        case 'End': next=siblings.at(-1);break;
-        default:return;
-      }
+      if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
       e.preventDefault();
-      if (next===undefined) return;
-      const target=graph.nodes[next];
+      const target=chart.adjacent(n,e.key);
+      if (!target) return;
       extend=false;pick(target,e.shiftKey);
-      if (focusPath!==target.id) return;
+      if (focusPath!==target) return;
+      if (target.depth>0) X.setupPaths.reveal(target);
       reveal(target);frames();X.nav.draw();scrollToFrame(target,true);
     };
     box.onclick=e=>{
       if (e.target.id==='setup-clear') {X.setRange(null);return;}
       if (suppressClick && e.detail) {suppressClick=false;return;}
-      const el=hit(e.target), n=frame(el);
+      const el=hit(e.target), n=e.detail && tap || chart.at(e);
+      tap=null;
       pick(n,e.shiftKey);
-      if (n && selection.includes(n) && el.offsetWidth<24) {
+      if (!n || !selection.includes(n)) return;
+      X.setupPaths.reveal(n);
+      if (frame(el)!==n || el.offsetWidth<24) {
         reveal(n);frames();X.nav.draw();scrollToFrame(n,true);
       }
     };
-    box.ondblclick=e=>zoom(frame(hit(e.target)));
+    box.ondblclick=e=>zoom(chart.at(e));
     box.onpointerdown=e=>{
       suppressClick=false;
-      const n=frame(hit(e.target));
-      if (!busy && !drag && e.isPrimary && e.button===0 && n?.depth>0) drag={n,x:e.clientX,y:e.clientY,id:e.pointerId};
+      const n=chart.at(e);
+      tap=e.pointerType==='touch' ? n : null;
+      if (review.paired && !busy && !drag && e.isPrimary && e.button===0 && n?.depth>0) drag={n,x:e.clientX,y:e.clientY,id:e.pointerId};
     };
     box.onpointermove=e=>{
       if (!drag || drag.id!==e.pointerId) return;
@@ -334,52 +382,59 @@
       const moving=drag.moving;
       cancelDrag();
       if (moving && drop) {
-        const n=frame(hit(document.elementFromPoint(e.clientX,e.clientY)));
+        const n=chart.at(e,document.elementFromPoint(e.clientX,e.clientY));
         if (n) merge(n);
       }
     }
     box.onpointerup=e=>end(e,true);box.onpointercancel=box.onlostpointercapture=e=>end(e,false);
     box.onpointerleave=()=>{if (!drag?.moving) drag=null;};
     box.addEventListener('wheel',e=>{
-      const r=box.getBoundingClientRect();
       const dx=e.deltaX || (e.shiftKey?e.deltaY:0), [a,b]=win;
-      if (dx) setWindow(...X.flameWindow.pan(a,b,dx/r.width));
-      else setWindow(...X.flameWindow.zoom(a,b,clamp((e.clientX-r.left)/r.width,0,1),Math.exp(clamp(e.deltaY,-150,150)*.006),1));
+      if (!e.ctrlKey && !e.metaKey && !(dx && b-a<1 && (e.shiftKey || Math.abs(dx)>Math.abs(e.deltaY)))) return;
+      const r=box.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) setWindow(...X.flameWindow.zoom(a,b,clamp((e.clientX-r.left)/r.width,0,1),Math.exp(clamp(e.deltaY,-150,150)*.006),1));
+      else setWindow(...X.flameWindow.pan(a,b,dx/r.width));
       e.preventDefault();
     },{passive:false});
-    $('setup-find').oninput=()=>find(true);
-    $('setup-find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find(false);}};
-    $('setup-fit').onclick=()=>setWindow(0,1);
+    $('setup-fit').onclick=fit;
+    $('setup-deselect').onclick=clear;
+    $('setup-datasets').onclick=()=>{
+      if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
+      else $('comparison-presets').click();
+    };
+    $('setup-review').onclick=()=>reviewPair(graph.suggestions.sources[0]);
+    $('setup-use-match').onclick=()=>translate(graph.suggestions.pairs.get(leaf()).path);
+    $('setup-reverse').onclick=()=>reviewPair(graph.suggestions.pairs.get(leaf()));
+    $('setup-next').onclick=()=>{
+      const {pairs,sources}=graph.suggestions;
+      const source=leaf().mask===2 ? leaf() : pairs.get(leaf());
+      reviewPair(sources[(sources.indexOf(source)+1)%sources.length]);
+    };
     $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
     $('setup-rename').onclick=rename;
     $('setup-extend').onclick=()=>{extend=!extend;controls();note('');};
     $('setup-destination').onclick=()=>{
       if (!leaf() || busy) return;
       $('setup-custom').hidden=true;
-      X.setupPicker.prepare(graph,selection,display,presence,merge);
+      X.setupPicker.prepare(graph,selection,merge);
     };
-    $('setup-enter-path').onclick=()=>{
+    $('setup-enter-path').onclick=$('setup-move').onclick=()=>{
       X.setupPicker.close();
       $('setup-custom').hidden=false;$('setup-path').value=display(leaf().path);$('setup-path').focus();
     };
     $('setup-custom').onsubmit=e=>{
       e.preventDefault();
-      const names=[],input=$('setup-path');let name='',escaped=false;
-      for (const ch of input.value) {
-        if (escaped) {name+=ch;escaped=false;}
-        else if (ch==='\\') escaped=true;
-        else if (ch==='/') {names.push(name.trim());name='';}
-        else name+=ch;
-      }
-      names.push(name.trim());
-      if (escaped || names.length<2 || names[0]!==X.UNIT || names.some(n=>!n)) {
+      const input=$('setup-path'), names=M.parsePath(input.value);
+      if (!names) {
         note('Start with '+X.UNIT+' / and enter a name after each slash.');input.focus();return;
       }
       translate(names);$('setup-custom').hidden=true;
     };
-    $('setup-cancel-path').onclick=()=>{$('setup-custom').hidden=true;$('setup-destination').focus();};
+    $('setup-cancel-path').onclick=()=>{$('setup-custom').hidden=true;$(review.paired?'setup-destination':'setup-move').focus();};
     $('setup-skip').onclick=()=>translate(null);
-    $('setup-undo').onclick=undo;$('setup-apply').onclick=apply;
+    $('setup-undo').onclick=undo;$('setup-redo').onclick=redo;
+    $('setup-discard').onclick=()=>stage(saved,null,'Unapplied edits discarded.');
+    $('setup-apply').onclick=apply;
     $('setup-rules').onclick=e=>{
       const el=e.target.closest('[data-rule]');if(!el || busy)return;
       const id=el.dataset.id,s=M.configFor(draft,id),i=Number(el.dataset.rule);
@@ -390,5 +445,6 @@
       stage(M.strict(draft,el.dataset.id,el.checked,X.S.side),null,'Path filter changed.');
     };
   }
-  X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown};
+  X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown,apply,
+    get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending;}};
 })();

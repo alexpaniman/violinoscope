@@ -65,6 +65,8 @@
     const originalCols=group.innerHTML, originalStyle=table.style.cssText;
     function apply() {
       group.innerHTML=originalCols; table.style.cssText=originalStyle; table.classList.remove('resized');
+      const first=sizes.get(keys[0]) ?? headers[0].offsetWidth;
+      table.classList.toggle('pin-names',first+144<=innerWidth);
       if (!keys.some(key=>sizes.has(key))) return;
       const w=headers.map((h,k)=>sizes.get(keys[k]) ?? h.getBoundingClientRect().width);
       group.replaceChildren(...w.map(value=>{

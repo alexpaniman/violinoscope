@@ -1,7 +1,7 @@
 // Portable named layouts. Paths occur once; sN is a span and pN its projection.
 (function () {
   'use strict';
-  const X = window.TX, SEP = '\u0001', COPY = '\u0002';
+  const X = window.TX, SEP = '\u0001';
   const lists = ['shown','open','skip','top2'], pairs = ['parents','names'], many = ['order','except','bounds'];
   const clone = x => JSON.parse(JSON.stringify(x));
   const D = window.ViolinDefinitions;

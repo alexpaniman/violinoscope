@@ -9,7 +9,7 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const { chartTree, phaseStrip, visitStrip } = X.flameGeometry;
+  const { chartTree, phaseStrip, sampleIndex, sampleRows } = X.flameGeometry;
   X.flameWindow = {
     zoom(d0, d1, fraction, factor, extent) {
       const span = d1 - d0, at = d0 + fraction * span, size = X.clamp(span * factor, 1e-6, extent * 1.2);
@@ -35,7 +35,7 @@
     // Spans arriving: the merged chart takes them in, at most every quarter second while it is on screen.
     X.on('chunk', () => {
       if (!M) return;
-      const merge = () => { if (M) M.merged = M.heavy = null; };
+      const merge = () => { if (M) M.heavy = null; };
       if (S.view === 'flame' && S.flame === 'heavy') { clearTimeout(mergeTimer); mergeTimer = setTimeout(() => { merge(); request(); }, 250); return; }
       merge();
       if (S.view === 'flame') request();
@@ -155,130 +155,57 @@
   // Left heavy, as in speedscope: spans with the same path merged, heaviest first, on an axis of their summed time:
   // over what is selected, a compilation, or else every compilation in view. As in the flame chart, the compiler's
   // spans make one chart and each asynchronous track another, so the time spent beside the compiler shows in full:
-  // spans that overlap add up. Everything in view is merged once (M.merged); a selection only merges its own spans.
+  // spans that overlap add up. Everything in view is merged once; a selection only merges its own spans.
   // dur, self and n read a node's total time, self time and count for the current selection.
   function mergeHeavy() {
     if ((S.tab === 'profile' && S.prof === 'compare')) {
-      const c=X.comparison.selection(), {root}=X.comparison.paths(c.pairs);
-      const empty = () => ({depth:-1,kids:new Map(),part:-1});
-      const nodes=[empty()], trackRoots=[];
-      function append(n,parent,async) {
-        const index=nodes.length, kids=new Map();
-        nodes.push({name:n.name, depth:nodes[parent].depth+1,async,kids,part:-1,value:n.value,weight:n.weight});
-        nodes[parent].kids.set(n.id,index);
-        for(const child of n.children.values()) append(child,index,async);
-      }
-      for(const n of root.children.values()) {
-        const async=n.path[0][0]==='track';
-        let parent=0;
-        if(async){parent=nodes.length;nodes.push(empty());trackRoots.push(parent);}
-        append(n,parent,async);
-      }
+      const c=X.comparison.selection(), {nodes,roots}=X.comparison.paths();
       const weight=k=>nodes[k].weight || 0;
       const total=[...nodes[0].kids.values()].reduce((sum,k)=>sum+weight(k),0) || 1;
-      const chart=k=>chartTree(nodes,k,weight,1/total), sync=chart(0), tracks=trackRoots.map(chart);
+      const chart=k=>chartTree(nodes,k,weight,1/total), sync=chart(0), tracks=roots.map(chart);
       const moved=!M.heavy || M.heavy.sel!==S.sel;
       const count=c.independent ? c.groups.length : c.pairs.length;
       M.heavy={nodes,sync,tracks,total,comparison:c,sel:S.sel,unit:null,units:count,all:count,
-        extent:Math.max(1,...tracks.map(t=>t.width))};
+        extent:tracks.reduce((width,t)=>Math.max(width,t.width),1)};
       if(moved)heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
       return;
     }
     if (focused()) {
       const moved = !M.heavy || M.heavy.sel !== S.sel;
       const one = S.sel !== null && M.pos.has(S.sel),
-        source = X.spans.focusTree(S.profileRoot, one ? [S.sel] : M.units),
-        tree = source[S.prof], nodes = [{name:'',depth:-1,kids:new Map(),dur:0,self:0,n:0,part:-1}], roots = [];
-      const append = (tree, parent, depth) => {
-        const k = nodes.length, kids = new Map();
-        nodes.push({...tree, depth, kids});
-        nodes[parent].kids.set(tree.name,k);
-        for (const child of tree.kids.values()) append(child,k,depth+1);
-        return k;
-      };
-      append(tree,0,0);
-      if (S.prof === 'callees') for (const flow of source.flows) {
-        const root = nodes.length;roots.push(root);
-        nodes.push({name:'',depth:-1,kids:new Map(),dur:flow.tree.dur,self:0,n:0,part:-1});
-        append(flow.tree,root,0);
-      }
+        source = X.profile.focusTree(S.profileRoot,one ? S.sel : null),
+        tree=source[S.prof], {nodes,roots}=tree;
       const total = tree.dur || 1, dur = k=>nodes[k].dur,
         chart = root=>chartTree(nodes,root,dur,1/total), sync=chart(0), tracks=roots.map(chart);
       M.heavy = {nodes,sync,tracks,total,units:source.loaded,all:source.all,unit:one?S.sel:null,sel:S.sel,
         focus:S.profileRoot,direction:S.prof,origins:source.origins,
-        extent:Math.max(1,...tracks.map(t=>t.width)),dur,self:k=>nodes[k].self,inner:k=>dur(k)-nodes[k].self,n:k=>nodes[k].n};
+        extent:tracks.reduce((width,t)=>Math.max(width,t.width),1),dur,self:k=>nodes[k].self,inner:k=>dur(k)-nodes[k].self,n:k=>nodes[k].n};
       if (moved) heavyWin = {d0:0,d1:M.heavy.extent,key:M.key};
       return;
     }
-    if (!M.merged) M.merged = mergeAll();
-    const { nodes, into, chart, roots } = M.merged, moved = !M.heavy || M.heavy.sel !== S.sel;
-    M.heavy = Object.assign({}, M.merged, { unit: null, sel: S.sel, dur: (k) => nodes[k].dur, self: (k) => nodes[k].self, inner: (k) => nodes[k].dur-nodes[k].self, n: (k) => nodes[k].n });
-    if (S.sel !== null && M.pos.has(S.sel) && X.hasSpans(S.sel)) {
-      const sp = X.spansOf(S.sel), own = new Float64Array(nodes.length), self = new Float64Array(nodes.length);
-      const mixes = new Map(), raw=X.rawSpans(S.sel);
-      const count = new Float64Array(nodes.length), map = new Int32Array(sp.rows.length);
-      sp.rows.forEach((s, r) => {
-        const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s), k = nodes[p].kids.get(s.name);
-        map[r] = k;
-        own[k] += s.dur;
-        if (!mixes.has(k)) mixes.set(k,new Map());
-        X.layout.colors.accumulate(mixes.get(k),S.sel,r,raw);
-        if (!s.derived) count[k]++;
-        self[k] += s.self;
-      });
-      let total = 0;
-      for (const k of nodes[0].kids.values()) total += own[k];
-      total = total || 1;
-      const mine = k=>own[k], selectedChart = r=>chart(r,mine,1/total);
-      const sync=selectedChart(0), tracks=roots.map(selectedChart);
-      Object.assign(M.heavy, { unit: S.sel, sync, tracks, total, units: 1, extent: Math.max(1, ...tracks.map((t) => t.width)),
-        mix:k=>mixes.get(k), dur: mine, self: (k) => self[k], inner: (k) => own[k]-self[k], n: (k) => count[k] });
-    }
-    // Another selection starts on all of its chart.
-    if (moved) heavyWin = { d0: 0, d1: M.heavy.extent, key: M.key };
-  }
-  function mergeAll() {
-    const units = M.units;
-    let loaded = 0;
-    // Node 0 is the root of the compiler's chart, and 1 + k that of asynchronous track k.
-    const roots = X.TRACKS.map((t, k) => 1 + k);
-    const nodes = [0, ...roots].map((r) => ({ name: '', part: -1, depth: -1, async: r > 0, kids: new Map(), dur: 0, n: 0, self: 0 }));
-    // Only a new flow starts at its track's root. Ordinary descendants remain under their flow's parent.
-    const into = (pk, s) => (s.flowStart ? 1 + s.track : pk);
-    for (const i of units) {
-      if (!X.hasSpans(i)) continue;
-      const raw=X.rawSpans(i), map = new Int32Array(raw.flat.length / 5);
-      loaded++;
-      X.eachSpan(i, (s, r) => {
-        const pk = s.parent >= 0 ? map[s.parent] : 0, p = into(pk, s);
-        let k = nodes[p].kids.get(s.name);
-        if (k === undefined) {
-          k = nodes.length;
-          nodes.push({ name: s.name, part: s.part, depth: nodes[p].depth + 1, async: nodes[p].async, kids: new Map(), dur: 0, n: 0, self: 0 });
-          nodes[p].kids.set(s.name, k);
-        }
-        nodes[k].dur += s.dur;
-        X.layout.colors.accumulate(nodes[k].mix ||= new Map(),i,r,raw);
-        if (!s.derived) nodes[k].n++;
-        nodes[k].self += s.self;
-        map[r] = k;
-      });
-    }
-    for (const root of [0, ...roots]) for (const k of nodes[root].kids.values()) nodes[root].dur += nodes[k].dur;
-    const total = nodes[0].dur || 1;
-    const chart = (root, weight, scale) => chartTree(nodes,root,weight,scale);
-    const all = (k) => nodes[k].dur;
-    const sync = chart(0, all, 1 / total), tracks = roots.map((r) => chart(r, all, 1 / total));
-    if (loaded < units.length) X.prefetchChunks();
-    return { nodes, into, chart, roots, total, sync, tracks, units: loaded, all: units.length, extent: Math.max(1, ...tracks.map((t) => t.width)) };
+    const moved = !M.heavy || M.heavy.sel !== S.sel;
+    const unit = S.sel!==null && M.pos.has(S.sel) && X.hasSpans(S.sel) ? S.sel : null;
+    const {nodes,roots,loaded,all} = X.profile.tree(unit);
+    const total = nodes[0].dur || 1, dur = k=>nodes[k].dur;
+    const chart = root=>chartTree(nodes,root,dur,1/total);
+    const sync=chart(0), tracks=roots.map(chart);
+    M.heavy={nodes,sync,tracks,total,sel:S.sel,unit,units:loaded,all,
+      extent:tracks.reduce((width,t)=>Math.max(width,t.width),1), dur, self:k=>nodes[k].self,
+      inner:k=>dur(k)-nodes[k].self, n:k=>nodes[k].n};
+    if (moved) heavyWin={d0:0,d1:M.heavy.extent,key:M.key};
   }
 
+  // Quantize only the tint, to the resolution of an 8-bit channel. The
+  // comparison, tooltip and bar widths retain the exact measurements.
+  let baseLine, faster, slower;
   function heavyColor(node,T) {
     if(node.value) {
       const ratio=node.value.speed;
       if(Number.isNaN(ratio) || ratio===1) return T.line;
-      const intensity=Math.min(1,Math.abs(Math.log2(ratio))/2);
-      return X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',intensity);
+      if (baseLine!==T.line) {baseLine=T.line;faster=[];slower=[];}
+      const colors=ratio>1 ? faster : slower;
+      const i=Math.min(256,Math.round(Math.abs(Math.log2(ratio))*128));
+      return colors[i] ||= X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',i/256);
     }
     if (node.depth===0 && !node.async) return T.flameRoot;
     return T.cols[node.part] ?? T.unowned;
@@ -332,7 +259,7 @@
     sync();
     if (S.flame === 'heavy') { setWindow(...X.flameWindow.zoom(win.d0, win.d1, (px - LEFT) / (W - LEFT - RIGHT), factor, heavyExtent())); return; }
     const span = win.d1 - win.d0, at = win.d0 + (px - LEFT) / (W - LEFT - RIGHT) * span;
-    const ns = S.flame === 'heavy' ? clamp(span * factor, 1e-6, 1.2 * heavyExtent()) : span * factor;
+    const ns=span*factor;
     setWindow(at - (at - win.d0) * ns / span, at + (win.d1 - at) * ns / span);
   }
   function pan(dxPx) {
@@ -404,7 +331,7 @@
     const x0 = LEFT, x1 = W - RIGHT, span = win.d1 - win.d0, scale = (x1 - x0) / span;
     const X_ = (d) => x0 + (d - win.d0) * scale;
     const top = X.contentTop() + AXIS;
-    hot = { bars: [], strips: [], ticks: [] };
+    hot = { bars: [], strips: [], ticks: [], profiles: [] };
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, top, W, H - top);
@@ -583,36 +510,47 @@
   const ROOT_FILL=1, NEUTRAL_FILL=2, FIRST_PHASE=3;
   function paintStrip(strip,T,root) {
     const {width,height,pixels,density,offset,y0}=strip;
-    const groups=[new Map(),new Map()];
+    const alpha=ctx.globalAlpha;
+    let previous=0;
+    // Runs are already disjoint and aligned to device pixels. Building a
+    // Path2D with tens of thousands of rectangles can cost more than the
+    // entire sample scan, especially on deep stacks with frequent changes.
     for (let d=0;d<height;d++) {
       const row=d*width;
       for (let x=0;x<width;) {
         const sample=pixels[row+x], start=x++;
         while (x<width && pixels[row+x]===sample) x++;
         if (!sample) continue;
-        const color=Math.abs(sample), paths=groups[Number(sample<0)];
-        const fill=color===ROOT_FILL ? root : color===NEUTRAL_FILL ? T.unowned : T.cols[color-FIRST_PHASE];
-        let path=paths.get(fill);
-        if (!path) paths.set(fill,path=new Path2D());
-        path.rect((start-offset)/density,y0+d*ROWH,(x-start)/density,ROWH-1);
+        if (sample!==previous) {
+          const color=Math.abs(sample);
+          ctx.fillStyle=color===ROOT_FILL ? root : color===NEUTRAL_FILL ? T.unowned : T.cols[color-FIRST_PHASE];
+          ctx.globalAlpha=sample<0 ? alpha*.3 : alpha;
+          previous=sample;
+        }
+        ctx.fillRect((start-offset)/density,y0+d*ROWH,(x-start)/density,ROWH-1);
       }
     }
-    const alpha=ctx.globalAlpha;
-    for (const [dim,paths] of groups.entries()) {
-      ctx.globalAlpha=dim ? alpha*.3 : alpha;
-      for (const [fill,path] of paths) { ctx.fillStyle=fill;ctx.fill(path); }
-    }
     ctx.globalAlpha=1;
-    if (strip.outlines) { ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;ctx.stroke(strip.outlines); }
+    const marks=strip.outlines;
+    if (marks) {
+      ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;
+      for (let j=0;j<marks.length;j+=3) ctx.strokeRect(marks[j],marks[j+1],marks[j+2],ROWH-2.5);
+    }
   }
   function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
     const {width,density,offset,first,last}=strip, {flat,flow}=sp;
     const pxPerUs=scale*density/1000, origin=a*density+offset;
     const through=S.slabColors.timeline === 'through';
     if (through) X.layout.colors.sampleMain(i,(start+.5-origin)/pxPerUs,1/pxPerUs,strip.owners,start,stop);
-    // The compact trace is already in memory. Scan it once and emit only covered pixels.
-    // Overlapping spans at the same depth follow the detailed painter's (start, row) order.
-    for (let r=0;r<flow.root.length;r++) {
+    // At low zoom look up only visible samples. Keep every outline when a
+    // name is selected, even if another event fills the same pixel.
+    let rows;
+    if (S.name===null && flow.root.length>Math.max(96,4*(last-first)*(stop-start))) {
+      if (sp.index===undefined) sp.index=sampleIndex(flat,flow);
+      if (sp.index) rows=sampleRows(sp.index,flat,origin,pxPerUs,first,last,start,stop);
+    }
+    for (let j=0,n=rows ? rows.length : flow.root.length;j<n;j++) {
+      const r=rows ? rows[j] : j;
       const d=flow.depth[r];
       if (flow.root[r] || d<first || d>=last) continue;
       const begin=flat[r*5+2], dur=flat[r*5+3], sx=origin+begin*pxPerUs, bw=dur*pxPerUs;
@@ -624,12 +562,14 @@
         // Keep isolated subpixel events visible. A real sample takes precedence in a shared pixel.
         left=Math.floor(sx+bw/2);
         if (left<start || left>=stop) continue;
+        const pos=(d-first)*width+left;
+        if (S.name===null && strip.pixels[pos] && strip.units[pos]===i) continue;
         right=left+1;
       }
       const match=S.name!==null && sp.names[flat[r*5]]===S.name;
       if (match) {
-        (strip.outlines ||= new Path2D()).rect((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
-          Math.max(1,bw/density-1.5),ROWH-2.5);
+        (strip.outlines ||= []).push((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
+          Math.max(1,bw/density-1.5));
       }
       const opacity=S.name===null || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
@@ -785,26 +725,12 @@
           hot.bars.push({ i, x0: sx, x1: ex, y0: y, y1: y + Math.max(h, 3), r });
         }
       } else {
-        // Its parts from the summary, until its spans arrive.
+        // A unit's root is known from the summary before any phases exist.
         X.loadChunk(data.units[i].k).catch(() => {});
-        const u = data.units[i];
         ctx.globalAlpha = fade;
         ctx.fillStyle = root;
         edges.add(0,pixel(a),pixel(b),l.y0,ROWH-1);
         ctx.fillRect(snap(a),l.y0,Math.max(1,snap(b)-snap(a)),ROWH-1);
-        for (let k = 0; k < X.NC; k++) {
-          const d = X.depthIdx[k] + 1;
-          if (d >= ROWS) continue;
-          const f = u.f[k];
-          let pos = 0;
-          ctx.fillStyle = T.cols[k];
-          for (let q = 0; q < f.length; q += 2) {
-            const fa = pos + f[q], fb = fa + f[q + 1];
-            pos = fb;
-            const left=snap(a+fa/X.GRID*w), right=snap(a+fb/X.GRID*w);
-            ctx.fillRect(left,l.y0+d*ROWH,Math.max(1,right-left),ROWH-1);
-          }
-        }
         hot.bars.push({ i, x0: a, x1: b, y0: l.y0, y1: l.y0 + ROWS * ROWH, r: -1 });
         ctx.globalAlpha = 1;
       }
@@ -849,11 +775,11 @@
   function heavyRows(chart, y0, T) {
     const xL=LEFT, xR=W-RIGHT, h=M.heavy;
     const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
+    hot.profiles.push({chart,y0,xL,unit:(win.d1-win.d0)/(xR-xL),start:win.d0});
     P.rows(ctx,chart,{d0:win.d0,d1:win.d1,xL,xR,y0,top:X.contentTop()+AXIS,bottom:H}, {
       color:heavyColor,strip,selected:h.comparison ? null : S.name,dim:h.comparison ? S.name : null,
       label:node=>!h.comparison && node.depth===0 && !node.async && !h.focus
         ? (h.unit!==null ? data.units[h.unit].l : X.nUnits(h.units))+' · '+X.fmtMs(h.total) : node.name,
-      frame:(rc,sx,ex,y)=>hot.bars.push({heavy:rc,x0:sx,x1:ex,y0:y,y1:y+ROWH}),
     },T);
   }
 
@@ -862,6 +788,11 @@
 
   function barAt(px, py) {
     if (!hot) return null;
+    for (const {chart,y0,xL,unit,start} of hot.profiles) {
+      const line=chart.levels[Math.floor((py-y0)/ROWH)];
+      const heavy=X.flameGeometry.frameAt(line,start+(px-xL)*unit,unit*.5);
+      if (heavy) return {heavy};
+    }
     for (let k = hot.bars.length - 1; k >= 0; k--) {
       const b = hot.bars[k];
       if (py >= b.y0 && py < b.y1 && px >= b.x0 - 0.5 && px <= Math.max(b.x1, b.x0 + 1) + 0.5) return b;
@@ -894,7 +825,7 @@
         lines.push(`${h.direction === 'callers' ? 'Callers of' : 'Callees of'} ${h.focus}`);
         if (h.origins.length && root) lines.push(`Flow started by ${h.origins.join(', ')}`);
       }
-      lines.push(...X.layout.colors.describe(h.mix ? h.mix(k) : node.mix));
+      lines.push(...X.layout.colors.describe(node.mix));
       return lines;
     }
     const u = data.units[b.i];
@@ -909,7 +840,7 @@
 
   let drag = null;
   const clicks = [];
-  function down(e, px, py) {
+  function down(px, py) {
     drag = { x: px, y: py, moved: false, sy: scrollY, bar:barAt(px, py) };
   }
   function move(e, px, py) {
@@ -943,7 +874,7 @@
       X.select(b.i, { keepWindow: true });
       if (b.r >= 0) {
         spanHi = {unit:b.i,row:b.r};
-        X.panelShowSpan(b.i,b.r);
+        X.timeline.highlightSpan(b.i,b.r);
         const raw=X.recordedSpans(b.i);
         if (raw) X.spans.pick(raw.names[raw.flat[b.r*5]]);
       }
@@ -1026,6 +957,7 @@
 
   X.flame = {
     init, render, move, down, up, dbl, wheel, key,
+    cancel() { drag=null; clicks.length=0; },
     back() {
       if (S.flame !== 'heavy' || !heavyBack.length) return false;
       setWindow(...heavyBack.pop(),true,false);return true;
@@ -1050,7 +982,7 @@
     invalidate() { M = null; },
     // Spans count toward other columns now: their colours, merged again.
     layoutChanged() {
-      if (M) { M.heavy=null; M.merged=null; }
+      if (M) { M.heavy=null; }
       if (S.view === 'flame') request();
     },
   };

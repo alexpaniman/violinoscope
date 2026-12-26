@@ -131,7 +131,8 @@
     const headers = [], rows = [];
     const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
-    const widths=[nameWidth];
+    const narrow=region.clientWidth<540;
+    const widths=[Math.min(nameWidth,Math.max(148,Math.round(region.clientWidth*.44)))];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
     function header(key, name, title, cls, reference=false) {
       const dir = order?.key === key ? order.dir : 0;
@@ -140,7 +141,8 @@
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {
-      widths.push(Math.max(120,Math.ceil(X.textWidth(group.name,12,500))+78));
+      const label=Math.ceil(X.textWidth(group.name,12,500));
+      widths.push(narrow ? Math.max(92,Math.min(label+48,144)) : Math.max(120,label+78));
       if (left && group!==left) widths.push(92);
       headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group===left));
       if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
@@ -152,7 +154,7 @@
         const open = X.layout.open(id), expandable = !col.root && X.layout.hasConfiguredChildren(id);
         const name = expandable && !query ? `<button type="button" data-toggle="${X.esc(id)}" aria-expanded="${open}">${X.icon(open?'chevron-down':'chevron-right',14)}${label}</button>` :
           `<span class="phase-leaf">${label}</span>`;
-        const tds = [`<td class="phase-name" style="--depth:${depth}">${name}</td>`];
+        const tds = [`<td class="phase-name" style="--depth:${depth}" title="${X.esc(col.label)}">${name}</td>`];
         for (const group of columns) {
           const {value,count,mark} = cells.get(group.key);
           tds.push(`<td class="num phase-group" title="${count} observations"><span class="phase-value">${format(value,S.mode)}${mark}</span></td>`);

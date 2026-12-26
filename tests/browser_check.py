@@ -70,6 +70,7 @@ async def main():
     async with async_playwright() as p:
         browser=await p.chromium.launch(args=ARGS)
         page=await opened(browser,(Path(args.out).resolve()/'index.html').as_uri(),errors)
+        await page.evaluate(Path(__file__).with_name('points_browser.js').read_text())
         await page.emulate_media(color_scheme='dark')
         await page.evaluate('TX.layout.fresh()')
         assert await page.locator('[data-add]').count()==2
@@ -86,6 +87,21 @@ async def main():
         before=await page.evaluate('JSON.stringify(TX.layout.state())')
         children=await page.evaluate('TX.layout.configuredChildren(TX.layout.rootKey())')
         times=await page.evaluate('(ids)=>ids.map(id=>Array.from(TX.layout.msOf(id)))',children)
+        # A canceled pointer or Escape must release the carried violin
+        # without applying the pending drop on the next pointerup.
+        for cancel in ('pointercancel','Escape'):
+            index=await page.evaluate('(id)=>TX.violins.G.p.cols.findIndex(c=>c.id===id)',children[0])
+            await page.mouse.move(*await centre(page,f'[data-col="{index}"]'))
+            await page.mouse.down()
+            await page.mouse.move(*await tree_point(page,children[1]),steps=6)
+            assert await page.locator('#violins.lifting').count()==1
+            if cancel=='Escape':
+                await page.keyboard.press('Escape')
+            else:
+                await page.dispatch_event('#stage','pointercancel',{'pointerId':1})
+            assert not await page.locator('#violins.lifting').count()
+            await page.mouse.up()
+            assert await page.evaluate('JSON.stringify(TX.layout.state())')==before
         await drag_to(page,children[0],await tree_point(page,children[1]))
         assert await page.evaluate('TX.layout.configuredChildren(TX.layout.rootKey())')==children[::-1]
         assert await page.evaluate('(ids)=>ids.map(id=>Array.from(TX.layout.msOf(id)))',children)==times
@@ -193,6 +209,9 @@ async def main():
         # Opening/closing draws the new points once, with fully opaque SVG layers.
         draws=await page.evaluate('''async(id)=>{
           const proto=WebGLRenderingContext.prototype,original=proto.drawArrays,counts=[];
+          const canvas=CanvasRenderingContext2D.prototype,clear=canvas.clearRect;
+          // Software renderers use a Canvas dot layer. A clear starts one redraw.
+          canvas.clearRect=function(...args){if(this.canvas.id==='v-dots')count++;return clear.apply(this,args);};
           let count=0;proto.drawArrays=function(...args){if(this.canvas.id==='v-dots')count++;return original.apply(this,args);};
           try {
             for(const action of ['collapse','expand','collapse','expand']) {
@@ -204,7 +223,7 @@ async def main():
               }
               counts.push(count);
             }
-          } finally {proto.drawArrays=original;}
+          } finally {proto.drawArrays=original;canvas.clearRect=clear;}
           return counts;
         }''',group)
         assert draws==[1,1,1,1],draws
@@ -270,6 +289,9 @@ async def main():
         # The downloaded report retains hidden state and projection subtrees, offline.
         state=await page.evaluate('JSON.stringify(TX.layout.state())')
         with tempfile.TemporaryDirectory() as tmp:
+            # Exercise the portable fallback as well as native base64 encoding
+            # used in the other export tests.
+            await page.evaluate('Uint8Array.prototype.toBase64=undefined')
             async with page.expect_download() as event: await page.click('#download')
             download=await event.value;file=Path(tmp)/'report.html';await download.save_as(file)
             restored=await opened(browser,file.as_uri(),errors)

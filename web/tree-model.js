@@ -11,6 +11,10 @@
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const phaseHues = ['teal','violet','gold','rose','olive','cyan','mauve','coral'];
   const noGuards = Object.freeze([]);
+  function checkSize(count, depth=0) {
+    if (count>20000) throw Error('A layout can have up to 20,000 nodes. Filter the paths or select fewer spans.');
+    if (depth>150) throw Error('A layout can be up to 150 levels deep. Select fewer nested spans.');
+  }
 
   function validate(unit, value) {
     if (!value || value.v !== 7 || value.unit !== unit || !value.main || !Array.isArray(value.projections))
@@ -21,13 +25,14 @@
     const ids = new Set();
     let count = 0;
     function visit(n, depth) {
-      if (++count > 20000 || depth > 150) throw Error('Layout is too large');
+      checkSize(++count,depth);
       if (
         !n ||
         typeof n.id !== 'string' ||
         !n.id ||
         ids.has(n.id) ||
         n.id === ROOT2 ||
+        (n.id === '_all' && n.id !== unit) ||
         isRest(n.id) ||
         picked(n.id) !== null
       )
@@ -51,11 +56,16 @@
       if (n.restIndex !== undefined && (!n.span || !Number.isSafeInteger(n.restIndex) || n.restIndex < 0))
         throw Error('Invalid Rest position');
       if (n.group !== undefined && n.rest) throw Error('Groups do not have Rest rows');
-      const names = new Set();
+      const names = new Set(), sources = new Set();
       for (const child of n.children) {
-        if (child.span && names.has(child.span)) throw Error('This span is already at this level');
-        if (child.span) names.add(child.span);
         visit(child, depth + 1);
+        if (!child.span) continue;
+        if (names.has(child.span)) throw Error('This span is already at this level');
+        names.add(child.span);
+        for (const name of child.sources || [child.span]) {
+          if (sources.has(name)) throw Error('Two violins at this level select the same source');
+          sources.add(name);
+        }
       }
       if(n.scope) {
         const frontier=c=>c.span?c.sources||[c.span]:c.children.flatMap(frontier);
@@ -80,11 +90,12 @@
         ? validate(unit, value)
         : { v: 7, unit, main: { id: unit, span: unit, open: true, children: [] }, projections: [] };
       this.refresh();
-      // Containment assists an explicit merge edit only. Loading a preset never consults it.
-      if (containmentCache.has(paths)) {
-        this.contains = containmentCache.get(paths);
-        return;
-      }
+    }
+    // Only an explicit merge needs transitive containment. In particular,
+    // opening a preset should not build a graph of every recorded name.
+    get contains() {
+      const paths=this.paths;
+      if (containmentCache.has(paths)) return containmentCache.get(paths);
       const edges = new Map();
       const edge = (from,to) => { if(from!==to)(edges.get(from)||edges.set(from,new Set()).get(from)).add(to); };
       for (const p of paths) {
@@ -99,45 +110,73 @@
         }
       }
       // Condense recursive names first; a large cycle shares one reachability query.
-      const names=[...new Set(paths.map(p=>p.name))], ids=new Map(names.map((n,i)=>[n,i]));
-      const forward=names.map(n=>[...(edges.get(n)||[])].map(n=>ids.get(n))), reverse=names.map(()=>[]);
-      forward.forEach((list,i)=>list.forEach(j=>reverse[j].push(i)));
-      const visited=new Uint8Array(names.length), order=[];
-      for(let i=0;i<names.length;i++)if(!visited[i]) {
+      const ids=new Map();
+      for (const p of paths) if (!ids.has(p.name)) ids.set(p.name,ids.size);
+      const forward=[], reverse=[];
+      for (const [source,children] of edges) {
+        const i=ids.get(source);
+        forward[i]=[];
+        for (const target of children) {
+          const j=ids.get(target);
+          forward[i].push(j);
+          (reverse[j] ||= []).push(i);
+        }
+      }
+      const visited=new Uint8Array(ids.size), order=[];
+      for(let i=0;i<ids.size;i++)if(!visited[i]) {
         const stack=[i];
         while(stack.length) {
           const v=stack.pop();
           if(v<0){order.push(~v);continue;}
           if(visited[v])continue;
           visited[v]=1;stack.push(~v);
-          for(const w of forward[v])if(!visited[w])stack.push(w);
+          for(const w of forward[v] || [])if(!visited[w])stack.push(w);
         }
       }
-      const component=new Int32Array(names.length).fill(-1);
+      const component=new Int32Array(ids.size).fill(-1);
       let count=0;
       for(const v of order.reverse())if(component[v]<0) {
         const stack=[v];component[v]=count;
-        while(stack.length)for(const w of reverse[stack.pop()])if(component[w]<0){component[w]=count;stack.push(w);}
+        while(stack.length)for(const w of reverse[stack.pop()] || [])if(component[w]<0){component[w]=count;stack.push(w);}
         count++;
       }
-      const graph=Array.from({length:count},()=>new Set()), closure=new Map(), views=new Map();
-      forward.forEach((list,i)=>list.forEach(j=>{if(component[i]!==component[j])graph[component[i]].add(component[j]);}));
-      this.contains={get(name) {
-        if(!ids.has(name))return undefined;
-        if(!views.has(name))views.set(name,{has(other) {
-          if(name===other||!ids.has(other))return false;
-          const from=component[ids.get(name)],to=component[ids.get(other)];
-          if(from===to)return true;
-          if(!closure.has(from)) {
-            const seen=new Set([from]),stack=[from];
-            while(stack.length)for(const v of graph[stack.pop()])if(!seen.has(v)){seen.add(v);stack.push(v);}
-            closure.set(from,seen);
+      // Leaves need no adjacency list, closure or per-name wrapper.
+      const graph=[], closure=new Map();
+      forward.forEach((list,i)=>list.forEach(j=>{
+        if(component[i]!==component[j]) (graph[component[i]] ||= new Set()).add(component[j]);
+      }));
+      const group=name=>component[ids.get(name)];
+      function has(name,other) {
+        const from=group(name), to=group(other);
+        if (name===other || from===undefined || to===undefined) return false;
+        if (from===to) return true;
+        if (!graph[from]) return false;
+        if (!closure.has(from)) {
+          const seen=new Set(), stack=[from];
+          while(stack.length) for(const v of graph[stack.pop()]) if(!seen.has(v)) {
+            seen.add(v);
+            if (graph[v]) stack.push(v);
           }
-          return closure.get(from).has(to);
-        }});
-        return views.get(name);
-      }};
-      containmentCache.set(paths, this.contains);
+          closure.set(from,seen);
+        }
+        return closure.get(from).has(to);
+      }
+      function outermost(members) {
+        // The small common case shares cached reachability with previews.
+        if (members.length<32) return members.filter(name=>!members.some(other=>
+          group(other)!==group(name) && has(other,name)));
+        // For a large merge visit descendants once. Members in the same
+        // recursive component remain peers, regardless of traversal order.
+        const covered=new Uint8Array(count), stack=[...new Set(members.map(group))];
+        while (stack.length) for (const child of graph[stack.pop()] || []) if (!covered[child]) {
+          covered[child]=1;
+          if (graph[child]) stack.push(child);
+        }
+        return members.filter(name=>!covered[group(name)]);
+      }
+      const contains={has,outermost};
+      containmentCache.set(paths,contains);
+      return contains;
     }
     refresh() {
       this.nodes = new Map();
@@ -151,7 +190,9 @@
         this.analysis.set(n.id, analysis);
         n.children.forEach((c) => walk(c, n.id, depth + 1, analysis));
       };
-      walk(this.state.main, null, 0, 'main');
+      // Every analysis is keyed by its actual root. A projection may be named
+      // "main" in an imported layout without colliding with the unit tree.
+      walk(this.state.main, null, 0, this.unit);
       this.state.projections.forEach((n) => walk(n, ROOT2, 1, n.id));
       this.baseCache = new Map();
       this.signatureCache = new Map();
@@ -218,11 +259,11 @@
         const n=this.get(p);
         if(!n || n.span)break;
         const members=[...new Set(this.frontier(p).flatMap(n=>n.sources || [n.span]))];
-        n.scope=members.filter(name=>!members.some(other=>other!==name &&
-          this.contains.get(other)?.has(name) && !this.contains.get(name)?.has(other)));
+        n.scope=members.length>1 ? this.contains.outermost(members) : members;
         if(!n.scope.length || n.scope.length===members.length)delete n.scope;
       }
-      this.refresh();
+      this.baseCache.clear();
+      this.signatureCache.clear();
     }
     reserveIds() {
       let k = this.state.nextId || 1;
@@ -237,23 +278,8 @@
       if (this.state.nextId === Number.MAX_SAFE_INTEGER) throw Error('Layout identity counter exhausted');
       return 'n' + this.state.nextId++;
     }
-    freshId() {
-      this.reserveIds();
-      return this.takeId();
-    }
     create(span, parent) {
-      if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
-      const existing = parent === ROOT2 ? null : this.children(parent).find((n) => n.span === span);
-      if (existing) {
-        existing.hidden = false;
-        return existing.id;
-      }
-      const node = { id: this.freshId(), span, children: [] };
-      this.children(parent).push(node);
-      if (this.get(parent)) this.get(parent).open = true;
-      this.refresh();
-      this.captureScope(parent);
-      return node.id;
+      return this.add([pick(span)],parent)[0];
     }
     detach(id) {
       const p = this.parents.get(id),
@@ -265,8 +291,19 @@
     addBranches(parent, branches) {
       if (parent !== ROOT2 && !this.nodes.has(parent)) throw Error('Unknown destination');
       let added=0;
+      // Reusing a path must also reuse a combined selector. Index each
+      // sibling list once, including additions made earlier in this edit.
+      const bySource=new Map();
       const merge=(children,row,group) => {
-        let n=children.find(child => child.span && (child.sources || [child.span]).includes(row.name));
+        if (!bySource.has(children)) {
+          const names=new Map();
+          for (const child of children) if (child.span) {
+            for (const name of child.sources || [child.span]) if (!names.has(name)) names.set(name,child);
+          }
+          bySource.set(children,names);
+        }
+        const names=bySource.get(children);
+        let n=names.get(row.name);
         if (!n && group) {
           const member=this.get(row.addedId);
           if (member?.span && this.inside(member.id,group.id) && (member.sources || [member.span]).includes(row.name)) n=member;
@@ -274,9 +311,10 @@
         }
         if (!n) {
           if (!added) this.reserveIds();
+          checkSize(this.nodes.size + ++added);
           n={id:this.takeId(),span:row.name,children:[]};
           children.push(n);
-          added++;
+          names.set(row.name,n);
         }
         if (n.hidden) delete n.hidden;
         if (row.children.length) {
@@ -293,7 +331,8 @@
       return {added,roots:[...new Set(roots)]};
     }
     add(ids, parent) {
-      const out = [];
+      const out = [], children=this.children(parent);
+      let existing=null, added=0;
       for (const id of ids) {
         if (isRest(id)) {
           const n = this.get(id);
@@ -306,9 +345,26 @@
           continue;
         }
         const name = picked(id);
-        if (name !== null) out.push(this.create(name, parent));
+        if (name===null) continue;
+        if (parent!==ROOT2 && !this.nodes.has(parent)) throw Error('Unknown destination');
+        // Independent projections may intentionally select the same name.
+        if (parent!==ROOT2 && !existing) existing=new Map(children.map(n=>[n.span,n]));
+        let n=existing?.get(name);
+        if (n) n.hidden=false;
+        else {
+          if (!added) this.reserveIds();
+          checkSize(this.nodes.size + ++added);
+          n={id:this.takeId(),span:name,children:[]};
+          children.push(n);
+          existing?.set(name,n);
+        }
+        out.push(n.id);
       }
       if (this.get(parent)) this.get(parent).open = true;
+      if (added) {
+        this.refresh();
+        this.captureScope(parent);
+      }
       return out;
     }
     hide(id) {
@@ -344,9 +400,16 @@
         };
         promoted = n.children.filter(keep);
       }
+      const order = this.displayOrder(parent, true);
       list.splice(at, 1);
-      for (const c of promoted)
-        if (parent === ROOT2 || !c.span || !list.some((x) => x.span === c.span)) list.splice(at++, 0, c);
+      const inserted = [];
+      for (const child of promoted) {
+        if (parent !== ROOT2 && child.span && list.some((x) => x.span === child.span)) continue;
+        list.splice(at++, 0, child);
+        inserted.push(child.id);
+      }
+      order.splice(order.indexOf(id), 1, ...inserted);
+      this.setRestIndex(parent, order);
       this.refresh();
       this.captureScope(parent);
     }
@@ -364,7 +427,7 @@
     }
     common(ids) {
       for (let p = this.parents.get(ids[0]); p != null; p = this.parents.get(p) ?? null)
-        if (ids.every((id) => this.inside(id, p) || (p === ROOT2 && this.analysis.get(id) !== 'main'))) return p;
+        if (ids.every((id) => this.inside(id, p) || (p === ROOT2 && this.analysis.get(id) !== this.unit))) return p;
       return ROOT2;
     }
     displayOrder(parent, keepHiddenRest = false) {
@@ -419,10 +482,11 @@
       if (!ids.length) return null;
       const names = ids.map((id) => this.get(id).span).filter(Boolean);
       if (new Set(names).size !== names.length) throw Error('This span is already selected at the merged level');
-      if (ids.some((id) => this.analysis.get(id) === 'main') && ids.some((id) => this.analysis.get(id) !== 'main'))
+      if (ids.some((id) => this.analysis.get(id) === this.unit) && ids.some((id) => this.analysis.get(id) !== this.unit))
         throw Error('Merge within one analysis');
+      this.reserveIds();
       const parent = this.common(ids),
-        node = { id: this.freshId(), group: name || this.label(ids[0]), open: true, children: [] };
+        node = { id: this.takeId(), group: name || this.label(ids[0]), open: true, children: ids.map(id=>this.get(id)) };
       // Replace the first selected branch in display order. Rest can be between two picks.
       let anchor = ids[0];
       while (this.parents.get(anchor) !== parent) anchor = this.parents.get(anchor);
@@ -432,7 +496,12 @@
       const remaining = order.filter(id => !picked.has(id));
       for (const previous of previousParents) if (previous !== parent)
         this.setRestIndex(previous,this.displayOrder(previous,true).filter(id => !picked.has(id)));
-      for (const id of ids) node.children.push(this.detach(id));
+      for (const previous of previousParents) {
+        const children=this.children(previous);
+        let end=0;
+        for (const child of children) if (!picked.has(child.id)) children[end++]=child;
+        children.length=end;
+      }
       const at = remaining.filter(id => !isRest(id)).indexOf(node.id);
       this.children(parent).splice(at,0,node);
       this.setRestIndex(parent,remaining);
@@ -446,8 +515,9 @@
       if (parent !== ROOT2 && (!this.nodes.has(parent) || isRest(parent))) throw Error('Unknown destination');
       if (!this.get(id) || id === this.unit || isRest(id)) return null;
       const n = clone(this.get(id));
+      this.reserveIds();
       const assign = (node) => {
-        node.id = this.freshId();
+        node.id = this.takeId();
         node.children.forEach(assign);
       };
       assign(n);
@@ -457,14 +527,14 @@
       return n.id;
     }
     // Compile a selector lookup and an owner for each actual call route. Recursion re-enters the upper selector.
-    plan(routes, analysis = 'main', previous = null, changedRoutes = routes, scratch = null) {
+    plan(routes, analysis = this.unit, previous = null, changedRoutes = routes, scratch = null) {
       if (scratch) {
         for (const r of scratch.touched) {
           scratch.owners[r]=previous.owners[r];scratch.selected[r]=previous.selected[r];scratch.guards[r]=previous.guards[r];
         }
         scratch.touched.length=0;
       }
-      const root = analysis === 'main' ? this.unit : analysis;
+      const root = analysis === this.unit ? this.unit : analysis;
       const all = [...this.nodes.values()].filter((n) => this.analysis.get(n.id) === analysis),
         byName = new Map(),
         ancestors = new Map();
@@ -477,12 +547,15 @@
       }
       for (const ids of byName.values())
         ids.sort((a, b) => this.rank(a) - this.rank(b) || compare(this.signature(a), this.signature(b)));
-      const owners = scratch?.owners || (previous ? Object.create(previous.owners) : new Array(routes.length)),
+      // A standalone selector has no inherited scope. Only its matching
+      // routes are queried, even on a report with millions of other routes.
+      const sparse=!previous && changedRoutes!==routes;
+      const owners = scratch?.owners || (previous ? Object.create(previous.owners) : sparse ? [] : new Array(routes.length)),
         matches = new Map(all.map((n) => [n.id, []])),
         present = new Map(all.map((n) => [n.id, []])),
         blocked = new Map(),
-        selected = scratch?.selected || (previous ? Object.create(previous.selected) : new Uint8Array(routes.length)),
-        guards = scratch?.guards || (previous ? Object.create(previous.guards) : new Array(routes.length));
+        selected = scratch?.selected || (previous ? Object.create(previous.selected) : sparse ? [] : new Uint8Array(routes.length)),
+        guards = scratch?.guards || (previous ? Object.create(previous.guards) : sparse ? [] : new Array(routes.length));
       for (const route of changedRoutes) {
         // Previews only query selected routes. Skip inherited-only rows and
         // obtain their owner from the nearest route with a configured selector.
@@ -492,10 +565,10 @@
         guards[route.id] = noGuards;
         let parent = route.parent;
         if (previous) while (parent >= 0 && !byName.has(routes[parent].name)) parent = routes[parent].parent;
-        const inherited = parent < 0 ? (analysis === 'main' ? root : null) : owners[parent];
+        const inherited = parent < 0 ? (analysis === this.unit ? root : null) : owners[parent];
         const candidates = [];
         for (const id of byName.get(route.name) || []) {
-          if (analysis === 'main' && route.independent) continue;
+          if (analysis === this.unit && route.independent) continue;
           let eligible = true;
           for (let p = this.parents.get(id); p && p !== ROOT2; p = this.parents.get(p)) {
             if (p === this.unit) continue;
@@ -522,7 +595,7 @@
           guards[route.id] = [];
           for (let p = this.parents.get(candidates[0]); p && p !== ROOT2; p = this.parents.get(p)) {
             const n = this.get(p);
-            if (analysis === 'main' && p === this.unit) continue;
+            if (analysis === this.unit && p === this.unit) continue;
             if (n.group !== undefined && this.bases(p).has(route.name)) continue;
             for (let q = route.parent; q >= 0; q = routes[q].parent)
               if (
@@ -537,7 +610,10 @@
       }
       return {
         root,
-        all: all.map((n) => ({ ...n, children: n.children.map((c) => ({ id: c.id })) })),
+        complete:changedRoutes===routes,
+        // The plan survives label, color, order and visibility changes.
+        // Keep a snapshot of just its selectors and containment.
+        all: all.map(n=>({id:n.id,span:n.span,sources:n.sources?.slice(),children:n.children.map(c=>({id:c.id}))})),
         owners,
         ancestors,
         matches,
@@ -653,5 +729,5 @@
     }
     return validate(unit, out);
   }
-  window.ViolinTree = { phaseHues, Tree, validate, migrate, GAP, ROOT2, rest, isRest, pick, picked };
+  window.ViolinTree = { phaseHues, Tree, validate, checkSize, migrate, GAP, ROOT2, rest, isRest, pick, picked };
 })();

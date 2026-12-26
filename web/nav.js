@@ -34,11 +34,11 @@
   const model = X.nav.model = () => {
     const viewKey = `${X.viewKey()}|${S.timeline}`, key = `${viewKey}|${X.chunksLoaded()}`;
     if (M && M.key === key) return M;
-    const units = X.allInView().sort((a, b) => X.runOf(a) - X.runOf(b) || data.units[a].at - data.units[b].at);
+    const units = X.allInView().slice().sort((a, b) => X.runOf(a) - X.runOf(b) || data.units[a].at - data.units[b].at);
     const fold = X.timeFold(units), pos = new Map(), start = new Float64Array(data.units.length).fill(NaN);
-    let dMin = Infinity, dMax = -Infinity, run = null;
+    let dMin = Infinity, dMax = -Infinity, run = null, nextRun = 0;
     units.forEach((i, k) => {
-      if (!run || run.run !== X.runOf(i)) run = fold.runs.find((r) => r.run === X.runOf(i));
+      if (!run || run.run !== X.runOf(i)) run = fold.runs[nextRun++];
       const d = start[i] = fold.start ? fold.start[i] : run.toD(data.units[i].at);
       pos.set(i, k);
       const [lo, hi] = X.spanExtent(i);
@@ -223,19 +223,22 @@
     };
     // Dragging picks a new stretch, as in other tools; while zoomed in, dragging an edge of the stretch moves it.
     canvas.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.button!==0) return;
       const [a0, b0] = range(), p = at(e), w = current(), near = 6 * p.px, whole = w[0] <= a0 + p.px && w[1] >= b0 - p.px;
       const which = whole ? 'new' : Math.abs(p.d - w[0]) <= near ? 'a' : Math.abs(p.d - w[1]) <= near ? 'b' : 'new';
-      drag = { which, d: p.d, win: w.slice() };
+      drag = { which, d: p.d, win: w.slice(), id:e.pointerId };
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (drag?.id!==e.pointerId) return;
       const p = at(e), dd = p.d - drag.d;
       if (drag.which === 'a') move(Math.min(p.d, drag.win[1] - p.px), drag.win[1]);
       else if (drag.which === 'b') move(drag.win[0], Math.max(p.d, drag.win[0] + p.px));
       else if (Math.abs(dd) > 2 * p.px) move(Math.min(drag.d, p.d), Math.max(drag.d, p.d));
     });
-    canvas.addEventListener('pointerup', () => { drag = null; });
+    canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+      if (drag?.id===e.pointerId) drag=null;
+    };
     canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
     $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
     X.on('chunk', () => { if (shown()) { model(); changed(); } });

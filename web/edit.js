@@ -14,8 +14,8 @@
     rows = [],
     mode = 'spans',
     at = null;
-  const expanded = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
-  let graphZoom=1, spanView='spans', graphBars=[];
+  const expanded = new Set(), collapsedMatches = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
+  let graphZoom=1, spanView='spans', graph=null, rowWindow=null, accepting=false;
   let highlightedPaths = new Set();
   let hoveredRoute = null, selectable = [], pickerSide = null;
   X.picked = new Set();
@@ -112,6 +112,7 @@
     menu.oninput = (e) => {
       if (e.target.matches('[data-filter]')) {
         query = e.target.value;
+        collapsedMatches.clear();
         renderList();
       }
     };
@@ -125,7 +126,7 @@
           if (e.target.checked) ticked.add(id);
           else ticked.delete(id);
         }
-        syncSelection();
+        syncSelection(true);
         return;
       }
       const box = e.target.closest('[data-id]');
@@ -142,12 +143,12 @@
         zoomGraph(factor ? graphZoom*factor : 1);
         return;
       }
-      const slab=e.target.closest('[data-slab]');
+      const slab=graph?.hitTarget(e);
       if (slab && e.altKey) {fitSlab(slab);return;}
       if (slab && slab.getAttribute('aria-disabled')!=='true') {
         const route=Number(slab.dataset.route);
         if (ticked.has(route)) ticked.delete(route); else ticked.add(route);
-        syncSelection();
+        syncSelection(true);
         return;
       }
       const side=e.target.closest('[data-picker-side]');
@@ -159,7 +160,8 @@
       const branch=e.target.closest('[data-branch]');
       if(branch) {
         const route=Number(branch.dataset.branch);
-        if(expanded.has(route))expanded.delete(route);else expanded.add(route);
+        const folds=query.trim() ? collapsedMatches : expanded;
+        if (folds.has(route)) folds.delete(route); else folds.add(route);
         renderList(false);
         menu.querySelector('[data-branch="'+route+'"]')?.focus({preventScroll:true});
         return;
@@ -175,15 +177,22 @@
         return;
       }
       const action = e.target.closest('[data-do]')?.dataset.do;
+      if (action==='close') {closeAdd(true);return;}
       if (action==='add' || action==='one') safely(()=>{
-        if (mode==='hidden') X.layout.add([...ticked],under);
-        else X.layout.addRoutes(under,ticked,action==='one');
-        closeAdd();
+        // The layout emits a synchronous render. Rebuilding the picker for
+        // the new tree just before closing it can cost more than the edit.
+        // Keep the search and selection intact if the edit is rejected.
+        accepting=true;
+        try {
+          if (mode==='hidden') X.layout.add([...ticked],under);
+          else X.layout.addRoutes(under,ticked,action==='one');
+          closeAdd();
+        } finally {accepting=false;}
       });
     };
     menu.onkeydown = (e) => {
       if (e.key === 'Escape') {
-        closeAdd();
+        closeAdd(true);
         e.stopPropagation();
       }
     };
@@ -211,7 +220,6 @@
       else if (action === 'cancel') clearPicked();
     };
     X.on('layout', () => {
-      if (!menu.hidden) renderList();
       controls.hidden = true;
       for (const id of [...X.picked]) if (!X.layout.shown(id)) X.picked.delete(id);
       syncBar();
@@ -224,18 +232,14 @@
     query = '';
     spanPicks.clear(); hiddenPicks.clear();
     graphZoom=1;
-    expanded.clear();
+    expanded.clear();collapsedMatches.clear();
     pickerSide='left';
     hoveredRoute=null;
     mode = what === 'hidden' ? 'hidden' : spanView;
     ticked = mode==='hidden' ? hiddenPicks : spanPicks;
     menu.innerHTML =
       '<div class="add-head"></div><div class="add-list"><div class="add-columns"></div><div class="add-rows"></div></div><div class="add-foot"></div>';
-    const stage = $('stage').getBoundingClientRect(),
-      below = stage.bottom - rect.bottom - 18,
-      above = rect.top - stage.top - 18;
-    at = { rect, stage, up: below < 320 && above > below };
-    menu.style.height = `${Math.round(Math.min(440, Math.max(180, at.up ? above : below)))}px`;
+    at = {rect,trigger:document.activeElement};
     menu.hidden = false;
     renderHead();
     renderList();
@@ -248,12 +252,16 @@
   }
   function placeAdd() {
     if (!at || menu.hidden) return;
-    const { rect, stage } = at,
-      w = menu.offsetWidth,
-      h = menu.offsetHeight;
+    const {rect}=at, stage=$('stage').getBoundingClientRect();
+    const below=stage.bottom-rect.bottom-18, above=rect.top-stage.top-18;
+    const up=below<320 && above>below;
+    // On a short display, overlap the trigger to keep the rows usable.
+    const h=Math.round(Math.min(440,stage.height-24,Math.max(320,up ? above : below)));
+    menu.style.height=h+'px';
+    const w=menu.offsetWidth;
     const left = clamp(rect.left - stage.left - 20, 12, Math.max(12, stage.width - w - 12)),
       top = clamp(
-        at.up ? rect.top - stage.top - 6 - h : rect.bottom - stage.top + 6,
+        up ? rect.top - stage.top - 6 - h : rect.bottom - stage.top + 6,
         12,
         Math.max(12, stage.height - h - 12),
       );
@@ -264,6 +272,7 @@
     const sides=['left','right'].map(side=>`<button type="button" data-picker-side="${side}">${X.glyph(side,X.T[side])}<span></span></button>`).join('');
     menu.querySelector('.add-head').innerHTML = modes+
       '<div class="seg picker-sides" role="group" aria-label="Browse call paths" hidden>'+sides+'</div>'+
+      '<button type="button" class="quiet-btn" data-do="close" title="Close (Esc)" aria-label="Close picker">'+X.icon('x',15)+'</button>'+
       `<input data-filter type="search" autocomplete="off" spellcheck="false" placeholder="${menu.dataset.ancestors ? 'Find hidden parents' : 'Find in ' + esc(X.layout.label(under))}" aria-label="${mode === 'hidden' ? 'Find hidden items' : 'Find a span'}" value="${esc(query)}">`;
   }
   function syncPickerSide() {
@@ -279,38 +288,18 @@
       button.querySelector('span').textContent=label;
     }
   }
-  function closeAdd() {
+  function closeAdd(restoreFocus=false) {
     if (menu.hidden) return false;
     menu.hidden = true;
     highlight([]);
     delete menu.dataset.ancestors;
     under = null;
-    rows=[]; graphBars=[];
+    rows=[];graph=rowWindow=null;selectable=[];
+    menu.replaceChildren();
+    spanPicks.clear();hiddenPicks.clear();highlightedPaths.clear();
+    if (restoreFocus) at?.trigger?.focus({preventScroll:true});
+    at=null;
     return true;
-  }
-  function treeRows(roots,allDepths=false) {
-    const needle=query.trim().toLowerCase(), matches=new Set();
-    function match(row) {
-      let include=row.label.toLowerCase().includes(needle);
-      for(const child of row.children)if(match(child))include=true;
-      if(include)matches.add(row.route);
-      return include;
-    }
-    if(needle)roots.forEach(match);
-    const out=[];
-    function visit(row,depth) {
-      if(needle && !matches.has(row.route))return;
-      const open=!!needle || expanded.has(row.route);
-      // A selector already present in an overlapping group can be ambiguous at
-      // this level, including on routes where a different occurrence owns it.
-      const conflict=row.pick && row.configuredName ? X.layout.author.preview(under,row.name).error : null;
-      const pick=conflict ? null : row.pick;
-      const id=(!needle || row.label.toLowerCase().includes(needle)) ? pick : null;
-      out.push({...row,pick,id,conflict,open,depth});
-      if(open || allDepths)for(const child of row.children)visit(child,depth+1);
-    }
-    roots.forEach(row=>visit(row,0));
-    return out;
   }
   function sideHeads() {
     return ['left','right'].map(side=>'<span>'+X.glyph(side,X.T[side],side+' · '+(X.sideNames(side)||'No dataset'))+'</span>').join('');
@@ -330,29 +319,26 @@
       if (mark && mark.textContent!==direction) mark.textContent=direction;
     }
   }
-  function transferTable(preview, heading, moves=preview.transfers) {
-    if(!moves.length)return '';
-    const retained=moves===preview.retained;
-    const body=moves.map(m=>{
+  function removalTable(preview) {
+    if(!preview.transfers.length)return '';
+    const body=preview.transfers.map(m=>{
       const names=[m.label];
       for(let p=X.layout.modelParent(m.owner);p && p!==X.layout.rootKey() && p!==X.ROOT2;p=X.layout.modelParent(p))
         names.unshift(X.layout.label(p));
       const path=names.map(esc).join(' <span aria-hidden="true">›</span> ');
-      const values=preview.display(X.S.mode,X.S.stat,retained?'retained':'transfer',m.owner);
-      const direction=retained ? path : preview.removing ? '→ '+path : path+' →';
-      const endpoints=retained ? m.label : preview.removing ? preview.phase+' → '+m.label : m.label+' → '+preview.phase;
-      return '<div class="transfer-row"><span title="'+esc(endpoints)+'">'+direction+'</span>'+cells(values)+'</div>';
+      const values=preview.display(X.S.mode,X.S.stat,m.owner);
+      return '<div class="transfer-row"><span title="'+esc(preview.phase+' → '+m.label)+'">→ '+path+'</span>'+cells(values)+'</div>';
     }).join('');
-    return '<div class="transfer-row"><span>'+esc(heading)+'</span>'+sideHeads()+'</div>'+body;
+    return '<div class="transfer-row"><span>Removing returns time to</span>'+sideHeads()+'</div>'+body;
   }
   function showPreview(route) {
     if(hoveredRoute===route)return;
     hoveredRoute=route;
     highlightedPaths.clear();
-    const row=rows.find(r=>r.route===route);
+    const row=graph ? graph.mounted.get(route) : rowWindow?.items.find(r=>r.route===route);
     highlight([]);
     menu.querySelectorAll('.path-match').forEach(el=>el.classList.remove('path-match'));
-    if(!row?.pick && !row?.addedId)return;
+    if(!row?.match || (!row.pick && !row.addedId)) return;
     const existing=!row.pick && row.addedId;
     if (existing===X.layout.rootKey()) return;
     const p=existing ? X.layout.author.preview(X.layout.modelParent(existing),existing,true) : X.layout.author.preview(under,row.name);
@@ -364,7 +350,7 @@
     highlight(transfers.map(m=>m.owner),!!existing);
   }
   function renderList(reset=true) {
-    if(menu.hidden || under===null)return;
+    if(menu.hidden || under===null || accepting)return;
     if (under!==X.ROOT2 && under!==X.layout.rootKey() && !X.layout.modelParent(under)) {closeAdd();return;}
     const list=menu.querySelector('.add-list');
     if(reset){list.scrollTop=0;list.scrollLeft=0;}
@@ -376,10 +362,15 @@
     syncPickerSide();
     menu.classList.toggle('picker-values',mode==='spans' && !!pickerSide);
     const side=pickerSide==='right' ? 1 : 0;
+    graph=null;rowWindow=null;
     if(mode!=='hidden') {
-      const author=X.layout.author, roots=author.forest(under,side);
-      rows=treeRows(roots,mode==='flame');
-      if (mode==='flame') graphBars=X.pickerFlame(roots,side,author,under);
+      const author=X.layout.author;
+      if (mode==='flame') {
+        rows=[];
+        const bars=X.pickerFlame(author.forest(under,side),side,author,under);
+        graph=X.pickerPlot(list,bars,query,ticked);
+      }
+      else rows=author.forest(under,side,query).rows(query.trim() ? collapsedMatches : expanded);
       const unit={ms:'time', share:'share of unit', parent:'share of parent'}[X.S.mode];
       head.innerHTML=pickerSide ? '<span>'+esc(X.S.stat[0].toUpperCase()+X.S.stat.slice(1)+' '+unit)+'</span>'+
         '<div class="picker-pair"><span title="Recorded time on this call path inside the selected parent">In parent</span>'+
@@ -398,47 +389,63 @@
       rows=JSON.parse(menu.dataset.ancestors).filter(id=>X.layout.label(id).toLowerCase().includes(query.toLowerCase())).map(id=>({id,label:X.layout.label(id)}));
     menu.classList.toggle('picker-graph',mode==='flame');
     menu.style.setProperty('--picker-side',pickerSide==='right' ? 'var(--right)' : 'var(--left)');
-    list.onscroll=mode==='flame' ? null : renderRows;
-    if (mode==='flame') renderGraph(list);
+    list.onscroll=graph ? graph.paint : ()=>renderRows();
+    placeAdd();
+    if (graph) selectable=graph.resize(graphZoom,list.scrollLeft,reset);
     else {
-      selectable=rows.filter(r=>r.id).map(r=>mode==='hidden' ? r.id : r.route);
-      renderRows();
+      selectable=mode==='hidden' ? rows.map(r=>r.id) : rows.selectable;
+      renderRows(reset && mode==='spans' && !!query.trim());
     }
     syncSelection();
   }
-  function renderRows() {
+  function renderRows(search) {
     const list=menu.querySelector('.add-list'), height=28;
     const headHeight=menu.querySelector('.add-columns').offsetHeight;
-    const start=Math.max(0,Math.floor((list.scrollTop-headHeight)/height)-5);
-    const end=Math.min(rows.length,start+Math.ceil((list.clientHeight||320)/height)+12);
-    const spacer=n=>'<div style="height:'+n*height+'px"></div>';
+    const rail=X.rows.rail(rows.length,height,(list.clientHeight||320)-headHeight);
+    // A match can sit dozens of frames below its first visible ancestor.
+    // Reveal the first eligible result while preserving as much caller
+    // context as fits. Subsequent scrolls are entirely user controlled.
+    let scroll=list.scrollTop;
+    if (search && rows.first!==undefined) scroll=rail.reveal(rows.first,0);
+    const {first:start,end,top,bottom}=rail.frame(scroll);
+    // Revealing a search result also sends a native scroll event. Keep
+    // the same inputs and focus when the visible rows did not change.
+    if (rowWindow && start===rowWindow.start && end===rowWindow.end && top===rowWindow.top) return;
+    rowWindow={start,end,top,items:rows.slice(start,end)};
+    const spacer=pixels=>'<div style="height:'+pixels+'px"></div>';
     const check=(id,key)=>id?'<input type="checkbox" data-id="'+esc(id)+'"'+(ticked.has(key)?' checked':'')+'>':'<span></span>';
     const author=mode==='spans' ? X.layout.author : null;
     function treeRow(r) {
-      const preview=r.pick ? author.preview(under,r.name) : null;
+      // Search keeps ancestors for orientation. Only matching rows can
+      // be added, so limit the timing previews to those rows as well.
+      const show=r.match && !!pickerSide;
+      const preview=show && r.pick ? author.preview(under,r.name) : null;
       const {mode,stat}=X.S;
-      const current=!r.pick && r.addedId;
-      const violin=current ? author.current(X.layout.parentOf(current) ?? X.ROOT2,current,mode,stat) : preview?.display?.(mode,stat);
-      const recorded=author.recorded(under,r,mode,stat);
-      const fold=r.children.length ? '<button type="button" class="quiet-btn" data-branch="'+r.route+'" aria-expanded="'+r.open+
+      const current=r.match && !r.pick && r.addedId;
+      const violin=show && current ? author.current(X.layout.parentOf(current) ?? X.ROOT2,current,mode,stat) : preview?.display?.(mode,stat);
+      const recorded=show && author.recorded(under,r,mode,stat);
+      const fold=r.hasChildren ? '<button type="button" class="quiet-btn" data-branch="'+r.route+'" aria-expanded="'+r.open+
         '" aria-label="'+esc((r.open?'Collapse ':'Expand ')+r.label)+'">'+X.icon(r.open?'chevron-down':'chevron-right',12)+'</button>':'<span></span>';
-      const pick=r.id;
+      const pick=r.match && r.pick && window.ViolinTree.pick(r.name);
       const added=r.addedId ? '<small class="picker-added" title="'+esc('Already added under '+
         X.layout.label(X.layout.modelParent(r.addedId) || under))+'">'+(current ? 'Added' : 'In layout')+'</small>' : '';
       const box=current ? '<input type="checkbox" checked disabled aria-label="'+
         esc(r.label+' already added')+'">' : check(pick,r.route);
       const value=v=>Number.isFinite(v) ? X.phaseStats.format(v,mode) : '—';
       const i=pickerSide==='right' ? 1 : 0;
-      const pair=pickerSide ? '<div class="picker-pair"><span class="pct">'+value(recorded[i])+
-        '</span><span class="pct">'+value(violin?.[i])+'</span></div>' : '';
-      return '<div class="add-row tree-row'+(highlightedPaths.has(r.route)?' path-match':'')+'" data-route="'+r.route+'" style="--depth:'+r.depth+'">'+
-        '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc(r.conflict || preview?.error || r.label)+'">'+esc(r.label)+
+      const retained=preview?.retained.filter(m=>m.ms[i]>0).map(m=>m.label);
+      const hint=retained?.length ? ' title="'+esc('Time stays in '+retained.join(', '))+'"' : '';
+      const pair=show ? '<div class="picker-pair"><span class="pct">'+value(recorded[i])+
+        '</span><span class="pct"'+hint+'>'+value(violin?.[i])+'</span></div>' : '';
+      return '<div class="add-row tree-row'+(r.match?'':' caller')+(highlightedPaths.has(r.route)?' path-match':'')+'" data-route="'+r.route+'" style="--depth:'+r.depth+'">'+
+        '<div class="picker-name">'+fold+'<label>'+box+'<span class="nm" title="'+esc((r.match && r.conflict) || preview?.error || r.label)+'">'+esc(r.label)+
         '</span>'+added+'</label></div>'+pair+'</div>';
     }
-    list.querySelector('.add-rows').innerHTML=rows.length? spacer(start)+
-      rows.slice(start,end).map(r=>mode==='spans'?treeRow(r):
+    list.querySelector('.add-rows').innerHTML=rows.length? spacer(top)+
+      rowWindow.items.map(r=>mode==='spans'?treeRow(r):
         '<label class="add-row">'+check(r.id,r.id)+'<span class="nm">'+esc(r.label)+'</span><span class="pct">'+(Number.isFinite(r.share)?X.fmtPct(r.share):'')+'</span></label>').join('')+
-      spacer(rows.length-end) : '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
+      spacer(bottom) : '<p class="add-none">'+(query?'No matches':mode==='hidden'?'Nothing hidden here':'No further spans in this scope')+'</p>';
+    if (search) list.scrollTop=scroll;
   }
   function fitSlab(slab) {
     const list=menu.querySelector('.add-list'), width=slab.offsetWidth, route=slab.dataset.route;
@@ -446,6 +453,7 @@
     const center=(slab.offsetLeft+width/2)/graphZoom;
     zoomGraph(graphZoom*(list.clientWidth-10)/width);
     list.scrollLeft=center*graphZoom-list.clientWidth/2;
+    graph.paint();
     menu.querySelector('[data-slab][data-route="'+route+'"]')?.focus({preventScroll:true});
   }
   function zoomGraph(value,clientX) {
@@ -453,47 +461,13 @@
     const anchor=clientX==null ? list.clientWidth/2 : clamp(clientX-list.getBoundingClientRect().left,0,list.clientWidth);
     const at=(list.scrollLeft+anchor)/graphZoom;
     graphZoom=clamp(value,1,256);
-    renderGraph(list);
-    list.scrollLeft=at*graphZoom-anchor;
+    selectable=graph.resize(graphZoom,at*graphZoom-anchor);
     for (const button of menu.querySelectorAll('[data-graph-zoom]'))
       button.disabled=Number(button.dataset.graphZoom)===2 ? graphZoom>=256 : graphZoom<=1;
     syncSelection();
   }
-  function renderGraph(list) {
-    const byRoute=new Map(rows.map(r=>[r.route,r]));
-    const needle=query.trim().toLowerCase();
-    let lo=0, hi=1;
-    if (needle) {
-      lo=1; hi=0;
-      for (const {row,x0,x1} of graphBars) if (byRoute.has(row.route) && row.label.toLowerCase().includes(needle)) {
-        lo=Math.min(lo,x0); hi=Math.max(hi,x1);
-      }
-    }
-    const plotWidth=Math.max(1,list.clientWidth-10)*graphZoom;
-    let levels=0;
-    const slabs=[], joins=[], previous=[];
-    selectable=[];
-    for (const {row,x0,x1,depth,paint,share,detail} of graphBars) {
-      const r=byRoute.get(row.route);
-      if (!r || x1<=lo || x0>=hi || hi<=lo) continue;
-      const left=(x0-lo)/(hi-lo)*plotWidth, w=(x1-x0)/(hi-lo)*plotWidth;
-      const start=Math.max(0,left), end=Math.min(plotWidth,left+w);
-      if (end-start<1) continue;
-      if (end-start>3 && previous[depth]===x0)
-        joins.push('<i class="picker-join" style="left:'+start+'px;top:'+(depth*23)+'px"></i>');
-      previous[depth]=end-start>3 ? x1 : null;
-      if (r.id) selectable.push(r.route);
-      levels=Math.max(levels,depth+1);
-      const title=r.label+' · '+X.fmtPct(share)+' covered'+(detail?'\n'+detail:'')+(r.conflict?' · '+r.conflict:r.existingId?' · Already added':'');
-      // Cropping a search result must also crop the band of coverage inside each frame.
-      slabs.push(`<button type="button" class="picker-slab${end-start<24?' narrow':''}" data-slab data-route="${r.route}" aria-label="${esc(title)}" title="${esc(title)}"
-        aria-disabled="${!r.id}" aria-pressed="${ticked.has(r.route)}" style="left:${start}px;top:${depth*23}px;width:${end-start}px;background:${paint};background-size:${w}px 100%;background-position:${left-start}px 0"><span>${esc(r.label)}</span></button>`);
-    }
-    list.querySelector('.add-rows').innerHTML=slabs.length
-      ? '<div class="picker-plot" style="width:'+plotWidth+'px;height:'+levels*23+'px">'+slabs.join('')+joins.join('')+'</div>'
-      : '<p class="add-none">'+(rows.length?'These paths have no visible duration. Use Tree to select them.':query?'No matches':'No further spans in this scope')+'</p>';
-  }
-  function syncSelection() {
+  function syncSelection(changed=false) {
+    if (changed) graph?.refresh();
     const foot=menu.querySelector('.add-foot');
     if (!foot.firstChild) foot.innerHTML='<label class="picker-all"><input type="checkbox" data-all>All shown</label>'+
       '<span class="add-count" aria-live="polite"></span><button type="button" class="text-btn small" data-do="one">Group</button>'+
@@ -504,7 +478,9 @@
     }
     for (const slab of menu.querySelectorAll('[data-slab]'))
       slab.setAttribute('aria-pressed',String(ticked.has(Number(slab.dataset.route))));
-    const all=foot.querySelector('[data-all]'), picked=selectable.filter(id=>ticked.has(id)).length;
+    const all=foot.querySelector('[data-all]');
+    let picked=0;
+    if (ticked.size) for (const id of selectable) if (ticked.has(id)) picked++;
     all.disabled=!selectable.length;
     all.checked=picked>0 && picked===selectable.length;
     all.indeterminate=picked>0 && !all.checked;
@@ -514,7 +490,6 @@
     add.textContent=mode==='hidden' ? 'Reveal' : 'Add';
     group.hidden=mode==='hidden';
     group.disabled=ticked.size<2;
-    placeAdd();
   }
   function pick(id) {
     if (X.layout.isRest(id)) return;
@@ -618,7 +593,7 @@
     init,
     openAdd,
     renderList,
-    transferTable,
+    removalTable,
     highlight,
     openHidden,
     closeAdd,

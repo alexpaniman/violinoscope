@@ -2,6 +2,8 @@
 """Named layouts, clipboard/file export, missing sources and an offline report."""
 import asyncio
 import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from playwright.async_api import async_playwright
@@ -19,13 +21,17 @@ async def main():
         browser = await p.chromium.launch(args=ARGS)
         with tempfile.TemporaryDirectory() as folder:
             copied = Path(folder) / 'report.html'
-            copied.write_bytes((ROOT / 'out-synthetic/index.html').read_bytes())
+            sample = Path(folder)/'runs.jsonl'
+            subprocess.run([sys.executable, str(ROOT/'tests/synth.py'), str(sample), '--traces', '24'], check=True)
+            subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), 'A='+str(sample), 'B='+str(sample),
+                            '-o', str(copied)], check=True, capture_output=True)
             context = await browser.new_context(offline=True, color_scheme='dark', viewport={'width': 1440, 'height': 900})
             await context.add_init_script(CLIPBOARD)
             page = await context.new_page()
             page.on('pageerror', lambda e: errors.append(str(e)))
             await page.goto(copied.as_uri())
             await page.wait_for_function(READY)
+            assert await page.evaluate("TX.S.side.A==='left' && TX.S.side.B==='right' && TX.allInView().length===TX.NU")
             await page.click('#layouts')
             await page.click('[data-layout-new]')
             await page.fill('.layout-name', 'My layout')
@@ -37,6 +43,7 @@ async def main():
             }""")
             await page.click('[data-layout-load="0"]')
             assert await page.evaluate('JSON.stringify(TX.layout.state())') != state
+            assert not await page.evaluate('TX.layout.undo() || TX.layout.redo()')
             await page.click('[data-layout-load="1"]')
             assert await page.evaluate('JSON.stringify(TX.layout.state())') == state
             await page.click('#layouts')

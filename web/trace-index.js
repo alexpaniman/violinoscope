@@ -1,0 +1,422 @@
+// Immutable once all units have arrived. Paths describe the call tree, routes
+// additionally distinguish flow boundaries. Both keep parent-before-child IDs.
+// A slice is [start, end, pattern] in microseconds on the unit's own clock.
+// Patterns encode the active routes in priority order, independent of any layout.
+(function () {
+  'use strict';
+  const X = window.TX, V = window.ViolinTree, SEP = '\u0001', noChildren=Object.freeze([]);
+  const spanEnd = (rows, r) => Math.round((rows[5*r+2] + rows[5*r+3]) * 1000) / 1000;
+
+  X.traceIndex = function (count, shared = {}) {
+    const {units = new Array(count), paths = [], routes = [], patterns = [],
+      routesByName = new Map(), aliases = new Map()} = shared;
+    const variants = [], derivedRoutes = new Map();
+    const roots={kids:noChildren,depth:-1}, branches=[], positions=[];
+    const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
+    const pathText = new Map(), nestedPatterns = [];
+
+    function pathKey(id) {
+      if (!pathText.has(id)) {
+        const names = [];
+        for (let p=id; p>=0; p=paths[p].parent) names.push(paths[p].name);
+        pathText.set(id, names.reverse().join(SEP));
+      }
+      return pathText.get(id);
+    }
+    function intern(name, parent) {
+      // Sampled call stacks often have just one continuation. Resolve that
+      // edge directly without building a string key for each occurrence.
+      const owner=parent<0 ? roots : paths[parent], ids=owner.kids;
+      if (ids.length===1 && paths[ids[0]].name===name) return ids[0];
+      if (ids.length>1) {
+        const found=branches[parent+1].get(name);
+        if (found!==undefined) return found;
+      }
+      const id=paths.length;
+      paths.push({id,name,parent,depth:owner.depth+1,kids:noChildren,
+        independent:true,flow:false,dependency:false,mainRoute:undefined,selfPattern:undefined});
+      if (!ids.length) owner.kids=[id];
+      else {
+        if (ids.length===1) branches[parent+1]=new Map([[paths[ids[0]].name,ids[0]]]);
+        branches[parent+1].set(name,id);
+        ids.push(id);
+      }
+      return id;
+    }
+    function routeFor(path, parent, independent) {
+      // Ordinary routes are already interned in path.mainRoute.
+      const key=independent || path<0 ? path+'/'+parent : null;
+      let id=key===null ? undefined : routeIds.get(key);
+      if (id === undefined) {
+        id = routes.length;
+        const name = path < 0 ? V.GAP : paths[path].name;
+        if (key!==null) routeIds.set(key,id);
+        routes.push({id,path,parent,name,independent,hasChildren:false});
+        if (!routesByName.has(name)) routesByName.set(name,[]);
+        routesByName.get(name).push(id);
+        if (parent >= 0) routes[parent].hasChildren=true;
+      }
+      return id;
+    }
+    function pattern(active) {
+      const key = active.join();
+      let id = patternIds.get(key);
+      if (id === undefined) {
+        id = patterns.length;
+        patterns.push(active);
+        patternIds.set(key,id);
+      }
+      return id;
+    }
+    // A child can outlive a recorded parent. A negative entry remembers
+    // missing ancestors so a scoped selector cannot claim another call's tail.
+    function occurrence(route, absent) {
+      if (!absent.length) return route;
+      const key = route + '/' + absent.join();
+      if (!variantIds.has(key)) {
+        variantIds.set(key, -variants.length - 1);
+        variants.push({route, absent});
+      }
+      return variantIds.get(key);
+    }
+    // For ordinary preordered calls there is exactly one active ancestor
+    // chain. Emit its intervals directly, without sorting endpoints or
+    // constructing per-occurrence event objects. A root alone is a gap.
+    function stackSlices(rows, flow, rowRoute, gap) {
+      const out = [];
+      let at = 0, top = 0;
+      function until(end) {
+        if (end <= at) return;
+        const route = rowRoute[top];
+        if (nestedPatterns[route] === undefined) {
+          // The top identifies the entire live chain. Gap is itself a
+          // child of the unit, so this also represents a lone root.
+          nestedPatterns[route] = patterns.length;
+          patterns.push(top===0 ? gap : route);
+          paths[routes[route].path].selfPattern = nestedPatterns[route];
+        }
+        const p=nestedPatterns[route];
+        if (out.length && out[out.length-1]===p) out[out.length-2]=end;
+        else out.push(at,end,p);
+        at = end;
+      }
+      for (let r=1; r<rowRoute.length; r++) {
+        const parent = rows[5*r+1];
+        while (top !== parent) {
+          until(flow.hi[top]);
+          top = rows[5*top+1];
+        }
+        until(flow.lo[r]);
+        top = r;
+      }
+      while (top >= 0) {
+        until(flow.hi[top]);
+        top = rows[5*top+1];
+      }
+      return flow.lo.constructor.from(out);
+    }
+
+    // For overlapping, unordered or independent calls, sweep the *recorded*
+    // endpoints once. Clipping to ancestors only chooses existing endpoints.
+    // In particular, a main-flow gap covered by async work is not uncovered.
+    function eventSlices(rows, flow, rowRoute, gap, sameFlows) {
+      const events = [], main = [], projection = [];
+      for (let r=0; r<rowRoute.length; r++) {
+        const a = rows[5*r+2], b = spanEnd(rows,r);
+        if (b > a) events.push([a,r],[b,~r]);
+      }
+      // Only the highest-priority occurrence of a route under the same
+      // parent occurrence can win. They have identical guards and flow
+      // eligibility while active. Keep the others linked for later ends.
+      // For simultaneous starts, push the shortest call last.
+      events.sort(([t,a],[u,b]) => t-u || (a<0 || b<0 ? a-b : rows[5*b+3]-rows[5*a+3] || b-a));
+      const active=new Uint8Array(rowRoute.length), previous=new Int32Array(rowRoute.length);
+      const winners=new Map(), stride=routes.length;
+      const group = Number.isSafeInteger(stride*rowRoute.length)
+        ? r => (rows[5*r+1]+1)*stride+rowRoute[r]
+        : r => rows[5*r+1]+'/'+rowRoute[r];
+      const path = r => routes[rowRoute[r]].path;
+      function priority(a,b) {
+        const order = paths[path(b)].depth - paths[path(a)].depth ||
+          rows[5*b+2] - rows[5*a+2] || rows[5*a+3] - rows[5*b+3];
+        if (order) return order;
+        const x = pathKey(path(a)), y = pathKey(path(b));
+        return x<y ? -1 : x>y ? 1 : a-b;
+      }
+      let at = events[0]?.[0], end, lastMain, lastProjection;
+      for (const [t,event] of events) {
+        if (t > at && winners.size) {
+          const ordered = [...winners.values()].sort(priority);
+          const uncovered = winners.size===1 && active[0];
+          const selected = uncovered ? [gap] : [];
+          const all = uncovered ? [gap] : [];
+          for (const r of ordered) {
+            if (flow.main[r] && flow.lo[r]<=at && flow.hi[r]>=t) {
+              selected.push(rowRoute[r]);
+              if (!sameFlows) all.push(rowRoute[r]);
+            } else {
+              const absent = [];
+              for (let p=rows[5*r+1]; p>=0; p=rows[5*p+1]) if (!active[p]) absent.push(rowRoute[p]);
+              all.push(occurrence(rowRoute[r],absent));
+            }
+          }
+          // Coalesce both clocks together. What-if relies on simultaneous
+          // intervals sharing endpoints wherever the unit is present.
+          const p=selected.length ? pattern(selected) : -1, q=sameFlows ? p : pattern(all);
+          if (at===end && p===lastMain && q===lastProjection) {
+            if (p>=0) main[main.length-2]=t;
+            if (!sameFlows) projection[projection.length-2]=t;
+          } else {
+            if (p>=0) main.push(at,t,p);
+            if (!sameFlows) projection.push(at,t,q);
+          }
+          end=t;lastMain=p;lastProjection=q;
+        }
+        if (event < 0) {
+          const r=~event, id=group(r);
+          active[r]=0;
+          if (winners.get(id)===r) {
+            let next=previous[r];
+            while (next>=0 && !active[next]) next=previous[next];
+            if (next>=0) winners.set(id,next);
+            else winners.delete(id);
+          }
+        } else {
+          const id=group(event);
+          active[event]=1;
+          previous[event]=winners.get(id) ?? -1;
+          winners.set(id,event);
+        }
+        at = t;
+      }
+      const slices = flow.lo.constructor.from(main);
+      return {slices, projectionSlices: sameFlows ? slices : flow.lo.constructor.from(projection)};
+    }
+
+    // Retain totals, not a second copy of every path's interval lists. Only
+    // the suggested layout needs the duration of their clipped union.
+    function summarize(rows, flow, rowPath, derived, sorted, plain) {
+      const ids=[], cnt=[], flows=flow.asyncRows.length ? [] : null;
+      const dur=[], self=[], mainUs=[], last=[];
+      const order = sorted ? null : Array.from(rowPath.keys()).sort((a,b) => flow.lo[a]-flow.lo[b]);
+      for (let j=0; j<rowPath.length; j++) {
+        const r = order ? order[j] : j, path = rowPath[r];
+        // The scratch slot may belong to a previous unit. Verify against
+        // this unit's IDs before reusing it.
+        let k=positions[path];
+        if (k===undefined || ids[k]!==path) {
+          k = ids.length;
+          positions[path]=k;
+          ids.push(path); cnt.push(0); flows?.push(0); dur.push(0); self.push(0);
+          if (!plain) {mainUs.push(0); last.push(0);}
+        }
+        if (!derived?.[r]) cnt[k]++;
+        if (flows && flow.root[r]>0) flows[k]++;
+        dur[k] += rows[5*r+3];
+        self[k] += flow.selfUs[r];
+        if (!plain && flow.main[r] && flow.hi[r]>flow.lo[r]) {
+          mainUs[k] += Math.max(0,flow.hi[r]-Math.max(last[k],flow.lo[r]));
+          last[k] = Math.max(last[k],flow.hi[r]);
+        }
+      }
+      const total=Float64Array.from(dur);
+      return {ids:Int32Array.from(ids), cnt:Int32Array.from(cnt), flows:flows && Int32Array.from(flows),
+        dur:total, self:Float64Array.from(self), mainUs:plain ? total : Float64Array.from(mainUs)};
+    }
+    function add(i, tree, names) {
+      const flow = X.traceFlows(tree), rows = tree.rows, n = rows.length/5;
+      if (rows[2]!==0) throw Error('A unit must start at zero on its own clock.');
+      const rowPath = new Int32Array(n), rowRoute = new Int32Array(n);
+      let sameFlows = true, nested = true, ordered = true, top = 0;
+      for (let r=0; r<n; r++) {
+        const parent = rows[5*r+1], independent = !flow.main[r];
+        const name = names[rows[5*r]];
+        if (typeof name!=='string') throw Error('Missing span name.');
+        const id = rowPath[r] = intern(name, parent<0 ? -1 : rowPath[parent]);
+        const path = paths[id];
+        if (!independent) path.independent = false;
+        if (flow.root[r]>0) path.flow = true;
+        if (flow.dependency[r]) path.dependency = true;
+        const linked = parent>=0 && flow.main[parent]===flow.main[r] && (!independent || flow.root[parent]===flow.root[r]);
+        const route = rowRoute[r] = independent
+          ? routeFor(id,linked ? rowRoute[parent] : -1,true)
+          : (path.mainRoute ??= routeFor(id,parent<0 ? -1 : rowRoute[parent],false));
+        if (tree.derived?.[r]) {
+          if (!derivedRoutes.has(route)) derivedRoutes.set(route,new Set());
+          derivedRoutes.get(route).add(i);
+        }
+        if (!r) continue;
+        if (flow.lo[r] < flow.lo[r-1]) ordered = false;
+        if (independent || flow.lo[r]!==rows[5*r+2] || flow.hi[r]!==spanEnd(rows,r)) sameFlows = false;
+        if (nested) {
+          while (top>parent) {
+            if (flow.hi[top]>flow.lo[r]) nested = false;
+            top = rows[5*top+1];
+          }
+          if (top!==parent) nested = false;
+          top = r;
+        }
+      }
+      const gap = routeFor(-1,rowRoute[0],false);
+      const stacked=sameFlows && nested && ordered;
+      const plain=stacked && !flow.asyncRows.length && !tree.derived;
+      const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,
+        ...summarize(rows,flow,rowPath,tree.derived,ordered,plain)};
+      if (stacked) {
+        unit.projectionSlices = unit.slices = stackSlices(rows,flow,rowRoute,gap);
+      } else {
+        Object.assign(unit,eventSlices(rows,flow,rowRoute,gap,sameFlows));
+      }
+      units[i]=unit;
+    }
+
+    // A plain unit has one synchronous route per path. Its direct self
+    // time is exactly the duration of that path's ownership pattern. This
+    // lets the picker, counts and profiles scale with distinct calls.
+    let mainRoutes=shared.mainRoutes, selfPatterns=shared.selfPatterns;
+    function eachRoute(unit, visit) {
+      if (unit.nestedFlow) {
+        for (let j=0; j<unit.ids.length; j++) visit(mainRoutes[unit.ids[j]],unit.cnt[j]);
+      } else {
+        for (const r of unit.rowRoute) visit(r,1);
+      }
+    }
+    function eachDuration(unit, main, visit) {
+      if (unit.nestedFlow) {
+        for (let j=0; j<unit.ids.length; j++)
+          if (unit.self[j]>0) visit(selfPatterns[unit.ids[j]],unit.self[j]);
+      } else {
+        const list=main ? unit.slices : unit.projectionSlices;
+        for (let j=0; j<list.length; j+=3) visit(list[j+2],list[j+1]-list[j]);
+      }
+    }
+    // The endpoint sweep emits both clocks at the same boundaries inside
+    // [0, L). Before or after that window only the raw projection exists.
+    // Expose simultaneous owners to What-if without rebuilding intervals.
+    function eachJointDuration(unit, visit) {
+      const {slices, projectionSlices:raw, L}=unit;
+      if (slices===raw) {
+        eachDuration(unit,true,(p,us)=>visit(p,p,us));
+        return;
+      }
+      let j=0;
+      for (let k=0; k<raw.length; k+=3) {
+        const inside=raw[k]>=0 && raw[k+1]<=L;
+        visit(inside ? slices[j+2] : -1,raw[k+2],raw[k+1]-raw[k]);
+        if (inside) j+=3;
+      }
+    }
+    // The flat profile counts names across call sites. Assign a dense name
+    // ID lazily, sharing it between synchronous and independent routes.
+    let names;
+    function nameIndex() {
+      if (names) return names;
+      const byPath=new Uint32Array(paths.length);
+      let size=0;
+      for (const ids of routesByName.values()) {
+        let found=false;
+        for (const r of ids) {
+          const p=routes[r].path;
+          if (p<0) continue;
+          found=true;
+          byPath[p]=size;
+        }
+        if (found) size++;
+      }
+      return names={byPath,size};
+    }
+
+    // Inverted presence index shared by committed measurements and previews.
+    // Only one unit ID per distinct route in a unit, including zero-length calls.
+    let {offsets,members}=shared;
+    function* preparePresence() {
+      if (offsets) return;
+      const ends=new Uint32Array(routes.length+1), last=new Uint32Array(routes.length);
+      const Units=count<=65536 ? Uint16Array : Uint32Array;
+      let ids=null;
+      // Count first, then fill the same buckets backwards so the final
+      // offsets point to their starts. Nested unit summaries are unique
+      // by construction. Other flows may repeat a route many times.
+      for (let pass=0;pass<2;pass++) {
+        last.fill(0);
+        for (let j=0;j<count;j++) {
+          const i=pass ? count-j-1 : j, u=units[i];
+          if (u.nestedFlow) {
+            for (const p of u.ids) {
+              const r=mainRoutes[p];
+              if (ids) ids[--ends[r]]=i; else ends[r]++;
+            }
+          } else {
+            for (const r of u.rowRoute) if (last[r]!==i+1) {
+              last[r]=i+1;
+              if (ids) ids[--ends[r]]=i; else ends[r]++;
+            }
+          }
+          if ((j&127)===127) yield;
+        }
+        if (!pass) {
+          for (let r=1;r<ends.length;r++) ends[r]+=ends[r-1];
+          ids=new Units(ends[routes.length]);
+        }
+      }
+      offsets=ends;
+      members=ids;
+    }
+    function observed(present) {
+      // A root-only layout may reach the picker before measuring a phase.
+      if (!offsets) for (const _ of preparePresence()) {}
+      const mask = new Uint8Array(count);
+      for (const r of present) for (let k=offsets[r]; k<offsets[r+1]; k++) mask[members[k]]=1;
+      return mask;
+    }
+    // Only the builder needs these interning tables. The frozen recording
+    // uses compact IDs for every later layout, matching and picker operation.
+    function finish() {
+      routeIds.clear();patternIds.clear();variantIds.clear();
+      branches.length=positions.length=nestedPatterns.length=0;
+      // Aggregate scans visit distinct IDs in recording order. These dense
+      // tables avoid random walks over the full path objects on every edit.
+      mainRoutes=new Uint32Array(paths.length);
+      selfPatterns=new Uint32Array(paths.length);
+      for (let p=0;p<paths.length;p++) {
+        mainRoutes[p]=paths[p].mainRoute;
+        selfPatterns[p]=paths[p].selfPattern;
+      }
+    }
+    // A one-to-one name change on a nested recording leaves every path ID
+    // and interval intact. Overlaps can use names to break ties, so they
+    // always take the full indexing path. Never mutate the published maps.
+    function relabel(changes) {
+      if (!units.every(u=>u.nestedFlow)) return null;
+      const byName=new Map(routesByName), nextPaths=paths.slice(), nextRoutes=routes.slice();
+      function rename(before,after,from) {
+        const ids=byName.get(before);
+        if (ids?.length!==1 || byName.has(after)) return false;
+        const r=ids[0], id=nextRoutes[r].path;
+        if (id<=0) return false;
+        if (from) {
+          let p=id;
+          for (let j=from.length-1; j>=0; j--) {
+            if (nextPaths[p]?.name!==from[j]) return false;
+            p=nextPaths[p].parent;
+          }
+          if (p!==-1) return false;
+        }
+        byName.delete(before);
+        byName.set(after,ids);
+        nextPaths[id]={...nextPaths[id],name:after};
+        nextRoutes[r]={...nextRoutes[r],name:after};
+        return true;
+      }
+      // Changes address the recording, even when replacing an older draft.
+      for (const [source,{name}] of aliases) if (!rename(name,source)) return null;
+      for (const [source,{name,from}] of changes) if (!rename(source,name,from)) return null;
+      return X.traceIndex(count,{units,patterns,paths:nextPaths,routes:nextRoutes,
+        routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
+    }
+    const active=X.patternIndex({routes,routesByName,patterns,variants});
+    return {add, finish, relabel, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
+      patterns:active, variants, routesByName, derivedRoutes, pathKey, preparePresence, observed,
+      eachRoute, eachDuration, eachJointDuration};
+  };
+})();

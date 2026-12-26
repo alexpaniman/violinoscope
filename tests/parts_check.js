@@ -1,5 +1,22 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);let checks=0;const test=(name,f)=>{f();checks++;console.log('ok '+name);};
+test('strip occupancy matches a per-bin reference including subpixel edges and clipping',()=>{
+  const BINS=23, window={ExplorerRender:{BINS}};
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/model.js`,'utf8'),{window});
+  const iv=[[0,1000],[-1,10.5,10.501,11,120,501,800,2300],[999.5,999.7],[],[0,101]],
+    data={units:iv.map((_,i)=>({ms:i===4 ? 0 : 1})),meta:{units:200},measuredColumns:[{iv}]};
+  const indices=iv.map((_,i)=>i), actual=window.ExplorerModel.occupancy(data,0,indices);
+  const expected=new Float64Array(BINS);
+  for (const i of indices) {
+    if (!data.units[i].ms) continue;
+    for (let cell=0;cell<200;cell++) {
+      const covered=iv[i].some((a,j)=>!(j%2) && a<(cell+1)*5 && iv[i][j+1]>cell*5);
+      if (!covered) continue;
+      for(let k=0;k<BINS;k++) expected[k]+=Math.max(0,Math.min(k+1,(cell+1)*BINS/200)-Math.max(k,cell*BINS/200));
+    }
+  }
+  actual.forEach((value,k)=>near(value,expected[k]/iv.length));
+});
 test('recursive dominant parts conserve the partition',()=>{
  const X={}; vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
  const parts=X.coarsenParts([[.01,.94,.04,.01,0]],[[1,2,3],[],[],[]],[0],4);
@@ -55,8 +72,27 @@ test('sparse cubic sums equal separately interpolated paths',()=>{
   const columns=Array.from({length:count},(_,k)=>grid.map(x=>curve(xs,groups.map(g=>g.get(k)||0),x)));
   for(const ks of [[0],[1,2,5],Array.from({length:count},(_,k)=>k)]){
    const values=series.values(ks);
-   grid.forEach((_,j)=>{const total=columns.reduce((s,c)=>s+c[j],0);near(values[j],total?ks.reduce((s,k)=>s+columns[k][j],0)/total:0);});
+   grid.forEach((_,j)=>{
+    const total=columns.reduce((s,c)=>s+c[j],0);
+    near(values[j],total?ks.reduce((s,k)=>s+columns[k][j],0)/total:0);
+    near(series.valueAt(ks,j),values[j]);
+    if (ks.length===1) near(series.valueAt(ks[0],j),values[j]);
+   });
+   near(series.score(ks),Math.max(Math.max(...values)/2,values.reduce((sum,v)=>sum+v,0)/values.length));
   }
  }
+});
+test('very wide breakdowns score branches without materializing a curve per leaf',()=>{
+ const X={};vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/parts.js`,'utf8'),{window:{TX:X}});
+ const n=145000, children=Array.from({length:n+2},()=>[]);
+ for(let k=1;k<=n;k++)children[0].push(k);
+ const mean=X.partSeries([0,1],[new Map([[1,.6],[2,.4]]),new Map([[1,.3],[n,.7]])],[0,.5,1],n+2);
+ mean.values=()=>assert.fail('Only displayed bands need full curves');
+ const parts=X.coarsenParts(mean,children,[0],n+1,12);
+ assert.equal(parts.reduce((sum,p)=>sum+p.ks.length,0),n+2);
+ assert.deepEqual(Array.from(parts).filter(p=>!p.silent).map(p=>p.node).sort((a,b)=>a-b),[1,2,n]);
+ const blank=X.partSeries([],[],[1,2,3],n);
+ near(blank.score([10]),0);
+ near(blank.valueAt(10,1),0);
 });
 console.log(checks+' parts checks passed');

@@ -73,6 +73,22 @@ async def check_graph(page,menu):
     assert await bulk.is_disabled() and await bulk.bounding_box()==position
     await choose('flame')
     assert await bulk.is_disabled() and await bulk.bounding_box()==position
+    await search('Deep 47')
+    assert 0 < await menu.locator('[data-slab]').count() < 30
+    assert await slab('Deep 47').evaluate("""el=>{
+      const r=el.getBoundingClientRect(),list=el.closest('.add-list');
+      return r.top>=list.querySelector('.add-columns').getBoundingClientRect().bottom &&
+        r.bottom<=list.getBoundingClientRect().bottom;
+    }""")
+    await slab('Deep 47').focus()
+    for _ in range(25):
+        await page.keyboard.press('ArrowUp')
+    assert await page.evaluate("document.activeElement.textContent")=='Deep 22'
+    assert await menu.locator('[data-slab][tabindex="0"]').count()==1
+    await search('Deep ')
+    await bulk.check()
+    assert await menu.locator('.add-count').inner_text()=='48 selected'
+    await bulk.uncheck()
     await search('')
     assert await bulk.is_enabled() and await bulk.bounding_box()==position
     # Each Left contains 10 ms of the already configured Alpha out of 40 ms.
@@ -86,10 +102,9 @@ async def check_graph(page,menu):
     # Packed overlapping siblings fill their parent's width. Every horizontal
     # position must have the same phase color at both depths.
     paint=await page.evaluate("""()=>{
-      const leaf=route=>({route,children:[],weights:[6,6]});
-      const p={route:0,weights:[10,10],children:[leaf(1),leaf(2)]};
-      const colorMix=(_,row)=>row===p ? new Map([[2,4],[3,4],[0,2]]) : new Map([[row.route+1,6]]);
-      return TX.pickerFlame([p],0,{ownership:(p,r)=>({mix:colorMix(p,r)})},'parent').map(bar=>bar.paint);
+      const forest={children:r=>r===undefined ? [0] : r===0 ? [1,2] : [],weight:r=>r ? 6 : 10};
+      const coverage=()=>new Map([[2,[4,6,0]],[3,[4,0,6]],[0,[2,0,0]]]);
+      return TX.pickerFlame(forest,0,{coverage},'parent').map(bar=>bar.paint);
     }""")
     assert paint[1:] == ['var(--picker-teal)','var(--picker-violet)'],paint
     assert 'var(--picker-teal) 0% 50%' in paint[0] and 'var(--picker-violet) 50% 100%' in paint[0],paint
@@ -244,8 +259,20 @@ async def main():
             assert (await names.all_text_contents())[:4]==['Right','Shared','Alpha','Beta']
             assert await page.evaluate('[TX.layout.state(),{...TX.S.side}]')==before
             await left_side.click()
+            await menu.locator('[data-filter]').fill('Deep 47')
+            assert await menu.get_by_text('Deep 47',exact=True).evaluate("""el=>{
+              const row=el.getBoundingClientRect(), list=el.closest('.add-list');
+              return row.top>=list.querySelector('.add-columns').getBoundingClientRect().bottom &&
+                     row.bottom<=list.getBoundingClientRect().bottom+1;
+            }""")
             await menu.locator('[data-filter]').fill('Deep 02')
-            assert await menu.get_by_role('button',name='Collapse Deep 01',exact=True).count()==1
+            collapse=menu.get_by_role('button',name='Collapse Deep 01',exact=True)
+            assert await collapse.count()==1
+            await collapse.click()
+            assert not await menu.get_by_text('Deep 02',exact=True).count()
+            assert await menu.locator('[data-all]').is_disabled()
+            await menu.get_by_role('button',name='Expand Deep 01',exact=True).click()
+            assert await menu.get_by_text('Deep 02',exact=True).count()==1
             await right_side.click()
             assert await menu.get_by_role('button',name='Collapse Deep 01',exact=True).count()==0
             assert await menu.get_by_text('Deep 02',exact=True).count()==1
@@ -275,7 +302,7 @@ async def main():
             expected_donors={'Request':[50,100],left:[30,60]}
             assert {m['owner'] for m in donors}==set(expected_donors)
             for m in donors:
-                assert all(math.isclose(a,b) for a,b in zip(m['ms'],expected_donors[m['owner']],strict=True)),m
+                assert len(m['ms']) == 2 and all(math.isclose(a,b) for a,b in zip(m['ms'],expected_donors[m['owner']])),m
             await menu.locator('[data-all]').check()
             assert await shared.first.locator('input').is_checked()
             await menu.locator('[data-all]').uncheck()
@@ -304,20 +331,22 @@ async def main():
             scoped=menu.locator('.tree-row').filter(has=page.get_by_text('Shared',exact=True))
             assert await scoped.locator('.picker-added').inner_text()=='In layout'
             assert await scoped.locator('.pct').all_text_contents()==['30 ms','0 ms']
+            assert 'Time stays in Shared' in await scoped.locator('.pct').last.get_attribute('title')
             await page.evaluate("()=>{TX.S.mode='parent';TX.render()}")
             shares=await scoped.locator('.pct').all_text_contents()
             assert shares==['75%','0.0%'],shares
             await page.evaluate("()=>{TX.S.mode='ms';TX.edit.closeAdd();TX.render()}")
             nested=await page.evaluate("""id=>{
               const [local]=TX.layout.add(['~pick:Shared'],id),author=TX.layout.author;
-              const kids=author.forest(local),beta=kids.find(row=>row.name==='Beta');
+              const f=author.forest(local),kids=f.children().map(f.row),beta=kids.find(row=>row.name==='Beta');
               return [kids.map(row=>row.name),author.recorded(local,beta,'ms','median'),author.current(id,local,'ms','median')];
             }""",left)
             assert nested==[['Beta','Alpha'],[16,32],[0,0]],nested
             await page.evaluate("id=>TX.layout.remove(TX.layout.configuredChildren(id))",left)
             shadow = await page.evaluate("(id)=>TX.layout.author.preview(id,'Shared')", left)
             assert [s['ms'] for s in shadow['sides']] == [0, 0], shadow
-            assert len(shadow['retained'])==1 and all(math.isclose(a,b) for a,b in zip(shadow['retained'][0]['ms'],[30,60],strict=True)),shadow
+            assert len(shadow['retained']) == 1 and len(shadow['retained'][0]['ms']) == 2, shadow
+            assert all(math.isclose(a,b) for a,b in zip(shadow['retained'][0]['ms'],[30,60])), shadow
             await page.evaluate("""()=>{const id=TX.layout.configuredChildren('Request').find(id=>TX.layout.spanName(id)==='Shared');
               const p=TX.layout.author.preview('Request',id,true);window.returned=p.transfers;TX.layout.remove([id]);}""")
             assert await page.evaluate("window.returned") == donors
@@ -347,13 +376,13 @@ async def main():
             await page.evaluate("""()=>{TX.S.side.A='left';TX.S.side.B='right';TX.layout.fresh();
               const [left]=TX.layout.add(['~pick:Left'],'Request');
               window.scope=TX.layout.merge([left],'Left branch');}""")
-            scope=await page.evaluate("""()=>{const roots=TX.layout.author.forest(scope),names=[];
-              function visit(row){names.push(row.name);row.children.forEach(visit);}roots.forEach(visit);
-              return [roots.map(r=>r.name),names];}""")
+            scope=await page.evaluate("""()=>{const f=TX.layout.author.forest(scope),names=[];
+              function visit(r){names.push(f.label(r));f.children(r).forEach(visit);}f.children().forEach(visit);
+              return [f.children().map(f.label),names];}""")
             assert scope[0]==['Left'] and 'Shared' in scope[1] and 'Right' not in scope[1],scope
             observed=await page.evaluate("""()=>{
               const [projection]=TX.layout.add(['~pick:Right'],TX.ROOT2);
-              const author=TX.layout.author,children=author.forest(projection);
+              const author=TX.layout.author,f=author.forest(projection),children=f.children().map(f.row);
               return ['Overlapping','Overrun'].map(name=>
                 author.recorded(projection,children.find(r=>r.name===name),'ms','median'));
             }""")
@@ -370,6 +399,18 @@ async def main():
             await rail.evaluate('el=>el.scrollLeft=el.scrollWidth')
             await page.wait_for_function("""()=>{const g=TX.violins.G,b=document.querySelector('#v-over').viewBox.baseVal;
               return g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;}""")
+            # A native scroll can arrive after resize but before ResizeObserver.
+            # Clamping to the previous width loses the last columns.
+            assert await rail.evaluate("""rail=>{
+              const stage=document.querySelector('#violins');
+              stage.style.width='510px';
+              try {
+                rail.scrollLeft=rail.scrollWidth;
+                rail.dispatchEvent(new Event('scroll'));
+                const g=TX.violins.G, b=document.querySelector('#v-over').viewBox.baseVal;
+                return g.W===510 && g.xOf(g.n-1)>=b.x && g.xOf(g.n-1)<b.x+b.width;
+              } finally {stage.style.width='';TX.render();}
+            }""")
             await page.evaluate("""() => { TX.layout.fresh(); TX.edit.openAdd('Request',{left:100,top:200,bottom:200}); }""")
             before=await page.evaluate('JSON.stringify(TX.layout.state())')
             await menu.get_by_role('button',name='Expand Left',exact=True).click()

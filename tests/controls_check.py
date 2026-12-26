@@ -1,5 +1,6 @@
 """Exercise column dividers, chart controls and chip alignment in an offline report."""
 import asyncio
+import struct
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,38 @@ async def drag(page, handle, delta):
     await page.mouse.down()
     await page.mouse.move(x+delta,y,steps=4)
     await page.mouse.up()
+
+
+async def check_png(page,button):
+    # Test the canvas actually handed to the PNG encoder. A single-line
+    # key used to run off the edge on small displays.
+    await page.evaluate("""()=>{
+      const prototype=CanvasRenderingContext2D.prototype, draw=prototype.fillText;
+      const encode=HTMLCanvasElement.prototype.toBlob, lines=new WeakMap();
+      prototype.fillText=function(text,x,y,...rest){
+        if (!lines.has(this.canvas)) lines.set(this.canvas,[]);
+        lines.get(this.canvas).push({text,x,y,end:x+this.measureText(text).width});
+        return draw.call(this,text,x,y,...rest);
+      };
+      HTMLCanvasElement.prototype.toBlob=function(...args){
+        window.pngText=lines.get(this);
+        prototype.fillText=draw;
+        HTMLCanvasElement.prototype.toBlob=encode;
+        return encode.apply(this,args);
+      };
+    }""")
+    async with page.expect_download() as downloaded:
+        await page.click(button,modifiers=['Shift'])
+    data=(await (await downloaded.value).path()).read_bytes()
+    assert data.startswith(b'\x89PNG\r\n\x1a\n')
+    width,height=struct.unpack('>II',data[16:24])
+    key=await page.evaluate('pngText')
+    assert key and width<=320*3 and height>0
+    labels={item['text'] for item in key}
+    assert {'M','P','A'} <= labels,labels
+    if button=='#picture':
+        assert len({item['y'] for item in key})>=2,key
+    assert all(0<=item['x']<item['end']<=width/3 and 0<item['y']<height/3 for item in key),key
 
 
 async def main():
@@ -100,6 +133,76 @@ async def main():
             }""")
             await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             assert await page.evaluate('partReads')==0
+            # A fresh report needs a way into the editor without hunting
+            # for a tiny icon. Exercise the same choices at phone width.
+            await page.evaluate("""()=>{
+              TX.spans.pick(null);TX.go('violins','violins');TX.layout.fresh();
+              TX.data.units[0].l='a-very-long-recorded-file-name-'.repeat(12);
+            }""")
+            await page.set_viewport_size({'width':320,'height':568})
+            await page.wait_for_function("TX.violins.G.W===320")
+            for button in ['#v-start-more','#v-start-main']:
+                assert await page.locator(button).evaluate("""b=>{
+                  const box=b.getBoundingClientRect();
+                  return box.top>document.querySelector('#controls').getBoundingClientRect().bottom &&
+                    box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight &&
+                    document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===b;
+                }""")
+            await page.click('#v-start-more')
+            assert await page.locator('#v-add [data-filter]').is_visible()
+            await page.click('#v-add [data-do=close]')
+            assert await page.evaluate("document.activeElement.id==='v-start-more'")
+            await page.click('#range-chip')
+            assert await page.locator('#rangecard').evaluate("""card=>{
+              const a=card.getBoundingClientRect();
+              return card.scrollWidth===card.clientWidth && a.bottom<=innerHeight &&
+                [...card.querySelectorAll('.card-head input,.card-head button')].every(el=>{
+                  const b=el.getBoundingClientRect();
+                  return b.left>=a.left && b.right<=a.right;
+                });
+            }""")
+            await page.keyboard.press('Escape')
+            await page.click('#comparison-presets')
+            assert await page.locator('#dataset-key span').count()==6
+            assert await page.locator('#dataset-menu').evaluate('el=>el.scrollWidth===el.clientWidth')
+            await page.keyboard.press('Escape')
+            await page.click('#v-start-main')
+            await page.wait_for_function('TX.NC>0 && document.querySelector("#v-start").hidden')
+            await page.evaluate('TX.select(0)')
+            await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+            assert await page.evaluate("""()=>{
+              const el=document.querySelector('#v-scale'), ctrl=document.querySelector('#controls');
+              return el.getBoundingClientRect().top>=ctrl.getBoundingClientRect().bottom &&
+                (TX.violins.G.TL.y1<=innerHeight || !document.querySelector('#v-scroll-y').hidden);
+            }""")
+            await page.evaluate("""()=>{
+              for (const n of TX.layout.state().main.children.slice(0,3)) TX.edit.pick(n.id);
+            }""")
+            assert await page.locator('#v-merge').evaluate("""bar=>{
+              const input=bar.querySelector('input');
+              return input.offsetWidth>=84 && bar.scrollWidth===bar.clientWidth;
+            }""")
+            await page.click('#v-merge [data-do=cancel]')
+            await page.evaluate("TX.meta.title='Long recording title across the screen '.repeat(5)")
+            await check_png(page,'#picture')
+            await page.click('#range-chip')
+            await check_png(page,'#range-picture')
+            await page.keyboard.press('Escape')
+            await page.set_viewport_size({'width':844,'height':390})
+            await page.wait_for_function("TX.violins.G.W===844")
+            await page.evaluate("TX.edit.openAdd(TX.layout.rootKey(),{left:100,top:195,bottom:195})")
+            assert await page.locator('#v-add .add-list').evaluate('el=>el.clientHeight>140')
+            await page.keyboard.press('Escape')
+            await page.set_viewport_size({'width':1500,'height':900})
+            await page.wait_for_function("TX.violins.G.W===1500")
+            assert await page.evaluate("""async()=>{
+              const y=TX.violins.G.V.y0,frame=()=>new Promise(requestAnimationFrame);
+              for(const i of [null,0]) {
+                TX.select(i);await frame();await frame();
+                if (y!==TX.violins.G.V.y0) return false;
+              }
+              return true;
+            }""")
             assert not errors,errors
             await browser.close()
 

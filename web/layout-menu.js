@@ -36,13 +36,18 @@
   function apply(doc) {
     if(doc.unit!==X.UNIT)throw Error(`This layout is for ${doc.unit}; this page contains ${X.UNIT}`);
     saveCurrent();applying=true;
-    try {X.layout.load(doc.layout);X.applyView(doc.view);active=doc.id;X.dropHiddenSelection();X.render();}
+    try {
+      X.layout.load(doc.layout);
+      if (active!==doc.id) X.layout.resetHistory();
+      X.applyView(doc.view);active=doc.id;X.dropHiddenSelection();X.render();
+    }
     finally {applying=false;}
     store();render();
   }
   function create() {
     saveCurrent();
     const doc={...current(),id:newId(),name:'New layout'};
+    X.layout.resetHistory();
     library.push(doc);active=doc.id;store();render();menuUI.edit(library.length-1);
   }
   function suggest() {
@@ -151,17 +156,24 @@
             active=doc.id;
           }
         } catch(e) {X.toast(`Couldn’t read saved layout: ${e.message}`);}
+        let restoreError=X.layout.recovery;
         const restored=selected();
-        if (!saved?.layout && !X.layout.resumed && restored) {
+        if (!restoreError && !saved?.layout && !X.layout.resumed && restored) {
           applying=true;
-          try { X.layout.load(restored.layout); } finally { applying=false; }
+          try { X.layout.load(restored.layout); X.layout.resetHistory(); }
+          catch (error) { restoreError=error.message; }
+          finally { applying=false; }
         }
-        if (restored?.view && (X.layout.resumed || !saved?.layout)) X.applyView(restored.view);
+        if (restoreError) {
+          const doc={...current(),name:'Empty layout',id:newId()};
+          library.push(doc);active=doc.id;
+          X.toast('Opened an empty layout. '+restoreError);
+        } else if (restored?.view && (X.layout.resumed || !saved?.layout)) X.applyView(restored.view);
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();
     };
     X.on('layout',ready);ready();
   }
-  X.layouts={init,current,saveView,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
+  X.layouts={init,current,suggest,saveView,exportState:()=>({...current(),id:active,...(selected()?.locked ? {locked:true} : {})}),importFile,importText};
 })();

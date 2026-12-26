@@ -90,60 +90,89 @@
     return 'Mean time · right − left '+signed(row.delta)+' · '+speed(row)+' · '+basis(row);
   }
 
-  // Intern the path under its actual parent. An async track has its own root,
-  // as it does in the merged flame graph. Sum repeated calls within a run first.
   function basis(row) {
     return row.derived ? 'Includes a derived interval' : row.independent ? 'Independent queries · '+row.leftCount+' left, '+row.rightCount+' right' :
       row.count+' matched queries';
   }
-  function paths(pairs = selection().pairs) {
+  // The graph consumes these indexed nodes directly. Only the current
+  // query needs temporary sums, even if a recording has millions of paths.
+  function paths() {
+    const c=selection();
     if (pathCache) return pathCache;
-    const nodes = new Map();
-    function node(parent, name, kind = 'span') {
-      const siblings = parent.children;
-      const key = JSON.stringify([kind,name]);
-      if (!siblings.has(key)) {
-        const path = [...parent.path, [kind,name]];
-        const n = {name, path, parent, children:new Map(), id:JSON.stringify(path), stats:accumulator(), weight:0};
-        siblings.set(key,n); nodes.set(n.id,n);
+    const root=async=>({depth:-1,async,kids:new Map(),part:-1});
+    const nodes=[root(false)], tracks=new Map();
+    const {child,recorded}=X.profile.callIndex(nodes,(parent,name)=>({
+      name,depth:nodes[parent].depth+1,async:nodes[parent].async,part:-1,
+      weight:0,value:accumulator(),slot:-1,derived:false
+    }));
+    function track(name) {
+      if (!tracks.has(name)) {
+        tracks.set(name,nodes.length);
+        nodes.push(root(true));
       }
-      return siblings.get(key);
+      return tracks.get(name);
     }
-    const root = {name:'',path:[],children:new Map(),parent:null};
-    function perQuery(units) {
-      const sums = new Map();
-      for (const i of units) {
-        const times = new Map(), parents = [];
-        X.eachSpan(i,(span,index) => {
-          const parent = span.parent < 0 || span.flowStart ? root : parents[span.parent];
-          const n = node(parent,span.name,span.flowStart ? 'track' : 'span');
-          parents[index] = n;
-          if (span.derived) n.derived=true;
-          times.set(n,(times.get(n) || 0)+span.dur);
-        });
-        for (const [n,time] of times) {
-          if (!sums.has(n)) sums.set(n,{sum:0,n:0});
-          const a = sums.get(n); a.sum += time; a.n++;
-        }
-      }
-      return sums;
-    }
-    const c=selection(), groups=c.independent ? c.groups : pairs;
+
+    const groups=c.independent ? c.groups : c.pairs;
     const counts=[0,1].map(side=>groups.filter(pair=>pair[side].length).length);
-    for (const [leftUnits,rightUnits] of groups) {
-      const left = perQuery(leftUnits), right = perQuery(rightUnits);
-      for (const n of new Set([...left.keys(),...right.keys()])) {
-        const l = left.get(n), r = right.get(n);
-        if (l) n.weight+=l.sum/(2*leftUnits.length*counts[0]);
-        if (r) n.weight+=r.sum/(2*rightUnits.length*counts[1]);
-        record(n.stats,l ? l.sum/l.n : NaN,r ? r.sum/r.n : NaN);
+    const pending=[];
+    let used=0;
+    function observe(k,time,right,single) {
+      const node=nodes[k];
+      // An unpaired run without repeats already is its query's mean.
+      if (single) {
+        node.weight+=time/(2*counts[+right]);
+        if (right) {node.value.right+=time;node.value.rightCount++;}
+        else {node.value.left+=time;node.value.leftCount++;}
+        return;
+      }
+      if (node.slot<0) {
+        const a=pending[used] ||= {};
+        node.slot=used++;
+        a.node=node;
+        a.left=a.right=a.l=a.r=0;
+      }
+      const a=pending[node.slot];
+      if (right) {a.right+=time;a.r++;}
+      else {a.left+=time;a.l++;}
+    }
+    function collect(units,right,single) {
+      for (const i of units) {
+        const u=X.layout.pathsOf(i);
+        if (u?.nestedFlow) {
+          for (let j=0;j<u.ids.length;j++) observe(recorded(u.ids[j]),u.dur[j]/1000,right,single);
+          continue;
+        }
+        // Split asynchronous flows before summing repeated calls per run.
+        const times=new Map(), parents=[];
+        X.eachSpan(i,(span,r)=>{
+          const parent=span.flowStart ? track(span.name) : span.parent<0 ? 0 : parents[span.parent];
+          const k=parents[r]=child(parent,span.name);
+          if (span.derived) nodes[k].derived=true;
+          times.set(k,(times.get(k) || 0)+span.dur);
+        });
+        for (const [k,time] of times) observe(k,time,right,single);
       }
     }
-    for (const n of nodes.values()) {
-      n.value=result(n.stats,c.independent);
+    for (const [left,right] of groups) {
+      used=0;
+      const single=left.length+right.length===1;
+      collect(left,false,single);collect(right,true,single);
+      // Width includes absent runs as zero. Timing statistics include
+      // observed runs only, preserving the difference between absent and 0.
+      for (let j=0;j<used;j++) {
+        const a=pending[j], n=a.node;
+        if (a.l) n.weight+=a.left/(2*left.length*counts[0]);
+        if (a.r) n.weight+=a.right/(2*right.length*counts[1]);
+        record(n.value,a.left/a.l,a.right/a.r);
+        n.slot=-1;
+      }
+    }
+    for (const n of nodes) if (n.depth>=0) {
+      n.value=result(n.value,c.independent);
       if (n.derived) {n.value.delta=NaN;n.value.speed=NaN;n.value.derived=true;}
     }
-    return pathCache = {root,nodes};
+    return pathCache={nodes,roots:[...tracks.values()]};
   }
   X.comparison = {selection, paths, phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
 })();

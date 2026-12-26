@@ -24,19 +24,16 @@ function fixture(extra = {}) {
   ];
   const trees = extra.trees || Array.from({length: extra.count || 1}, () => ({rows, links: extra.links || []}));
   const count = trees.length,
-    events = new Map(),
     data = { units: trees.map(t => ({ ms: t.rows[3] / 1000, k: 0 })) };
   const X = {
     data,
     S: { factors: new Map() },
     meta: { unit: 'Compile', chunk: count },
     NU: count,
-    GRID: 1000,
     ROOT: '~root',
     ROOT2: '~two',
     checkLayout: true,
     chunk: () => ({ names, trees }),
-    on: (n, f) => events.set(n, f),
     emit: () => {},
     render: () => {},
     tokens: () => {},
@@ -47,13 +44,19 @@ function fixture(extra = {}) {
     },
   };
   const context = { window: { TX: X }, localStorage: { getItem: () => null, setItem: () => {} } };
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tasks.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/flows.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/definition-model.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tree-model.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/patterns.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/trace-index.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/phase-colors.js`, 'utf8'), context);
   X.rawSpans = i => ({flat:trees[i].rows,flow:X.traceFlows(trees[i])});
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/measurements.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/scenario.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/selector-preview.js`, 'utf8'), context);
   vm.runInNewContext(source, context);
-  events.get('chunk')(0);
+  X.layout.indexChunk(0, X.chunk(0));
   const T = X.layout,
     path = (...xs) => xs.join(sep),
     root = 'Compile';

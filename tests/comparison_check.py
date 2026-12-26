@@ -121,7 +121,7 @@ async def check(browser, path):
       const h=TX.flame.profileModel(), v=h.sync.rects[0].node.value;
       return [v.left,v.right,v.delta,v.speed,v.count,h.total];
     }""")
-    assert all(abs(a-b)<1e-9 for a,b in zip(values,[40,26,-14,40/26,2,33],strict=True)), values
+    assert len(values) == 6 and all(abs(a-b)<1e-9 for a,b in zip(values,[40,26,-14,40/26,2,33])), values
     await page.keyboard.press('w')
     await page.wait_for_function('TX.flame.heavyWindow()[1]-TX.flame.heavyWindow()[0]<0.9')
     await page.evaluate("TX.select(TX.data.units.findIndex(u=>u.g==='M' && u.l==='q1'))")

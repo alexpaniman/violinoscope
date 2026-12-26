@@ -45,7 +45,7 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             page = await opened('chrome')
             assert await page.evaluate('TX.data.units.length')==2
             assert await page.evaluate('TX.data.units.map(u=>u.l)')==['unit-0','unit-1']
-            assert await page.evaluate("TX.spans.focusTree('Frontend').callees.dur")==1.6
+            assert await page.evaluate("TX.profile.focusTree('Frontend').callees.dur")==1.6
             assert await page.evaluate('TX.S.timeline')=='unit'
             assert await page.evaluate('TX.nav.model().dMax')==2
             await page.evaluate("TX.go('timeline');TX.nav.arrange('wall')")
@@ -81,9 +81,9 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             await page.evaluate("TX.go('profile','table')")
             assert 'Segments' in await page.locator('#spans').inner_text()
             # Numeric cells stay inside their columns, including a selected unit and a narrow viewport.
-            for width in (1440, 850, 600):
+            for width in (1440, 850, 600, 360, 320):
                 await page.set_viewport_size({'width':width,'height':820})
-                await page.evaluate('TX.select(0);TX.render()')
+                await page.evaluate("TX.select(0);TX.render();document.querySelector('#spans').scrollLeft=0")
                 await page.wait_for_timeout(80)
                 assert await page.evaluate('''()=>[...document.querySelectorAll('.spans-table td.num')].every(cell=>{
                   const box=cell.getBoundingClientRect(), range=document.createRange();range.selectNodeContents(cell);
@@ -91,8 +91,15 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
                 })'''), width
                 assert await page.evaluate('''()=>[...document.querySelectorAll('.spans-table td.time')].every(cell=>{
                   const value=cell.querySelector('.v').getBoundingClientRect(),bar=cell.querySelector('.meter').getBoundingClientRect();
-                  return bar.left-value.right>=7;
+                  return innerWidth<540 ? !bar.width : bar.left-value.right>=7;
                 })'''), width
+                assert await page.evaluate('''()=>{
+                  const el=document.querySelector('#spans'), row=el.querySelector('tr[data-name]');
+                  const rect=sel=>row.querySelector(sel).getBoundingClientRect();
+                  if (rect('.time').right>innerWidth) return false;
+                  el.scrollLeft=el.scrollWidth;
+                  return rect('.name').left>=0 && rect('.name').right<innerWidth-100;
+                }'''),width
             assert not errors,errors
             await browser.close()
     print('Offline Chrome/perf: units, CPU periods, sample order, profiles and waterfall passed')

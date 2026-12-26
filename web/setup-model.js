@@ -2,62 +2,173 @@
 (function () {
   'use strict';
   const X=window.TX, key=JSON.stringify;
-  const inside=(path,ancestor)=>path.length>=ancestor.length && ancestor.every((name,i)=>name===path[i]);
-  function graph(review) {
-    const nodes=[], byPath=new Map();
-    function node(path) {
-      const id=key(path);
-      if (byPath.has(id)) return byPath.get(id);
-      const parent=path.length ? node(path.slice(0,-1)) : null;
-      const n={path,id,name:path.at(-1),depth:path.length-1,kids:new Map(),mask:0,
-        datasets:new Set(),weights:[0,0],index:nodes.length,parent};
-      nodes.push(n);byPath.set(id,n);
-      if (parent) parent.kids.set(n.name,n.index);
-      return n;
+  const escapeName=s=>s.replaceAll('\\','\\\\').replaceAll('/','\\/');
+  const display=path=>path.map(escapeName).join(' / ');
+  function parsePath(text) {
+    const names=[];
+    let name='', escaped=false;
+    for (const ch of text) {
+      if (escaped) {name+=ch;escaped=false;}
+      else if (ch==='\\') escaped=true;
+      else if (ch==='/') {names.push(name.trim());name='';}
+      else name+=ch;
     }
-    node([]);
-    for (const [dataset,paths] of review.paths) for (const {to,sides,weights} of paths.values()) {
-      if (!to || !sides) continue;
-      const n=node(to);
-      n.mask|=sides;n.datasets.add(dataset);
-      for (let i=0;i<2;i++) n.weights[i]+=weights[i];
+    names.push(name.trim());
+    if (escaped || names.length<2 || names[0]!==X.UNIT || names.some(n=>!n)) return null;
+    return names;
+  }
+  // Labels can fold recursion. Editing, search and accessible names always
+  // use the full, escaped path so a label can never become a recorded key.
+  function caption(path) {
+    const parts=[];
+    for (let i=0;i<path.length;) {
+      let end=i+1;
+      while (end<path.length && path[end]===path[i]) end++;
+      parts.push(path[i]+(end>i+1 ? ' ×'+(end-i) : ''));
+      i=end;
     }
-    // Virtual ancestors have no recorded duration. Give them room for their children.
-    for (let i=nodes.length-1;i>=0;i--) {
-      const n=nodes[i], childWeight=[0,0], recorded=n.mask;
-      for (const child of n.kids.values()) {
-        const c=nodes[child];
-        n.mask|=c.mask;
-        for (const id of c.datasets) n.datasets.add(id);
-        for (let j=0;j<2;j++) childWeight[j]+=c.weights[j];
+    return display(parts);
+  }
+  const presence=['','Left','Right','Both'];
+  // For a query across path separators, each child resumes its parent's
+  // substring match. Keep only the length of the matched prefix, even
+  // when a pasted path contains thousands of components.
+  function pathMatcher(query) {
+    const failure=new Uint32Array(query.length);
+    function advance(k,ch) {
+      while (k && ch!==query[k]) k=failure[k-1];
+      return ch===query[k] ? k+1 : k;
+    }
+    for (let j=1;j<query.length;j++) failure[j]=advance(failure[j-1],query[j]);
+    return (k,text)=>{
+      for (let j=0;j<text.length && k<query.length;j++) k=advance(k,text[j]);
+      return k;
+    };
+  }
+  // Parents precede children. Propagate matching paths to descendants.
+  function matching(nodes,q,first=0) {
+    const hits=new Uint8Array(nodes.length);
+    const match=(q.includes('/') || q.includes('\\')) && pathMatcher(q);
+    const progress=match && new Uint32Array(nodes.length);
+    for (const n of nodes) {
+      if (n.depth<first) continue;
+      if (hits[n.parent.index]) {hits[n.index]=1;continue;}
+      if (!match) {hits[n.index]=Number(n.name.toLowerCase().includes(q));continue;}
+      const k=n.depth===first ? 0 : match(progress[n.parent.index],' / ');
+      progress[n.index]=match(k,escapeName(n.name).toLowerCase());
+      if (progress[n.index]===q.length) hits[n.index]=1;
+    }
+    return hits;
+  }
+  // Search the original call tree at most once per translated dataset.
+  // Renaming a parent can change hundreds of thousands of descendants.
+  // Do not materialize or cache a full path string for each one.
+  function search(graph,value) {
+    const q=value.toLowerCase(), hits=matching(graph.nodes,q);
+    const path=q.includes('/') && parsePath(value);
+    let exact=path && graph.find(path);
+    for (const {recording,renamed,targets} of graph.aliases) {
+      const raw=matching(recording.nodes,q);
+      const source=path && recording.find(path);
+      for (const i of renamed) {
+        if (raw[i]) hits[targets[i].index]=1;
+        if (i===source?.index && !exact?.mask) exact=targets[i];
       }
-      for (let j=0;j<2;j++) if (!(recorded & (1<<j))) n.weights[j]=childWeight[j];
-      // Zero-duration paths also need a selectable rectangle and a search entry.
-      n.weight=Math.max(0.001,n.weights[0]+n.weights[1]);
-      n.datasets=new Set([...n.datasets].sort());
-      n.kids=new Map([...n.kids].sort(([a],[b])=>a<b?-1:a>b?1:0));
+    }
+    if (exact) hits[exact.index]=1;
+    return {hits,exact};
+  }
+  const inside=(path,ancestor)=>path.length>=ancestor.length && ancestor.every((name,i)=>name===path[i]);
+  const byDuration=(a,b)=>b.weight-a.weight || a.index-b.index;
+  function graph(review) {
+    const {nodes,find}=review;
+    // Keep an entry for a zero-duration observation. Ignore paths that
+    // belong only to inactive groups, including their virtual ancestors.
+    for (const n of nodes) {
+      n.weight=n.mask ? Math.max(.001,n.left+n.right) : 0;
+      n.bar=null;
     }
     const root=nodes[0];
-    const total=[...root.kids.values()].reduce((v,i)=>v+nodes[i].weight,0);
-    const chart=X.flameGeometry.chartTree(nodes,0,i=>nodes[i].weight,1/(total||1));
-    return {nodes,byPath,chart,totalMs:root.weights.reduce((a,b)=>a+b,0)/1000,bars:new Map(chart.rects.map(r=>[r.node.id,r]))};
+    let total=0;
+    if (root.kids) for (const i of root.kids.values()) total+=nodes[i].weight;
+    const order=(a,b)=>nodes[a].name<nodes[b].name ? -1 : nodes[a].name>nodes[b].name ? 1 : 0;
+    const chart=X.flameGeometry.chartTree(nodes,0,i=>nodes[i].weight,1/(total||1),order);
+    for (const bar of chart.rects) bar.node.bar=bar;
+    const items=nodes.filter(n=>n.depth>0 && n.mask);
+    return {nodes,find,chart,items,aliases:review.aliases,totalMs:(root.left+root.right)/1000};
+  }
+  // Suggest only one exact name on each side, with no shared or recursive
+  // alternatives. The smaller side bounds the scratch space for the join.
+  function possiblePairs(graph,counts) {
+    if (graph.suggestions) return graph.suggestions;
+    const candidates=new Map(), pairs=new Map(), sources=[];
+    const side=counts[1]<=counts[2] ? 1 : 2;
+    for (const n of graph.items) if (n.mask===side)
+      candidates.set(n.name,candidates.has(n.name) ? null : n);
+    for (const n of graph.items) if (n.mask!==side) {
+      const source=candidates.get(n.name);
+      if (!source) continue;
+      if (n.mask===3 || pairs.has(source)) {
+        pairs.delete(pairs.get(source));
+        pairs.delete(source);
+        candidates.set(n.name,null);
+      } else {
+        pairs.set(source,n);
+        pairs.set(n,source);
+      }
+    }
+    // Review by duration on the right, matching the table's sort order.
+    // Default to the left path. The reader can reverse the direction.
+    for (const n of graph.items) if (n.mask===2 && pairs.has(n)) sources.push(n);
+    sources.sort(byDuration);
+    return graph.suggestions={pairs,sources};
   }
   function chain(a,b) {
     if (!a || !b || a.depth<1 || b.depth<1) return [];
-    if (inside(a.path,b.path)) [a,b]=[b,a];
-    if (!inside(b.path,a.path)) return [];
+    if (a.depth>b.depth) [a,b]=[b,a];
     const result=[];
-    for (let n=b;n!==a;n=n.parent) result.unshift(n);
-    return [a,...result];
+    for (let n=b;n.depth>=a.depth;n=n.parent) result.push(n);
+    return result.at(-1)===a ? result.reverse() : [];
   }
   function canMerge(selection,target) {
-    if (!selection.length || !target || target.depth<1) return false;
+    if (!selection.length || !target?.mask || target.depth<1) return false;
     const top=selection[0], leaf=selection.at(-1);
-    return target.depth>=top.depth && inside(target.path,top.parent.path) &&
-      !inside(target.path,top.path) && target.mask!==leaf.mask;
+    if (target.depth<top.depth || target.mask===leaf.mask) return false;
+    let branch=target;
+    while (branch.depth>top.depth) branch=branch.parent;
+    return branch.parent===top.parent && branch!==top;
   }
   function configFor(config,id) {
     return Object.hasOwn(config,id) ? config[id] : {};
+  }
+  // Rules are indexed by their original path. Ordering, omitted defaults
+  // and object property order must not turn an unchanged draft into an edit.
+  const sameTarget=(a,b)=>a===b || (!!a && !!b &&
+    key(a.to)===key(b.to) && key(a.promoteTo)===key(b.promoteTo));
+  function sameSet(a=[],b=[]) {
+    if (a===b) return true;
+    if (a.length!==b.length) return false;
+    const lookup=new Map(a.map(r=>[key(r.from),r]));
+    return b.every(r=>sameTarget(lookup.get(key(r.from)),r));
+  }
+  function compare(saved,draft) {
+    const rows=[], edits=[], counts=new Map();
+    for (const id of new Set([...Object.keys(draft),...Object.keys(saved)])) {
+      const current=configFor(draft,id), old=configFor(saved,id), start=edits.length;
+      const previous=new Map((old.rules || []).map(r=>[key(r.from),r]));
+      for (const [i,r] of (current.rules || []).entries()) {
+        const path=key(r.from), before=previous.get(path);
+        const row={id,i,r,before,changed:!sameTarget(r,before)};
+        previous.delete(path);
+        rows.push(row);
+        if (row.changed) edits.push(row);
+      }
+      for (const before of previous.values()) edits.push({id,before,changed:true});
+      if (!!current.only!==!!old.only || (current.only && !sameSet(current.admitted,old.admitted)))
+        edits.push({id,filter:current.only ? (old.only ? 'updated' : 'enabled') : 'disabled',changed:true});
+      if (edits.length>start) counts.set(id,edits.length-start);
+    }
+    return {rows,edits,counts};
   }
   function put(config,id,value) {
     const next={...config,[id]:value};
@@ -66,6 +177,7 @@
   }
   function move(config,review,leaf,to) {
     let next=config;
+    const selected=review.find(leaf.path);
     for (const id of leaf.datasets) {
       const spec=configFor(config,id), paths=review.paths.get(id);
       const rules=new Map((spec.rules||[]).map(r=>[key(r.from),r]));
@@ -74,19 +186,22 @@
       const rebase=path=>[...(to || parent),...path.slice(leaf.path.length)];
       // Descendants inherit their parent's translation. Rewrite only explicit
       // exceptions, including an entry that creates a virtual ancestor.
-      for (const [k,r] of paths) {
-        const rule=rules.get(k);
-        if (rule?.promoteTo && inside(rule.promoteTo,leaf.path))
-          rules.set(k,{...rule,promoteTo:rebase(rule.promoteTo)});
-        if (!r.to || !inside(r.to,leaf.path)) continue;
-        const isLeaf=r.to.length===leaf.path.length;
-        if (!isLeaf && !rules.has(k) && !admitted.has(k)) continue;
+      for (const [k,rule] of rules) if (rule.promoteTo && inside(rule.promoteTo,leaf.path))
+        rules.set(k,{...rule,promoteTo:rebase(rule.promoteTo)});
+      for (const r of paths.values(selected)) {
+        if (!r.dest) continue;
+        const isLeaf=r.dest===selected;
+        if (!isLeaf && (!r.rule || !inside(r.to,leaf.path))) continue;
+        const k=key(r.from);
         const dest=to===null && isLeaf ? null : rebase(r.to);
-        if (key(dest)===r.dest) continue;
+        if (key(dest)===key(r.to)) continue;
         const record={from:r.from,to:dest};
         // Skipping a translated node keeps its children under the displayed parent.
-        if (!dest && key(parent)!==key(r.parent)) record.promoteTo=parent;
-        if (isLeaf || rules.has(k)) {rules.set(k,record);admitted.delete(k);}
+        if (!dest && key(parent)!==key(r.parent.path)) record.promoteTo=parent;
+        // A rename back to the inherited path no longer needs a rule.
+        // Strict matching can still need that explicit admission.
+        if (!spec.only && dest && key(dest)===key([...r.parent.path,r.source.name])) rules.delete(k);
+        else if (isLeaf || rules.has(k)) {rules.set(k,record);admitted.delete(k);}
         else admitted.set(k,record);
       }
       const value={...spec,rules:[...rules.values()]};
@@ -99,11 +214,10 @@
     const spec={...configFor(config,id),only};delete spec.admitted;
     if (only) {
       const r=X.alignment.review({...config,[id]:{...spec,only:false}},roles);
-      const explicit=new Set((spec.rules||[]).map(r=>key(r.from)));
-      spec.admitted=[...(r.paths.get(id)||[])].filter(([k,r])=>r.shared && !explicit.has(k))
-        .map(([,r])=>({from:r.from,to:r.to}));
+      spec.admitted=[...(r.paths.get(id)?.values() || [])].filter(row=>row.source.depth>0 && row.dest?.mask===3 && !row.rule)
+        .map(row=>({from:row.from,to:row.to}));
     }
     return put(config,id,spec);
   }
-  X.setupModel={graph,chain,canMerge,move,strict,configFor,put};
+  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,possiblePairs,move,strict,configFor,put,compare};
 })();

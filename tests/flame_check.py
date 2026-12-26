@@ -107,7 +107,7 @@ async def check_colors(page):
         assert mini==[a]*3,('minimap',selected,mini,a)
         width,parts=await page.evaluate("""()=>{
           const h=TX.flame.profileModel(),bar=h.sync.rects.find(b=>b.node.name==='Left');
-          const mix=h.mix ? h.mix(bar.k) : bar.node.mix;
+          const mix=bar.node.mix;
           return [bar.w,[...mix.values()].sort((a,b)=>a-b)];
         }""")
         units=8 if selected is None else 1
@@ -202,6 +202,7 @@ async def main():
         async with async_playwright() as p:
             browser=await p.chromium.launch(args=ARGS)
             page=await opened(browser,url,errors)
+            await page.evaluate(Path(__file__).with_name('flame_rows_browser.js').read_text())
             await page.emulate_media(color_scheme='dark')
             await check_colors(page)
             await check_zoom_detail(page)

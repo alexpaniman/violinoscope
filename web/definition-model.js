@@ -130,7 +130,7 @@
       if (parents.has(id) && parents.get(id) !== parent) throw Error('A violin has conflicting placement and membership');
       parents.set(id, parent);
     }
-    for (const [id,,,more = {}] of s.groups || []) {
+    for (const [,,,more = {}] of s.groups || []) {
       if (more.scope !== undefined && !/^[a-z0-9]*$/i.test(more.scope)) throw Error('Invalid analysis identity');
       if (more.match) { refs([more.match.under]); if (typeof more.match.text !== 'string') throw Error('Invalid span selector'); }
     }
@@ -157,50 +157,5 @@
     }
     return s;
   }
-  // Ordered ties are semantic identities, never labels or the order of displayed rows.
-  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-  // One active branch per analysis; independent analyses multiply their factors on intersections.
-  // rows are in semantic priority order and already include inherited factors.
-  function weightedSegments(total, rows) {
-    const events = [], active = new Map(), out = [];
-    rows.forEach((row, k) => {
-      for (let q = 0; q < row.intervals.length; q += 2) {
-        const lo = Math.max(0, row.intervals[q]), hi = Math.min(total, row.intervals[q + 1]);
-        if (hi > lo) events.push([lo, k, 1], [hi, k, -1]);
-      }
-    });
-    events.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
-    let at = 0, factor = 1;
-    const append = end => {
-      if (end <= at) return;
-      if (out.length && out[out.length - 1][2] === factor) out[out.length - 1][1] = end;
-      else out.push([at, end, factor]);
-      at = end;
-    };
-    for (let q = 0; q < events.length;) {
-      const t = events[q][0]; append(t);
-      while (q < events.length && events[q][0] === t) {
-        const [, k, delta] = events[q++], context = rows[k].context;
-        if (!active.has(context)) active.set(context, new Set());
-        if (delta > 0) active.get(context).add(k); else active.get(context).delete(k);
-      }
-      factor = 1;
-      for (const list of active.values()) if (list.size) factor *= rows[Math.min(...list)].factor;
-    }
-    append(total);
-    return out;
-  }
-  function integrate(intervals, segments, total) {
-    let value = 0, j = 0;
-    for (let q = 0; q < intervals.length; q += 2) {
-      const lo = intervals[q], hi = intervals[q + 1];
-      // Independent tails outside the unit are not part of its latency budget.
-      value += Math.max(0, Math.min(hi, 0) - lo) + Math.max(0, hi - Math.max(lo, total));
-      while (j < segments.length && segments[j][1] <= lo) j++;
-      for (let k = j; k < segments.length && segments[k][0] < hi; k++)
-        value += Math.max(0, Math.min(hi, segments[k][1]) - Math.max(lo, segments[k][0])) * segments[k][2];
-    }
-    return value;
-  }
-  window.ViolinDefinitions = {source, scope, copy, normalize, validate, compare, weightedSegments, integrate, mapExpression, inputKey, typedInput, rest, restParts};
+  window.ViolinDefinitions = {source, scope, copy, validate, mapExpression, rest, restParts};
 })();

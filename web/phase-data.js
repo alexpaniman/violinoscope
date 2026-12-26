@@ -1,0 +1,212 @@
+// Visible phase columns, denominators, axes and distribution caches.
+// The matched mask is independent of the value. Preserve observed zeros.
+(function () {
+  'use strict';
+  const X=window.TX, {data,S,R,M,clamp}=X;
+
+  // Columns follow their display parent in depth-first order.
+  X.reindex = () => {
+    data.columnIndex = new Map(data.columns.map((c, i) => [c.id, i]));
+    X.NC = data.columns.length;
+    X.parentIdx = data.columns.map((c) => (c.parent && data.columnIndex.has(c.parent) ? data.columnIndex.get(c.parent) : -1));
+    X.depthIdx = [];
+    for (const p of X.parentIdx) X.depthIdx.push(p < 0 ? 0 : X.depthIdx[p] + 1);
+    X.forgetPrepared?.();
+    X.project();
+  };
+  // ---------------------------------------------------------------------------------------------------------
+  // Factors belong to definitions, including hidden ones. Each analysis partitions its coverage; factors from
+  // independent analyses multiply on their actual interval intersections.
+
+  let proj = null;
+  X.scenarioOn = () => X.layout?.ready && X.layout.scenarioActive(S.factors);
+  X.scenarioKey = () => X.layout?.ready ? X.layout.scenarioKey(S.factors) : '';
+  X.project = () => { proj = X.scenarioOn() ? X.layout.project(S.factors) : null; };
+  X.proj = () => proj;
+  X.partMs = (i, k, measured) => (proj && !measured ? proj.col[i * X.NC + k] : data.measuredColumns[k].ms[i]);
+  X.totalMs = (i, measured) => (proj && !measured ? proj.total[i] : data.units[i].ms);
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Columns, scales and prepared violins. Both measures show the same columns, so switching keeps them in place.
+
+  // The violins' columns: the unit's own span, the root the others branch from, then every column shown.
+  // The second tree's columns come after the first's; its root (X.ROOT2) is not shown.
+  X.ROOT = '_all';
+  X.ROOT2 = '~two';
+  X.columnsFor = () => [{ id: X.ROOT, label: X.UNIT, parent: null, base: -1, root: true }]
+    .concat(data.columns.map((c, k) => ({ id: c.id, label: c.label, parent: c.parent, base: k, merged: c.merged, second: c.second, async: c.async, dependency: c.dependency, independent: c.independent })));
+  X.colMs = (i, col, measured) => (col.root ? X.totalMs(i, measured) : X.partMs(i, col.base, measured));
+
+  function shareScale(top,linear) {
+    const step=X.niceStep(top,6);
+    const hi=top>1 ? Math.ceil(top/step)*step : 1;
+    const values=top>1 ? X.gridTicks(0,hi,step) : linear
+      ? [0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]
+      : [0,.01,.02,.05,.1,.2,.3,.5,.75,1];
+    const ticks=Array.from(values,v=>({v,label:v ? Math.round(v*100)+'%' : '0'}));
+    const fwd=linear ? v=>clamp(v,0,hi) : v=>Math.sqrt(clamp(v,0,hi));
+    return {fwd,lo:0,hi:fwd(hi),ticks};
+  }
+  function timeScale(linear,fixed,bottom,top) {
+    // A fixed axis must have the same limits regardless of visible data.
+    // Zero on a log axis is pinned to a strictly positive lower endpoint.
+    const floor=fixed ? fixed[0] || Math.min(.01,fixed[1]/1000) || Number.MIN_VALUE : bottom;
+    const [lo,hi]=fixed || (linear ? [0,top*1.04] : [floor*.8,top*1.6]);
+    const ticks=[];
+    if (!linear && Math.log10(hi)>Math.log10(lo || floor)) {
+      const first=Math.ceil(Math.log10(lo || floor)), last=Math.floor(Math.log10(hi));
+      for (let e=first;e<=last;e++) {
+        const v=10**e;
+        ticks.push({v,label:X.decade(v)});
+      }
+    } else linear=true;
+    if (ticks.length<2) {
+      // Fixed bounds can cover less than a decade.
+      const step=X.niceStep(hi-lo,6);
+      ticks.length=0;
+      for (const v of X.gridTicks(linear ? lo : lo || floor,hi,step))
+        ticks.push({v,label:X.fmtSpan(v,step)});
+    }
+    const fwd=linear ? v=>clamp(v,lo,hi) : v=>Math.log10(Math.max(v,floor));
+    return {fwd,lo:linear ? lo : Math.log10(lo || floor),hi:fwd(hi),ticks};
+  }
+
+  function axis(cols,units,mode,linear,measured,scenario) {
+    if (mode!=='ms') {
+      let top=1;
+      for (let c=0;c<cols.length;c++) {
+        if (mode==='share' && !cols[c].async) continue;
+        for (const i of units) top=Math.max(top,measured(i,c) || 0,scenario?.(i,c) || 0);
+      }
+      return shareScale(top,linear);
+    }
+    const fixed=S.axisMs, times=linear && !fixed ? [] : null;
+    let top=0, bottom=.01, above=0, below=0;
+    function observe(v) {
+      if (!Number.isFinite(v)) return;
+      if (fixed) {
+        if (v>fixed[1]) above++;
+        if (v<fixed[0]) below++;
+      } else {
+        top=Math.max(top,v);
+        if (v>0) bottom=Math.min(bottom,v);
+        times?.push(v);
+      }
+    }
+    for (let c=0;c<cols.length;c++) for (const i of units) {
+      observe(measured(i,c));
+      if (scenario) observe(scenario(i,c));
+    }
+    if (times?.length) {
+      // Select only the two ranks needed for the cutoff. Count clipped
+      // values against the actual padded axis, including simulated values.
+      const cut=R.quantile(X.rows.ordered(times,(a,b)=>a-b),.998);
+      if (cut>0) top=cut;
+      for (const v of times) if (v>top*1.04) above++;
+    }
+    return {...timeScale(linear,fixed,bottom,top || 1),above,below};
+  }
+  X.denominator = (col, mode, measured=true) => {
+    if (mode==='share') return i=>X.totalMs(i,measured);
+    const parent=col.parent;
+    if (!parent || parent===X.ROOT2) return ()=>NaN;
+    if (parent===X.ROOT) return i=>X.totalMs(i,measured);
+    const available=X.layout.availability(parent);
+    if (!measured && proj) {
+      // A displayed column always points to a visible parent. Hidden
+      // ancestors influence factors but never supply a hidden denominator.
+      const k=data.columnIndex.get(parent);
+      return i=>available[i] ? X.partMs(i,k,false) : NaN;
+    }
+    const times=X.layout.msOf(parent);
+    return i=>available[i] ? times[i] : NaN;
+  };
+  X.valueFn = (cols, mode, measured) => {
+    const available=cols.map(col=>col.root ? null : X.layout.availability(col.id));
+    const denominators=mode==='ms' ? null : cols.map(col=>X.denominator(col,mode,measured));
+    return (i,c)=>{
+      if (available[c] && !available[c][i]) return NaN;
+      const ms=X.colMs(i,cols[c],measured);
+      if (!denominators) return ms;
+      const denominator=denominators[c](i);
+      return denominator>0 ? ms/denominator : NaN;
+    };
+  };
+
+  // Occupancy depends only on which units are in view and the columns, so it is kept across measures and scenarios.
+  const occCache = new Map();
+  const occupancyOf = (base, units, unitsKey) => {
+    const key = `${unitsKey}|${X.layout.sig(data.columns[base].id)}`;
+    if (!occCache.has(key)) {
+      if (occCache.size > 600) occCache.clear();
+      occCache.set(key, M.occupancy(data, base, units));
+    }
+    return occCache.get(key);
+  };
+
+  const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
+  const prepareKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
+  X.prepare = (mode, linear) => {
+    const key = prepareKey(mode, linear);
+    if (prepared.has(key)) return prepared.get(key);
+    const view = X.unitsInView(true), vk = X.viewKey();
+    const cols = X.columnsFor();
+    const value = X.valueFn(cols, mode, true);
+    const scenario = proj ? X.valueFn(cols, mode, false) : null;
+    const scale=axis(cols,view.units,mode,linear,value,scenario);
+    const markers = [...view.markers].map(([g, units]) => ({ units, key: `dataset:${g}` }));
+    // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
+    // what-if, each column's projected time depends on the others, so only within one layout.
+    const parentKeys=mode==='parent' ? cols.map(col=>{
+      const id=col.parent;
+      return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
+    }) : [];
+    const projectedKey = proj ? `${X.scenarioKey()}|${X.layout.version}` : '';
+    const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${prefix === 'm' ? '' : projectedKey}`;
+    const spec = {
+      columns: cols, value, scale, left: view.left, right: view.right, markers, cache: colCache, colKey: keyOf('m'),
+      occupancy: (c, half) => (cols[c].root ? null : occupancyOf(cols[c].base, half === 'left' ? view.left : view.right, `${vk}|${half}`)),
+    };
+    const model = R.prepareViolins(spec);
+    const simulated = scenario ? R.prepareViolins({...spec, value:scenario, markers:[], points:false, occupancy:null, colKey:keyOf('scenario')}) : null;
+    const outlines = [];
+    for (const [id, units] of view.outlines) {
+      const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
+      const columns = cols.map((_,c) => {
+        const key = JSON.stringify([id,keyOf("outline")(c)]);
+        function series(read) {
+          const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
+          return {side:sign, density:R.kde(values.map(scale.fwd)), median:R.quantile(values,0.5), values};
+        }
+        if (!outlineCache.has(key)) {
+          if (outlineCache.size >= 1000) outlineCache.clear();
+          outlineCache.set(key,series(value));
+        }
+        const measured = outlineCache.get(key), changed = scenario && series(scenario);
+        const different = changed && (changed.values.length !== measured.values.length ||
+          changed.values.some((v,i) => v !== measured.values[i]));
+        return {measured, simulated:different ? changed : null};
+      });
+      outlines.push({id, columns});
+    }
+    const P = {key, cols, scale, model, simulated, outlines, view, vk, mode};
+    if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
+    prepared.set(key, P);
+    return P;
+  };
+  let measuredLayout;
+  X.forgetPrepared = () => {
+    prepared.clear();
+    // Measurement IDs are local to one trace index. A rules update replaces
+    // that index even when all column IDs and display settings are unchanged.
+    if (measuredLayout !== X.layout) {
+      measuredLayout = X.layout;
+      colCache.clear();
+      occCache.clear();
+      outlineCache.clear();
+    }
+  };
+
+  // No columns until the spans are read.
+  X.reindex();
+})();

@@ -1,7 +1,6 @@
-// The violins view. Layers, bottom to top: an SVG with bands, grid and violin shapes; the dots on the GPU; an SVG with
-// medians, ticks and the tree of parts; the "when it runs" strips on a canvas; and a canvas for hover and selection,
-// so moving the mouse never touches the rest. The figure zooms itself, on a pinch or Ctrl and the wheel: the SVGs
-// through their view box, and the canvases drawn again for what shows, at the new scale, so everything stays sharp.
+// The violins view layers the SVG distributions, point cloud, SVG labels and
+// time strips below a separate hover canvas. Pan and zoom reuse the raster
+// while the viewport is covered, then repaint at the settled scale.
 // What-if: each part's factor in a pill at the top of its column, and the factors in a row when it is clicked.
 // The tree under the violins is what X.layout shows: a triangle opens or closes a column, a + at the end of a
 // column's children adds the ones not shown, Shift and a click on names picks violins to merge, a name dragged onto
@@ -28,8 +27,16 @@
   // dots apart, and lines keep their width.
   const Z = { z: 1, x: 0, y: 0 };
   const mark = () => 1 / Math.sqrt(Z.z);
-  let contentWidth=0;
-  const view = (W, H) => Object.assign(X.layerView(root, Math.max(W,contentWidth), H, Z), { mark: mark() });
+  let contentWidth=0, contentHeight=0, dotView, heatView;
+  function view(W,H) {
+    const v=X.layerView(root,Math.max(W,contentWidth),Math.max(H,contentHeight),Z);
+    // Keep an identical device-pixel grid across pans. The canvas transform
+    // compensates for this offset, including at a fractional zoom.
+    v.x=Math.round(v.x*v.s)/v.s;
+    v.y=Math.round(v.y*v.s)/v.s;
+    v.mark=mark();
+    return v;
+  }
   const toLayer = (px, py) => [(px - Z.x) / Z.z, (py - Z.y) / Z.z];
 
   function init() {
@@ -51,43 +58,82 @@
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
     // The what-if pill waits for the pointer to move to where the violins are now.
     X.on('layout', () => { pill.hidden = true; });
-    const scroll=$('v-scroll');
-    scroll.addEventListener('scroll',()=>{
-      if (!G || scroll.hidden || Math.abs(scroll.scrollLeft+Z.x)<1) return;
-      Z.x=-scroll.scrollLeft;
-      zoomed();
-    });
+    X.on('scenario', () => { pill.hidden = true; });
+    $('v-scroll').addEventListener('scroll',scrollLayers);
+    $('v-scroll-y').addEventListener('scroll',scrollLayers);
     points = X.Points($('v-dots'));
   }
 
   // ---------------------------------------------------------------------------------------------------------
   // Layout and drawing.
 
+  // A fresh layout otherwise has just the root and two small + controls.
+  // Keep the user's choice of layout explicit, including after Clear.
+  function startActions(n, top, height) {
+    const section=$('v-start');
+    const empty=n===1, filtered=!X.allInView().length;
+    section.hidden=!empty && !filtered;
+    if (section.hidden) return;
+    const main=$('v-start-main'), more=$('v-start-more');
+    function show(title,description,label,run,alternative,other) {
+      $('v-start-heading').textContent=title;
+      section.querySelector('p').textContent=description;
+      main.textContent=label;
+      main.onclick=run;
+      more.hidden=!alternative;
+      more.textContent=alternative || '';
+      more.onclick=other || null;
+    }
+    const add=button=>X.edit.openAdd(X.ROOT,button.getBoundingClientRect());
+    if (filtered) {
+      const range=!!S.range;
+      show('No spans in view',range ? 'Try a wider duration range or choose another dataset.' : 'Choose a dataset to show its recorded spans.',
+        range ? 'Clear range' : 'Choose datasets',()=>$(range ? 'range-clear' : 'comparison-presets').click());
+    } else if (X.layout.pathCount===1) {
+      show('No child spans','These recordings contain only the root span. View their durations on the timeline.',
+        'Open timeline',()=>X.go('timeline','chart'));
+    } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
+      show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
+        'Show hidden phases',()=>X.edit.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
+        'Layouts',()=>$('layouts').click());
+    } else {
+      show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
+        'Suggest layout',X.layouts.suggest,'Choose spans',()=>add(more));
+    }
+    section.style.top=(top+(height-top)*.43)+'px';
+  }
+
   function render(opts) {
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
-    const TOP = X.contentTop() + 43;
+    const header=X.contentTop(), TOP=header+(H-header<490 ? 26 : 43);
     if (!X.layout.ready) { loading(W, H, TOP); return; }
     const p = X.prepare(S.mode, S.linear);
     const key = `${p.key}|${S.stat}|${W}x${H}|${T.scheme}|${TOP}|${[...X.picked].join(',')}`;
     if (key === lastKey && !(opts && opts.force)) { drawHover(); return; }
-    const glide = !!(G && G.layoutVersion === X.layout.version && !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.cols.length === p.cols.length && G.p.vk === p.vk && G.p.cols.every((c, i) => c.id === p.cols[i].id));
+    if (G && (G.W!==W || G.H!==H)) readScroll();
+    const glide=G && G.layoutVersion===X.layout.version && (G.p.mode!==p.mode || G.linear!==S.linear) &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.vk===p.vk &&
+      G.p.cols.length===p.cols.length && G.p.cols.every((c,i)=>c.id===p.cols[i].id) &&
+      R.sameSamples(G.p.model,p.model);
     lastKey = key;
 
     // Columns keep their width until there are more than fit, so opening one moves only the columns after it and no
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
+    startActions(n,TOP,H);
     const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL), END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + SIDE + RIGHT);
-    clampZoom(W,H,TOP);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
     const depth = p.cols.map((col) => (col.root ? 0 : X.depthIdx[col.base] + 1));
     const isParent = p.cols.map(col=>X.layout.expandable(col.id));
     const bare = (c) => p.cols[c].root && S.mode === 'share';
-    const visKids = p.cols.map((col) => p.cols.map((_, j) => j).filter((j) => p.cols[j].parent === col.id));
+    const visKids = p.cols.map(() => []);
+    const position = new Map(p.cols.map((col,i) => [col.id,i]));
+    p.cols.forEach((col,i) => visKids[position.get(col.parent)]?.push(i));
     // An open column with anything under it off screen has a + at the end of what it shows.
     // Open with none of them shown too: its + is how to add just the ones wanted.
     const open = p.cols.map((col, c) => visKids[c].length > 0 || X.layout.open(col.id));
@@ -100,20 +146,35 @@
     // Slanted labels all start on one line below the tree, so neighbours never cross; above it, room for the hide and
     // delete controls, clear of the last row of triangles. A deeper tree packs its levels closer and takes more room, so
     // the names below it keep theirs.
-    const ROW = maxD > 3 ? 12 : 15, NODE0 = 8, labelY = NODE0 + maxD * ROW + 48;
-    const cap = clamp(H * 0.19, 90, 180) + Math.max(0, maxD - 2) * ROW;
+    const compact=H-TOP<440;
+    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
+    const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
     const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
     const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
-    const MED = 32, HEAD = 18, BOTTOM = 14;
-    const rest = Math.max(200, H - TOP - MED - treeH - HEAD - BOTTOM);
-    const tlH = clamp(rest * 0.25, 64, 180), vH = rest - tlH;
+    const MED=32, HEAD=compact ? 10 : 18, BOTTOM=14;
+    const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
+    const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
+    contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
+    clampZoom(W,H,header);
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);
     const nodeY = (d) => TR.y0 + NODE0 + d * ROW;
     const half = HALF * colW;
+
+    // Reserve room for clipped counts at the ends. Grid and labels use
+    // the same ticks even on short displays.
+    const ticks=[];
+    let previous=Infinity;
+    for (const tick of sc.ticks) {
+      const y=yOfU(sc.fwd(tick.v));
+      if ((sc.above && y<V.y0+20) || (sc.below && y>V.y1-20)) continue;
+      if (previous-y<15 || (tick!==sc.ticks.at(-1) && y-yOfU(sc.fwd(sc.ticks.at(-1).v))<15)) continue;
+      ticks.push(tick);
+      previous=y;
+    }
 
     // Under: bands, grid, violins.
     const u = [];
@@ -126,7 +187,7 @@
       if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
       return [x,box[1],colW-4,box[3],box[4]];
     });
-    for (const t of sc.ticks) {
+    for (const t of ticks) {
       const y = yOfU(sc.fwd(t.v));
       if (t.v !== 0 && y >= V.y0 - 1 && y <= V.y1 + 1) u.push(`<path d="M${AX} ${n1(y)}H${n1(END)}" stroke="${T.grid}"/>`);
     }
@@ -134,26 +195,26 @@
     const outline = (c, h) => {
       const g = h.density;
       let d = '';
-      for (let i = 0; i < g.grid.length; i++) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
+      for (const i of R.outlineSamples(g,half)) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
       return d;
     };
-    const area = (c, h) => {
+    const area = (c, h, path) => {
       const g = h.density;
-      return `M${n1(xOf(c))} ${n1(yOfU(g.grid[0]))}${outline(c, h).replace('M', 'L')}L${n1(xOf(c))} ${n1(yOfU(g.grid[g.grid.length - 1]))}Z`;
+      return `M${n1(xOf(c))} ${n1(yOfU(g.grid[0]))}${path.replace('M', 'L')}L${n1(xOf(c))} ${n1(yOfU(g.grid[g.grid.length - 1]))}Z`;
     };
     u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0 - 6)}" width="${n1(END - AX)}" height="${n1(vH + 6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
     for (let c = 0; c < n; c++) {
-      function curve(h, color, dashed, name) {
+      function curve(h, color, dashed, name, fill=false) {
         if (!h || !Number.isFinite(h.median) || bare(c)) return;
         // Constant values and small samples have no density. Draw their median tick.
         const y = n1(yOfU(sc.fwd(h.median)));
         const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * half * 0.8)}`;
+        if (fill && h.density) u.push(`<path d="${area(c,h,path)}" fill="${color}" fill-opacity="0.12"/>`);
         u.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
       }
       for (const side of ['left', 'right']) {
         const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
-        if (measured.density) u.push(`<path d="${area(c,measured)}" fill="${T[side]}" fill-opacity="0.12"/>`);
-        curve(measured,T[side],false,X.sideNames(side));
+        curve(measured,T[side],false,X.sideNames(side),true);
         if (projected && projected.v.some((v,i) => !Object.is(v,measured.v[i])))
           curve(projected,T[side],true,'What-if · '+X.sideNames(side));
       }
@@ -165,89 +226,48 @@
     }
     u.push('</g>');
 
-    const pts = [], where = [];
-    const drawDots = () => {
-      // Dots: every compilation the same size; single-query groups as rings. A dot stays inside its half: off the
-      // middle line, its edge at most on the outline. Where the violin is thinner than a dot, the dot sits in the
-      // middle of what there is.
-      const offset = (wi, qi) => {
-        const room = wi * half;
-        return room > 2 * DOT_R ? DOT_R + qi * (room - 2 * DOT_R) : room / 2;
-      };
-      // A half's dots are spread to fill its violin evenly, so its outline carries the density and the dots a texture.
-      // Their opacity is set so that, overlaps included, they cover about half of the violin: many dots each faint,
-      // a few each strong.
-      const alphaOf = (h) => {
-        const g = h.density;
-        if (!g) return 0.9;
-        let area = 0;
-        for (let i = 0; i + 1 < g.grid.length; i++) area += (g.dens[i] + g.dens[i + 1]) / 2 * half * Math.abs(yOfU(g.grid[i + 1]) - yOfU(g.grid[i]));
-        const cover = h.units.length * Math.PI * DOT_R * DOT_R / Math.max(1, area);
-        return clamp(0.7 / Math.max(cover, 1e-9), 0.02, 0.9);
-      };
-      const N = p.cols.reduce((a, _, c) => a + p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length
-        + p.model.cols[c].markers.reduce((m, mk) => m + mk.v.length, 0), 0);
-      const pos = new Float32Array(2 * N), rgba = new Uint8Array(4 * N), size = new Float32Array(N);
-      const rgbOf = { left: X.rgb(T.left), right: X.rgb(T.right), m0: X.rgb(T.m0), m1: X.rgb(T.m1), m2: X.rgb(T.m2), m3: X.rgb(T.m3) };
-      for (const id of p.view.markers.keys()) rgbOf[X.sideKey(id)] = X.rgb(T[X.sideKey(id)]);
-      let k = 0;
-      for (let c = 0; c < n; c++) {
-        const cap = p.model.cols[c].halves.left.units.length + p.model.cols[c].halves.right.units.length + p.model.cols[c].markers.reduce((a, mk) => a + mk.v.length, 0);
-        const px = new Float32Array(cap), py = new Float32Array(cap), pu = new Int32Array(cap);
-        let m = 0;
-        const at = new Int32Array(X.NU).fill(-1);
-        for (const hk of ['left', 'right']) {
-          const h = p.model.cols[c].halves[hk], rgb = rgbOf[hk], alpha = alphaOf(h);
-          for (let i = 0; i < h.units.length; i++) {
-            const ok = Number.isFinite(h.u[i]) && !bare(c);
-            const x = xOf(c) + h.side * offset(h.w[i], h.q[i]), y = ok ? yOfU(clamp(h.u[i], sc.lo, sc.hi)) : V.y1;
-            pos[2 * k] = x; pos[2 * k + 1] = y;
-            rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? Math.round(alpha * 255) : 0;
-            size[k] = DOT;
-            k++;
-            if (ok) { at[h.units[i]] = m; px[m] = x; py[m] = y; pu[m] = h.units[i]; m++; }
-          }
-        }
-        for (const { m: mk, v } of p.model.cols[c].markers) {
-          v.forEach((value, j) => {
-            const uu = sc.fwd(value), ok = Number.isFinite(uu) && !bare(c), rgb = rgbOf[mk.key];
-            const x = xOf(c), y = ok ? yOfU(clamp(uu, sc.lo, sc.hi)) : V.y1;
-            pos[2 * k] = x; pos[2 * k + 1] = y;
-            rgba[4 * k] = rgb[0]; rgba[4 * k + 1] = rgb[1]; rgba[4 * k + 2] = rgb[2]; rgba[4 * k + 3] = ok ? 255 : 0;
-            size[k] = -DIAMOND;
-            k++;
-            if (ok) { at[mk.units[j]] = m; px[m] = x; py[m] = y; pu[m] = mk.units[j]; m++; }
-          });
-        }
-        pts.push({ x: px.subarray(0, m), y: py.subarray(0, m), unit: pu.subarray(0, m) });
-        where.push(at);
-      }
-
-      points.resize(W,H,view(W,H),false);
-      points.set(pos,rgba,size,G.pad,glide);
-      $('v-dots').hidden = false;
+    const drawDots=()=>{
+      const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
+      for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
+      const {pos,rgba,size,pts,runs}=R.dotCloud(p.model,{
+        half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
+      });
+      G.pts=pts;
+      dotView=view(W,H);
+      points.resize(W,H,dotView,false);
+      points.set(pos,rgba,size,G.pad,glide,runs);
+      $('v-dots').hidden=false;
     };
 
     // Over: axis, medians, the tree and its labels.
     const o = [];
-    for (const t of sc.ticks) {
+    for (const t of ticks) {
       const y = yOfU(sc.fwd(t.v));
       if (y >= V.y0 - 1 && y <= V.y1 + 1) o.push(txt(AX - 10, y, t.label, { anchor: 'end', base: 'central', fill: T.muted, tabular: true }));
     }
-    if (sc.above) o.push(txt(6, V.y0 + 4, `↑ ${X.fmtInt(sc.above)} more`, { base: 'central', fill: T.muted, size: 10.5 }));
+    function clipped(count,y,arrow,edge) {
+      if (!count) return;
+      const message=X.fmtInt(count)+(count===1?' value ':' values ')+edge+' this scale';
+      const label=arrow+' '+X.compactInt(count);
+      o.push('<g><title>'+message+'</title>'+txt(AX-10,y,label,{anchor:'end',base:'central',fill:T.muted,size:10.5})+'</g>');
+    }
+    clipped(sc.above,V.y0+4,'↑','above');
+    clipped(sc.below,V.y1-4,'↓','below');
     // What the axis measures, along it.
-    const axisTitle = S.mode==='parent' ? 'Share of parent' : S.mode==='share' ? 'Share of '+X.UNIT+' time' : 'Time per '+X.UNIT;
+    const fullTitle = S.mode==='parent' ? 'Share of parent' : S.mode==='share' ? 'Share of '+X.UNIT+' time' : 'Time per '+X.UNIT;
     const axisLabel = S.linear ? 'Linear' : S.mode==='ms' ? 'Log' : 'Square root';
     const statLabel = S.stat[0].toUpperCase()+S.stat.slice(1);
     const width = label=>Math.ceil(X.textWidth(label,11.5,500))+18;
-    const axisCenter=(V.y0+V.y1)/2, titleWidth=X.textWidth(axisTitle,11.5,500);
     const scaleWidth=Math.ceil(X.textWidth(axisLabel,11.5,600))+25, statWidth=width(statLabel);
-    const scaleStart=axisCenter-(titleWidth+8-scaleWidth)/2;
+    const shortTitle=S.mode==='ms' ? 'Time' : S.mode==='parent' ? 'Parent share' : 'Share';
+    const axisTitle=X.textWidth(fullTitle,11.5,500)+scaleWidth+12<=V.y1-header ? fullTitle : shortTitle;
+    const titleWidth=X.textWidth(axisTitle,11.5,500);
+    const scaleStart=Math.max(header+scaleWidth,(V.y0+V.y1-titleWidth-8+scaleWidth)/2);
     const controls=[
       {id:'v-scale',label:axisLabel,x:18,y:scaleStart,angle:-90,w:scaleWidth},
       {id:'v-stat',label:statLabel,x:AX-10-statWidth,y:MD.y0+18,angle:0,w:statWidth}
     ];
-    o.push(`<g transform="translate(18 ${n1(scaleStart+8)}) rotate(-90)">${txt(0,0,axisTitle,{anchor:'end',base:'central',fill:T.muted,weight:500})}</g>`);
+    o.push(`<g transform="translate(18 ${n1(scaleStart+8)}) rotate(-90)"><title>${esc(fullTitle)}</title>${txt(0,0,axisTitle,{anchor:'end',base:'central',fill:T.muted,weight:500})}</g>`);
     for (const c of controls) {
       const scale=c.id==='v-scale';
       o.push(`<g transform="translate(${n1(c.x)} ${n1(c.y)}) rotate(${c.angle})">`,
@@ -270,7 +290,7 @@
       ['left', 'right'].forEach((hk, j) => {
         const h = p.model.cols[c].halves[hk];
         if (!h.units.length && !(S.mode==='parent' && p.view[hk].length)) return;
-        const summaries = h.summaries ??= new Map();
+        const summaries = h.summaries ??= new Map([['median',{value:h.median,count:h.count}]]);
         if (!summaries.has(S.stat)) summaries.set(S.stat, X.phaseStats.samples(p.cols[c],h.units,S.mode,S.stat));
         const {value,count} = summaries.get(S.stat);
         const label = X.phaseStats.format(value,S.mode);
@@ -284,9 +304,13 @@
     const plusAt = (c) => xOf(ends[c]) + colW / 2;
     // Several +s in one place: the deepest stays, and each one above it goes a step further along its own line.
     const deepest = new Map();
-    p.cols.forEach((col, c) => { if (more[c]) { const at = Math.round(plusAt(c)); deepest.set(at, Math.max(deepest.has(at) ? deepest.get(at) : 0, depth[c])); } });
+    more.forEach((add,c)=>{
+      if (!add) return;
+      const at=Math.round(plusAt(c));
+      deepest.set(at,Math.max(deepest.get(at) || 0,depth[c]));
+    });
     const plusX = (c) => plusAt(c) + Math.min((deepest.get(Math.round(plusAt(c))) - depth[c]) * 9, Math.max(0, colW / 2 - 12));
-    p.cols.forEach((col, c) => {
+    p.cols.forEach((_, c) => {
       const y = nodeY(depth[c]), ch = visKids[c];
       if (ch.length) {
         const last = ch[ch.length - 1];
@@ -333,15 +357,16 @@
         + `<path d="M${n1(sx - 2.3)} ${n1(sy)}h4.6M${n1(sx)} ${n1(sy - 2.3)}v4.6" stroke="${T.muted}" stroke-width="1.2" stroke-linecap="round"/></g>`);
     }
     // Its axis as the violins' is: named along it, ticked where its grid lines are, through each compilation's time.
-    o.push(`<text transform="translate(16 ${n1((TL.y0 + TL.y1) / 2)}) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-family="${X.SANS}" font-size="11.5" font-weight="500" fill="${T.muted}">When it runs</text>`);
+    o.push(`<text transform="translate(16 ${n1((TL.y0 + TL.y1) / 2)}) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-family="${X.SANS}" font-size="11.5" font-weight="500" fill="${T.muted}">${tlH<68 ? 'When' : 'When it runs'}</text>`);
     [['start', 0], ['25%', 0.25], ['50%', 0.5], ['75%', 0.75], ['end', 1]].forEach(([label, v]) => {
+      if (tlH<74 && (v===.25 || v===.75)) return;
       o.push(txt(AX - 10, clamp(TL.y0 + v * (TL.y1 - TL.y0), TL.y0 + 6, TL.y1 - 6), label, { anchor: 'end', base: 'central', fill: T.muted, tabular: true }));
     });
 
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
     const deferDots = G && G.layoutVersion !== X.layout.version;
-    G = { W, H, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts, where, half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    G = { W, H, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:[], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
     pendingDots = drawDots;
     if (deferDots) {
       $('v-dots').hidden = true;
@@ -363,8 +388,6 @@
     over.innerHTML = txt(W / 2, y, 'Preparing traces', { anchor: 'middle', base: 'central', fill: T.muted, size: 12 })
       + `<rect x="${(W-width)/2}" y="${y+20}" width="${width}" height="2" rx="1" fill="${T.muted}" opacity=".18"/>`
       + `<rect x="${(W-width)/2}" y="${y+20}" width="${width*k/Math.max(1,n)}" height="2" rx="1" fill="${T.muted}" opacity=".7"/>`;
-    points.resize(W, H, view(W, H));
-    points.set(new Float32Array(0), new Uint8Array(0), new Float32Array(0), { x: 0, y: 0, w: W, h: H }, false);
     for (const c of [heat, hover]) c.getContext('2d').clearRect(0, 0, c.width, c.height);
     G = null;
     lastKey = null;
@@ -376,8 +399,9 @@
     const ctx = heat.getContext('2d');
     // The whole compilation runs from start to end: no strip of its own.
     const from = p.cols[0] && p.cols[0].root ? xOf(0) + colW / 2 : AX;
-    ctx.setTransform(...X.toView(X.fitCanvas(heat, W, H, view(W, H))));
-    ctx.clearRect(0, 0, contentWidth, H);
+    heatView=view(W,H);
+    ctx.setTransform(...X.toView(X.fitCanvas(heat,W,H,heatView)));
+    ctx.clearRect(0,0,contentWidth,contentHeight);
     const h = TL.y1 - TL.y0, B = R.BINS;
     ctx.strokeStyle = T.grid;
     ctx.lineWidth = 1;
@@ -403,14 +427,14 @@
     }
   }
 
-  // Hover, selection, search matches and the open part's column.
+  // Hover, selection and the open part's column.
   function drawHover() {
     if (!G || S.view!=='violins' || G.layoutVersion!==X.layout.version) return;
     const { W, H } = G, T = X.T;
     // On the CPU: on a GPU canvas a frame that only clears was sometimes dropped, leaving the last hover on screen.
     const ctx = hover.getContext('2d', { willReadFrequently: true });
     ctx.setTransform(...X.toView(X.fitCanvas(hover, W, H, view(W, H))));
-    ctx.clearRect(0, 0, contentWidth, H);
+    ctx.clearRect(0,0,contentWidth,contentHeight);
     const tint = (c, a) => {
       ctx.globalAlpha = a;
       ctx.fillStyle = T.ink;
@@ -437,23 +461,14 @@
       if (c >= 0) tint(c, 0.18 * Math.max(0, 1 - (performance.now() - lit.t) / 900));
     }
     if (S.hoverCol !== null && S.hoverCol < G.n) tint(S.hoverCol, 0.04);
-    if (S.matches && S.matches.size) {
-      ctx.globalAlpha = 0.72;
-      ctx.fillStyle = T.bg;
-      ctx.fillRect(AX, G.V.y0 - 6, G.END - AX, G.V.y1 - G.V.y0 + 6);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = T.ink;
-      ctx.lineWidth = 1.6 * mark();
-      ctx.beginPath();
-      const r = 3.5 * mark();
-      G.pts.forEach((pp) => { for (let k = 0; k < pp.unit.length; k++) if (S.matches.has(pp.unit[k])) { ctx.moveTo(pp.x[k] + r, pp.y[k]); ctx.arc(pp.x[k], pp.y[k], r, 0, Math.PI * 2); } });
-      ctx.stroke();
-    }
     for (const [unit, strong] of [[S.sel, true], [S.hover, false]]) {
       if (unit === null || (strong === false && unit === S.sel)) continue;
       // Its dot in each column, marked; nothing joins them.
       const at = [];
-      G.where.forEach((w, c) => { if (w[unit] >= 0) at.push([G.pts[c].x[w[unit]], G.pts[c].y[w[unit]]]); });
+      for (const points of G.pts) {
+        const i=points.indexOf(unit);
+        if (i>=0) at.push([points.x[i],points.y[i]]);
+      }
       if (!at.length) continue;
       const color = T[X.sideKey(data.units[unit].g)] || T.ink;
       const m = mark();
@@ -464,18 +479,14 @@
         ctx.beginPath(); ctx.arc(x, y, (strong ? 6.2 : 5.6) * m, 0, Math.PI * 2); ctx.strokeStyle = T.ink; ctx.lineWidth = (strong ? 1.6 : 1) * m; ctx.stroke();
       }
       // Its own time in each column's strip.
-      const u = data.units[unit], h = G.TL.y1 - G.TL.y0;
+      const h = G.TL.y1 - G.TL.y0, hw = G.half * 0.5;
       ctx.fillStyle = T.ink;
       ctx.globalAlpha = strong ? 0.75 : 0.85;
       G.p.cols.forEach((col, c) => {
         if (col.root) return;
-        const f = u.f[col.base], hw = G.half * 0.5;
-        let pos = 0;
-        for (let j = 0; j < f.length; j += 2) {
-          const a = pos + f[j], b = a + f[j + 1];
-          pos = b;
-          ctx.fillRect(G.xOf(c) - hw, G.TL.y0 + a / X.GRID * h, 2 * hw, Math.max(1, (b - a) / X.GRID * h));
-        }
+        X.M.visitFrames(data,col.base,unit,(a,b)=>{
+          ctx.fillRect(G.xOf(c)-hw,G.TL.y0+a*h,2*hw,Math.max(1,(b-a)*h));
+        });
       });
       ctx.globalAlpha = 1;
     }
@@ -526,6 +537,37 @@
   // Where a column's line meets its name, on the stage.
   const tipOf = (c) => ({ x: Z.x + G.xOf(c) * Z.z, y: Z.y + (G.TR.y0 + G.labelY - 2) * Z.z });
 
+  // Show the measured values immediately. Simulating a removal can visit
+  // every matching route, so wait for hover intent before computing transfers.
+  let details;
+  function cancelDetails() {
+    if (!details) return;
+    clearTimeout(details.timer);
+    details=null;
+    X.edit.highlight([]);
+  }
+  function phaseTip(phase,html,px,py) {
+    const id=phase.id, parent=X.layout.modelParent(id);
+    if (phase.root || X.layout.isRest(id) || !parent) {
+      cancelDetails();
+      X.tipHtml(html,px,py);
+      return;
+    }
+    if (details?.phase!==phase || details.html!==html) {
+      cancelDetails();
+      const state=details={phase,html,extra:''};
+      state.timer=setTimeout(()=>{
+        if (state!==details || S.view!=='violins' || $('tip').hidden || X.edit.open) {cancelDetails();return;}
+        const preview=X.layout.author.preview(parent,id,true);
+        state.extra=X.edit.removalTable(preview);
+        X.edit.highlight(preview.transfers.map(m=>m.owner),true);
+        X.tipHtml(html+state.extra,state.px,state.py);
+      },160);
+    }
+    details.px=px;details.py=py;
+    X.tipHtml(html+details.extra,px,py);
+  }
+
   // px, py: on the stage; the figure's own coordinates come from the zoom.
   function move(e, px, py) {
     if (drag) { pan(px, py); return; }
@@ -533,6 +575,7 @@
     if (lift) { carry(e, px, py); return; }
     // Over a pill or the factors, nothing under them is hovered.
     if (e.target.closest && e.target.closest('[data-pill], #v-factor-menu')) {
+      cancelDetails();
       if (S.hover !== null) { S.hover = null; X.schedule(drawHover); }
       pad.classList.remove('on-dot');
       X.hideTip();
@@ -550,7 +593,7 @@
     const unit = hit ? hit.unit : null;
     if (unit !== S.hover) { S.hover = unit; dirty = true; }
     pad.classList.toggle('on-dot', !!hit);
-    if (hit) {X.edit.highlight([]);X.tipHtml(dotTip(hit), px, py);}
+    if (hit) {cancelDetails();X.tipHtml(dotTip(hit), px, py);}
     else if (lit !== null && (col !== null || (ly >= G.V.y0 && ly <= G.V.y1))) {
       const lines = [G.p.cols[lit].label];
       const fmt = S.mode === 'ms' ? X.fmtMs : X.fmtPct;
@@ -565,15 +608,8 @@
       for (const series of G.p.outlines) median(X.groupName(series.id),series.columns[lit].measured,series.columns[lit].simulated);
       const delta = X.comparison.phaseTip(G.p.cols[lit]);
       if (delta) lines.push(delta);
-      const phase=G.p.cols[lit];
-      let transfers='';
-      if (!phase.root && !X.layout.isRest(phase.id) && X.layout.modelParent(phase.id)) {
-        const preview=X.layout.author.preview(X.layout.modelParent(phase.id),phase.id,true);
-        transfers=X.edit.transferTable(preview,'Removing returns time to');
-        X.edit.highlight(preview.transfers.map(m=>m.owner),true);
-      } else X.edit.highlight([]);
-      X.tipHtml(lines.map(line=>'<div>'+esc(line)+'</div>').join('')+transfers,px,py);
-    } else {X.edit.highlight([]);X.hideTip();}
+      phaseTip(G.p.cols[lit],lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);
+    } else {cancelDetails();X.hideTip();}
     showPill(col !== null ? col : lx >= AX && lx < G.END && ly >= G.V.y0 - 6 && ly <= G.V.y1 + 6 ? colOfX(lx) : null);
     const along = col !== null ? col : colAt(lx, ly);
     const treeButton = e.target.closest?.('[data-open],[data-add],[data-unhide],[data-clear-children]');
@@ -582,6 +618,7 @@
     if (dirty) X.schedule(drawHover);
   }
   function leave(e) {
+    cancelDetails();
     if (!e?.target?.closest?.('#v-add')) X.edit.highlight([]);
     // Off the stage, a carried name is dropped nowhere; over the controls, it is still carried.
     if (lift) { if (!e) letGo(); return; }
@@ -711,13 +748,30 @@
   // ---------------------------------------------------------------------------------------------------------
   // Zoom.
 
+  // Native rails resize with the stage, before its ResizeObserver redraw.
+  // Accept both axes together and clamp them against the current viewport.
+  function readScroll() {
+    const horizontal=$('v-scroll'), vertical=$('v-scroll-y');
+    const x=horizontal.hidden ? Z.x : -horizontal.scrollLeft;
+    const y=vertical.hidden ? Z.y : -vertical.scrollTop;
+    if (Math.abs(x-Z.x)<1 && Math.abs(y-Z.y)<1) return false;
+    cancelAnimationFrame(fitFrame);
+    Z.x=x; Z.y=y;
+    return true;
+  }
+  function scrollLayers() {
+    if (!G || S.view!=='violins' || !readScroll()) return;
+    if (G.W!==root.clientWidth || G.H!==root.clientHeight) render();
+    else zoomed();
+  }
+
   // Never smaller than the view, and never past the figure's edges or above where it starts.
   function clampZoom(W, H, top) {
     Z.z = clamp(Z.z, 1, MAX_ZOOM);
     Z.x = clamp(Z.x, W - contentWidth * Z.z, 0);
-    Z.y = clamp(Z.y, H * (1 - Z.z), top * (1 - Z.z));
+    Z.y = clamp(Z.y,H-contentHeight*Z.z,top*(1-Z.z));
     // Zoomed in, the figure stays below the controls.
-    root.style.clipPath = Z.z > 1 ? `inset(${Math.max(0, top - 8)}px 0 0 0)` : '';
+    root.style.clipPath = Z.z > 1 || Z.y<0 ? `inset(${Math.max(0, top - 8)}px 0 0 0)` : '';
     root.classList.toggle('zoomed', Z.z > 1);
   }
   // The SVGs show the part of the figure in view; the pad that takes the pointer covers the plot where it shows.
@@ -737,9 +791,31 @@
     scroll.hidden=contentWidth*Z.z<=W+1;
     scroll.firstElementChild.style.width=Math.ceil(contentWidth*Z.z)+'px';
     if (!scroll.hidden && Math.abs(scroll.scrollLeft+Z.x)>=1) scroll.scrollLeft=-Z.x;
+    const vertical=$('v-scroll-y');
+    vertical.hidden=contentHeight*Z.z<=H+1;
+    if (!vertical.hidden) {
+      const top=X.contentTop();
+      vertical.style.top=top+'px';
+      vertical.firstElementChild.style.height=Math.ceil(contentHeight*Z.z-top)+'px';
+      if (Math.abs(vertical.scrollTop+Z.y)>=1) vertical.scrollTop=-Z.y;
+    }
     placePills();
   }
-  let frame = 0;
+  // The canvases include a margin outside the viewport. Transform the
+  // existing pixels while panning inside it. During zoom refresh at the
+  // new device resolution on settle, or earlier if the viewport escapes.
+  function reuseCanvas(canvas,v) {
+    if (!v) return false;
+    const k=Z.z/(v.z || 1), x=Z.x+v.x*Z.z, y=Z.y+v.y*Z.z;
+    // Pinch and wheel bursts can traverse several octaves. Re-rasterizing
+    // at a fixed scale ratio stalls the gesture even when the canvas still
+    // covers the viewport. Redraw at full resolution as soon as it settles.
+    if (x>1 || y>1 ||
+        x+v.w*Z.z<G.W-1 || y+v.h*Z.z<G.H-1) return false;
+    canvas.style.transform=`translate(${x}px,${y}px) scale(${k})`;
+    return true;
+  }
+  let frame=0, settle=0, fitFrame=0;
   function zoomed() {
     if (!G) return;
     clampZoom(G.W, G.H, X.contentTop());
@@ -747,7 +823,16 @@
     X.hideTip();
     pill.hidden = true;
     closeMenu();
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; rezoom(); });
+    if (!frame) frame=requestAnimationFrame(()=>{
+      frame=0;
+      if (!G || S.view!=='violins') {lastKey=null;return;}
+      clearTimeout(settle);settle=0;
+      if (!reuseCanvas($('v-dots'),dotView) || !reuseCanvas(heat,heatView)) rezoom();
+      else {
+        drawHover();
+        if ((dotView.z || 1)!==Z.z) settle=setTimeout(rezoom,100);
+      }
+    });
   }
   function zoomAt(px, py, f) {
     const z = clamp(Z.z * f, 1, MAX_ZOOM), k = z / Z.z;
@@ -757,17 +842,21 @@
   // Ctrl and the wheel, or a pinch, zoom about the pointer; zoomed in, the wheel pans. True when it was used.
   function wheel(e, px, py) {
     if (!G) return false;
-    if (e.ctrlKey || e.metaKey) { zoomAt(px, py, Math.exp(-clamp(e.deltaY, -50, 50) * 0.01)); return true; }
-    const dx=e.shiftKey ? (e.deltaX || e.deltaY) : e.deltaX;
-    if (Z.z===1 && (!dx || contentWidth<=G.W)) return false;
+    cancelAnimationFrame(fitFrame);
+    const scale=e.deltaMode===1 ? 16 : e.deltaMode===2 ? G.H : 1;
+    if (e.ctrlKey || e.metaKey) { zoomAt(px,py,Math.exp(-clamp(e.deltaY*scale,-50,50)*.01)); return true; }
+    const dx=(e.shiftKey ? (e.deltaX || e.deltaY) : e.deltaX)*scale;
+    if (Z.z===1 && (!dx || contentWidth<=G.W) && (e.shiftKey || !e.deltaY || contentHeight<=G.H+1)) return false;
     Z.x -= dx;
-    Z.y -= e.shiftKey ? 0 : e.deltaY;
+    Z.y -= e.shiftKey ? 0 : e.deltaY*scale;
     zoomed();
     return true;
   }
   // Zoomed in, dragging pans; a drag is not a click.
   let drag = null, dragged = false;
   function down(e, px, py) {
+    cancelDetails();
+    cancelAnimationFrame(fitFrame);
     dragged = false;
     const name = e.target.closest && e.target.closest('[data-col]');
     const button = e.target.closest?.('.hit:not([data-col]), [data-pill], #v-factor-menu');
@@ -785,10 +874,11 @@
     Z.x = drag.x + dx; Z.y = drag.y + dy;
     zoomed();
   }
-  function up() {
-    if (lift) { letGo(true); return; }
+  function up(drop=true) {
+    if (!drop) dragged=true;
+    if (lift) { letGo(drop); return; }
     if (!drag) return;
-    dragged = drag.moved;
+    dragged = !drop || drag.moved;
     drag = null;
     root.classList.remove('panning');
   }
@@ -798,31 +888,32 @@
   function insertionSlots() {
     const slots = [], cols = G.p.cols;
     const add = (parent, children, y, end) => {
-      children.forEach((c) => slots.push({ parent, before: cols[c].id, x: G.xOf(c) - G.colW / 2, y }));
-      slots.push({ parent, before: null, x: end, y });
+      let depth=0;
+      for (let id=parent;id && id!==X.ROOT2;id=X.layout.modelParent(id)) depth++;
+      children.forEach((c) => slots.push({ parent, before: cols[c].id, x: G.xOf(c) - G.colW / 2, y, depth }));
+      slots.push({ parent, before: null, x: end, y, depth });
     };
+    const byParent=new Map();
+    cols.forEach((col,c)=>{
+      const parent=X.layout.modelParent(col.id);
+      if (!byParent.has(parent)) byParent.set(parent,[]);
+      byParent.get(parent).push(c);
+    });
     cols.forEach((col, c) => {
       if (X.layout.isRest(col.id) || (!col.root && !X.layout.open(col.id))) return;
-      const children = cols.flatMap((child, j) => X.layout.modelParent(child.id) === (col.root ? X.layout.rootKey() : col.id) ? [j] : []);
-      add(col.root ? X.layout.rootKey() : col.id, children, G.nodeY(G.depth[c]), G.xOf(G.ends[c])+G.colW/2);
+      const parent=col.root ? X.layout.rootKey() : col.id;
+      add(parent, byParent.get(parent) || [], G.nodeY(G.depth[c]), G.xOf(G.ends[c])+G.colW/2);
     });
     // Hidden intermediate parents still own their children. Keep their sibling
     // insertion targets, alongside targets on the visible containing branch.
-    const visible = new Set(cols.map(col => col.root ? X.layout.rootKey() : col.id)), hidden = new Map();
-    cols.forEach((col, c) => {
-      const parent = X.layout.modelParent(col.id);
-      if (!parent || parent === X.ROOT2 || visible.has(parent) || X.layout.isRest(col.id)) return;
-      if (!hidden.has(parent)) hidden.set(parent, []);
-      hidden.get(parent).push(c);
-    });
-    for (const [parent, children] of hidden) add(parent, children, G.nodeY(Math.max(0, G.depth[children[0]] - 1)), G.xOf(G.ends[children.at(-1)]) + G.colW / 2);
+    const visible = new Set(cols.map(col => col.root ? X.layout.rootKey() : col.id));
+    for (const [parent,indices] of byParent) {
+      if (!parent || parent===X.ROOT2 || visible.has(parent)) continue;
+      const children=indices.filter(c=>!X.layout.isRest(cols[c].id));
+      if (children.length) add(parent, children, G.nodeY(Math.max(0, G.depth[children[0]] - 1)), G.xOf(G.ends[children.at(-1)]) + G.colW / 2);
+    }
     const projections = cols.flatMap((col, c) => col.parent === X.ROOT2 && !X.layout.isRest(col.id) ? [c] : []);
     if (projections.length) add(X.ROOT2, projections, G.nodeY(0), G.xOf(G.ends[projections.at(-1)]) + G.colW / 2);
-    for (const slot of slots) {
-      let depth=0;
-      for(let id=slot.parent;id && id!==X.ROOT2;id=X.layout.modelParent(id)) depth++;
-      slot.depth=depth;
-    }
     return slots;
   }
   function carry(e, px, py) {
@@ -966,15 +1057,19 @@
 
   // All of it again, gliding there.
   function fit() {
-    if (Z.z === 1 && !Z.x) return;
+    cancelAnimationFrame(fitFrame);
+    if (Z.z===1 && !Z.x && !Z.y) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      Z.z=1; Z.x=Z.y=0; zoomed(); return;
+    }
     const from = { ...Z }, start = performance.now();
     const step = (now) => {
       const t = Math.min(1, (now - start) / 220), e = 1 - Math.pow(1 - t, 3);
       Z.z = from.z + (1 - from.z) * e; Z.x = from.x * (1 - e); Z.y = from.y * (1 - e);
       zoomed();
-      if (t < 1) requestAnimationFrame(step);
+      if (t<1) fitFrame=requestAnimationFrame(step);
     };
-    requestAnimationFrame(step);
+    fitFrame=requestAnimationFrame(step);
   }
   function dbl(e, px, py) {
     const name = e.target.closest && e.target.closest('[data-col]');
@@ -990,14 +1085,17 @@
 
   // The canvases again, at the density the screen and the zoom need, over what is now on screen.
   function rezoom() {
-    if (!G) return;
-    points.resize(G.W, G.H, view(G.W, G.H));
+    clearTimeout(settle);
+    settle=0;
+    if (!G || S.view!=='violins') {lastKey=null;return;}
+    dotView=view(G.W,G.H);
+    points.resize(G.W,G.H,dotView);
     drawHeat();
     drawHover();
   }
 
   // The dots drawn again now, for a picture taken in the same moment: the GPU keeps no frame once shown.
-  const redrawDots = () => { if (points) points.redraw(); };
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, get zoomed() { return Z.z > 1; }, get G() { return G; }, invalidate() { lastKey = null; },
+  const redrawDots = () => { if (settle) rezoom(); else points.redraw(); };
+  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, get zoomed() { return Z.z > 1; }, get G() { return G; }, invalidate() { cancelDetails();lastKey = null; },
     closeMenu, get menuOpen() { return menuId !== null; } };
 })();

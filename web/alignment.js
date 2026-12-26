@@ -6,15 +6,23 @@
   const key='violinoscope.paths.'+JSON.stringify([location.pathname,X.meta.generated,X.UNIT,inputs.map(i=>i.id).sort()]);
   const dataset=u=>u.ds || u.g;
   const datasets=[...new Set(X.data.units.map(dataset))];
-  let spec=X.meta.pathMatching || X.meta.report?.pathMatching || {}, plans, cache=new Map();
-  function prepare(config) {
-    return new Map(Object.entries(config).map(([id,s])=>[id,compile(s,X.UNIT)]));
+  // Rule scope follows the dataset assignments even when a duration filter
+  // removes every visible unit on one side.
+  function scope(roles) {
+    const members=[new Set(),new Set()];
+    for (const u of X.data.units) {
+      if (roles[u.g]==='left') members[0].add(dataset(u));
+      if (roles[u.g]==='right') members[1].add(dataset(u));
+    }
+    return {members,paired:members.every(side=>side.size>0)};
   }
+  const initial=X.meta.pathMatching || X.meta.report?.pathMatching || {};
+  let active=projection(initial), applying=false;
   try {
-    const saved=localStorage.getItem(key);
-    if (saved) { const state=JSON.parse(saved);prepare(state);spec=state; }
+    const saved=JSON.parse(localStorage.getItem(key) || 'null');
+    // A regenerated report can have the same location and timestamp.
+    if (saved && JSON.stringify(saved.base)===JSON.stringify(initial)) active=projection(saved.rules);
   } catch (_) {}
-  plans=prepare(spec);
   function projector(names) {
     const dictionary=[...names], ids=new Map(names.map((s,i)=>[s,i]));
     return {names:dictionary,tree:(tree,plan)=>project(tree,names,name=>{
@@ -22,118 +30,115 @@
       return ids.get(name);
     },plan)};
   }
-  function chunk(k) {
-    const recorded=X.recordedChunk(k);
-    if (!recorded || !plans.size) return recorded;
-    if (cache.has(k)) return cache.get(k);
-    const first=k*X.meta.chunk;
-    if (!recorded.trees.some((_,j)=>plans.get(dataset(X.data.units[first+j])))) {cache.set(k,recorded);return recorded;}
-    const dict=projector(recorded.names);
-    const trees=recorded.trees.map((tree,j)=>dict.tree(tree,plans.get(dataset(X.data.units[first+j]))));
-    const result={...recorded,names:dict.names,trees};cache.set(k,result);
-    return result;
-  }
-  // Index the recording as chunks arrive. Switching fills then visits each
-  // distinct path once, regardless of the number of compilations in the report.
-  const recordings=new Map();
-  let filtered=null;
-  function index(indexed,c,j,u) {
-    const id=dataset(u);
-    if (!indexed.has(id)) indexed.set(id,{children:new Map()});
-    addTree(indexed.get(id),c.trees[j],c.names,u.g);
-  }
-  X.on('chunk',k=>{
-    filtered=null;
-    const c=X.recordedChunk(k);
-    c.trees.forEach((_,j)=>index(recordings,c,j,X.data.units[k*X.meta.chunk+j]));
-  });
-  // Reuse the full index for rule edits. Only the preview follows the duration filter.
-  function inRange(range) {
-    if (!range) return recordings;
-    const [lo,hi]=range;
-    if (filtered?.lo===lo && filtered.hi===hi) return filtered.paths;
-    const paths=new Map();
-    X.data.units.forEach((u,i)=>{
-      if (u.ms<lo || u.ms>hi) return;
-      const c=X.recordedChunk(Math.floor(i/X.meta.chunk));
-      if (c) index(paths,c,i%X.meta.chunk,u);
-    });
-    filtered={lo,hi,paths};
-    return paths;
-  }
-  function addTree(root,t,names,group) {
-    const f=t.rows, stack=[];
-    for (let r=0;r<f.length/5;r++) {
-      const parent=stack[f[5*r+1]] || root, name=names[f[5*r]];
-      let row=parent.children.get(name);
-      if (!row) {
-        const path=[...(parent.path || []),name];
-        row={name,path,key:JSON.stringify(path),groups:new Map(),children:new Map()};
-        parent.children.set(name,row);
-      }
-      stack[r]=row;
-      row.groups.set(group,(row.groups.get(group) || 0)+f[5*r+3]);
-    }
-  }
-  function review(config,roles,range=null) {
-    const paths=new Map(), presence=new Map(), counts=[0,0,0,0], members=[new Set(),new Set()];
-    // A recorded path can occur in multiple display groups in the same input.
-    for (const [id,root] of inRange(range)) {
-      const spec=Object.hasOwn(config,id) ? config[id] : {};
-      const rules=new Map([...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])]
-        .map(r=>[JSON.stringify(r.from),r]));
-      const entries=new Map();
-      paths.set(id,entries);
-      function visit(n,parent) {
-        const rule=rules.get(n.key), to=rule ? rule.to :
-          spec.only && parent.length ? null : [...parent,n.name];
-        let sides=0;
-        const weights=[0,0];
-        for (const [group,us] of n.groups) {
-          if (roles[group]==='left') {sides|=1;weights[0]+=us;members[0].add(id);}
-          if (roles[group]==='right') {sides|=2;weights[1]+=us;members[1].add(id);}
+  // A dictionary can be shared only when every dataset makes the same
+  // leaf renames. Nested exceptions, filtering or moving a path require
+  // the normal occurrence-by-occurrence projection.
+  function dictionaryChanges(config) {
+    const changes=new Map();
+    let first=true;
+    for (const id of datasets) {
+      const {only,rules=[]}=Object.hasOwn(config,id) ? config[id] : {};
+      if (only || (!first && rules.length!==changes.size)) return null;
+      const seen=new Set();
+      for (const {from,to} of rules) {
+        const source=from.at(-1), name=to?.at(-1);
+        if (!to || from.length!==to.length || from.slice(0,-1).some((part,i)=>part!==to[i]) ||
+            seen.has(source) || source===name) return null;
+        seen.add(source);
+        if (first) changes.set(source,{from,name});
+        else {
+          const other=changes.get(source);
+          if (other?.name!==name || other.from.length!==from.length || other.from.some((part,i)=>part!==from[i])) return null;
         }
-        const dest=to && JSON.stringify(to);
-        // A translation can introduce parents that never had a recorded row.
-        // They are present on that side in the projected graph and its counts.
-        if (to && sides) for (let depth=to.length;depth>1;depth--) {
-          const prefix=depth===to.length ? dest : JSON.stringify(to.slice(0,depth));
-          const previous=presence.get(prefix)||0;
-          if ((previous & sides)===sides) break;
-          presence.set(prefix,previous|sides);
-        }
-        entries.set(n.key,{from:n.path,parent,to,dest,sides,weights});
-        for (const child of n.children.values()) visit(child,to || rule?.promoteTo || parent);
       }
-      for (const n of root.children.values()) visit(n,[]);
+      first=false;
     }
-    const paired=members.every(set=>set.size>0);
-    for (const side of presence.values()) counts[side]++;
-    for (const entries of paths.values()) for (const row of entries.values()) {
-      row.shared=presence.get(row.dest)===3;
-      row.unmatched=paired && row.sides!==0 && !!row.to && row.from.length>1 && !row.shared;
-    }
-    return {paths,members,paired,shared:counts[3],unmatched:paired ? counts[1]+counts[2] : 0};
+    for (const {from,name} of changes.values())
+      if (changes.has(name) || from.slice(0,-1).some(part=>changes.has(part))) return null;
+    return changes;
   }
-  async function apply(config) {
-    const fresh=prepare(config), oldLayout=X.layout, saved={plans,spec,cache};
-    const factors=new Map(X.S.factors);
-    const next=oldLayout.rebuild(oldLayout.state(),factors);
-    plans=fresh;spec=config;cache=new Map();X.forgetSpans();X.forgetPrepared();
+  function projection(spec) {
+    const plans=new Map(), cache=new Map();
+    for (const [id,rules] of Object.entries(spec)) {
+      const plan=compile(rules,X.UNIT);
+      if (plan) plans.set(id,plan);
+    }
+    let dictionary=plans.size ? null : new Map();
+    async function prepareChunk(k,recorded) {
+      if (!plans.size) return recorded;
+      if (dictionary) {
+        const names=recorded.names.map(name=>dictionary.get(name)?.name ?? name);
+        const result={...recorded,names};
+        cache.set(k,result);
+        return result;
+      }
+      const first=k*X.meta.chunk, trees=recorded.trees.slice();
+      let dict, deadline=performance.now()+12;
+      for (let j=0;j<trees.length;j++) {
+        const plan=plans.get(dataset(X.data.units[first+j]));
+        if (!plan) continue;
+        dict ||= projector(recorded.names);
+        trees[j]=dict.tree(trees[j],plan);
+        if (performance.now()>=deadline) {
+          await X.yieldTask();
+          deadline=performance.now()+12;
+        }
+      }
+      if (!dict) return recorded;
+      const result={...recorded,names:dict.names,trees};
+      cache.set(k,result);
+      return result;
+    }
+    return {spec,prepareChunk,changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
+      get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
+  }
+
+  // The badge uses the committed path IDs, without building any editor objects.
+  // Descendants and virtual ancestors already have their own projected IDs.
+  function presence(roles,range) {
+    const mask=new Uint8Array(X.layout.pathCount);
+    let sides=0, unmatched=0, shared=0;
+    for (let i=0;i<X.NU;i++) {
+      const u=X.data.units[i], side=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
+      if (!side || (range && (u.ms<range[0] || u.ms>range[1]))) continue;
+      sides|=side;
+      const ids=X.layout.pathsOf(i).ids;
+      for (let j=0;j<ids.length;j++) mask[ids[j]]|=side;
+    }
+    if (sides===3) for (let i=1;i<mask.length;i++) {
+      if (mask[i]===3) shared++;
+      else if (mask[i]) unmatched++;
+    }
+    return {unmatched,shared};
+  }
+
+  const review=X.pathReview(dataset,id=>active.changes(id));
+  async function apply(config,progress) {
+    if (!X.layout.ready || applying) throw Error('Wait for the current update to finish.');
+    const fresh=projection(config);
+    applying=true;
     try {
+      // Yield before work so the progress message paints even on small reports.
+      await X.yieldTask();
+      const aliases=active.samePaths && dictionaryChanges(config);
+      const named=aliases && X.layout.rebuild(aliases);
+      const next=named || X.layout.rebuild();
+      if (named) fresh.useDictionary(aliases);
+      let nextUpdate=performance.now()+200;
       for (let k=0;k<X.chunkCount;k++) {
-        next.indexChunk(k);
-        if (k%2===0) await new Promise(resolve=>setTimeout(resolve,0));
+        const chunk=await fresh.prepareChunk(k,X.recordedChunk(k));
+        if (!named) await next.indexChunk(k,chunk);
+        if (progress && performance.now()>=nextUpdate) {
+          progress('Updating paths · '+Math.round((k+1)*100/X.chunkCount)+'%');
+          nextUpdate=performance.now()+250;
+        }
       }
-    } catch (error) {
-      ({plans,spec,cache}=saved);
-      X.S.factors.clear();
-      for (const [id,f] of factors) X.S.factors.set(id,f);
-      X.forgetSpans();X.forgetPrepared();
-      oldLayout.reactivate(next.version);
-      throw error;
-    }
-    try {localStorage.setItem(key,JSON.stringify(config));} catch (_) {X.toast('Download the report to keep these matches.');}
+      progress?.('Updating phase measurements…');
+      await next.commit(()=>{active=fresh;});
+      try {localStorage.setItem(key,JSON.stringify({base:initial,rules:config}));}
+      catch (_) {X.toast('Download the report to keep these matches.');}
+    } finally {applying=false;}
   }
-  X.alignment={chunk,review,apply,datasets,get spec(){return spec;}};
+  X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>active.prepareChunk(k,c),
+    review,scope,presence,apply,datasets,get spec(){return active.spec;}};
 })();

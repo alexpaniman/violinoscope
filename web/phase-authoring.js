@@ -5,22 +5,9 @@
     V = window.ViolinTree;
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-  X.phaseAuthoring = function ({
-    tree,
-    units,
-    paths,
-    routes,
-    patterns,
-    plans,
-    analysisCache,
-    selects,
-    occurrenceRoute,
-    pickerIndex,
-    msOf,
-    root,
-    pathKey,
-    label,
-  }) {
+  X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label}) {
+    const {units,paths,routes,patterns,pickerIndex,observed,
+      eachDuration,eachRoute}=index;
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -49,11 +36,9 @@
               recorded = new Uint8Array(routes.length);
             let total = 0;
             for (const { i, weight } of samples) {
-              const u = units[i],
-                slices = main ? u.slices : u.projectionSlices;
-              for (let j = 0; j < slices.length; j += 3)
-                duration[slices[j + 2]] += ((slices[j + 1] - slices[j]) * weight) / 1000;
-              for (const r of u.rowRoute) recorded[r] = 1;
+              const u=units[i];
+              eachDuration(u,main,(p,us)=>{duration[p]+=us*weight/1000;});
+              eachRoute(u,r=>{recorded[r]=1;});
               total += (u.L * weight) / 1000;
             }
             return { duration, recorded, total };
@@ -62,42 +47,30 @@
       return weights.get(main);
     }
     const sideUnits=sides.map(samples=>samples.map(s=>s.i));
-    let unitsByRoute;
     function availability(present,name) {
-      if (!unitsByRoute) {
-        unitsByRoute=new Map();
-        for (const side of sideUnits) for (const i of side)
-          for (const r of new Set(units[i].rowRoute)) {
-            if (!unitsByRoute.has(r)) unitsByRoute.set(r,[]);
-            unitsByRoute.get(r).push(i);
-          }
-      }
-      const observed=new Uint8Array(units.length);
-      if (name===V.GAP) return observed.fill(1);
-      for (const r of present) for (const i of unitsByRoute.get(r) || []) observed[i]=1;
-      return observed;
+      return name===V.GAP ? new Uint8Array(units.length).fill(1) : observed(present);
     }
     const byPattern = new Map();
     function durations(main) {
       if (byPattern.has(main)) return byPattern.get(main);
-      const index = new Map();
+      const index = new Array(patterns.length), pending=new Float64Array(patterns.length), touched=[];
+      function add(p,us) {
+        if (!pending[p]) touched.push(p);
+        pending[p]+=us;
+      }
       for (const samples of sides) for (const {i} of samples) {
-        const unit = units[i], slices = main ? unit.slices : unit.projectionSlices;
-        const sums = new Map();
-        for (let j=0; j<slices.length; j+=3) {
-          const p=slices[j+2];
-          sums.set(p,(sums.get(p)||0)+slices[j+1]-slices[j]);
+        eachDuration(units[i],main,add);
+        for (const p of touched) {
+          (index[p] ||= []).push(i,pending[p]/1000);
+          pending[p]=0;
         }
-        for (const [p,us] of sums) {
-          if (!index.has(p)) index.set(p,[]);
-          index.get(p).push(i,us/1000);
-        }
+        touched.length=0;
       }
       byPattern.set(main,index);
       return index;
     }
     function addPattern(times, index, pattern, factor=1) {
-      const entries=index.get(pattern) || [];
+      const entries=index[pattern] || [];
       for (let k=0;k<entries.length;k+=2) times[entries[k]]+=entries[k+1]*factor;
     }
     function patternTimes(main, subset) {
@@ -115,127 +88,28 @@
       if (forests.has(parent)) return forests.get(parent);
       const projection = parent === X.ROOT2;
       const plan = plans.get(tree.analysis.get(parent));
-      const group = tree.get(parent)?.group !== undefined;
-      const anchors = new Set(plan?.present.get(parent) || []);
-      if (group) {
-        const bases = tree.bases(parent);
-        for (const member of tree.frontier(parent))
-          for (const r of plan.present.get(member.id) || [])
-            if (bases.has(routes[r].name)) anchors.add(r);
-      }
-      const main = tree.analysis.get(parent) === 'main';
-      const configuredNames=new Set((plan?.all || []).flatMap(n=>n.span ? n.sources || [n.span] : []));
-      const existing = new Map();
-      for (const child of tree.children(parent))
-        if (child.span) for (const source of child.sources || [child.span]) existing.set(source,child.id);
-      const entries = new Map(),
-        roots = [];
-      const seen = sideWeights(main);
-      for (const route of routes) {
-        if (main && route.independent) continue;
-        if (route.path >= 0 && !seen.some((s) => s.recorded[route.id])) continue;
-        const container = entries.get(route.parent);
-        const atAnchor=group && anchors.has(route.id);
-        if (!container && !atAnchor && !anchors.has(route.parent) && !(projection && route.parent < 0)) continue;
-        const name = route.name;
-        const row = {
-          route: route.id,
-          name,
-          label: name === V.GAP ? 'Not covered by spans' : name,
-          configuredName: configuredNames.has(name),
-          existingId: existing.get(name),
-          addedId: existing.get(name) ?? (plan?.selected[route.id] ? plan.owners[route.id] : null),
-          anchor: anchors.has(route.id) ? route.id : container?.anchor ?? route.parent,
-          patterns: [],
-          weights: [0,0],
-          pick: atAnchor || existing.has(name) || tree.get(parent)?.span === name ? null : V.pick(name),
-          children: [],
-        };
-        entries.set(route.id, row);
-        (container?.children || roots).push(row);
-      }
-      // A recorded route contributes once per interval, even when two instances overlap.
-      // A projection may outlive its parent. Only their intersection belongs in this column.
-      const scopePatterns=[];
-      for (let p=0;p<patterns.length;p++) {
-        const left=seen[0].duration[p], right=seen[1].duration[p];
-        if (!left && !right) continue;
-        const active=new Set(patterns[p].map(occurrenceRoute));
-        let inScope=false;
-        for (const r of active) {
-          if (anchors.has(r)) inScope=true;
-          const row=entries.get(r);
-          if (!row || (!projection && !active.has(row.anchor))) continue;
-          row.patterns.push(p);
-          row.weights[0]+=left;
-          row.weights[1]+=right;
-        }
-        if (inScope) scopePatterns.push(p);
-      }
+      const main = tree.analysis.get(parent) === root, seen=sideWeights(main);
+      const {forest,totals,scopePatterns,eachPattern,pickName}=X.pickerScope({tree,index,parent,plan,seen,preview});
       let scopeTimes;
       const values=new Map();
       function recorded(row,mode,stat) {
         const key=JSON.stringify([row.route,mode,stat]);
         if (!values.has(key)) {
-          if (mode==='parent' && !projection) scopeTimes ||= patternTimes(main,scopePatterns);
-          values.set(key,statistics(parent,patternTimes(main,row.patterns),availability([row.route],row.name),
-            null,mode,stat,scopeTimes));
+          if (mode==='parent' && !projection) scopeTimes ||= patternTimes(main,scopePatterns());
+          const times=new Float64Array(units.length), durationsByPattern=durations(main);
+          eachPattern(row.route,p=>addPattern(times,durationsByPattern,p));
+          values.set(key,statistics(parent,times,availability([row.route],row.name),null,mode,stat,scopeTimes));
         }
         return values.get(key);
-      }
-      if (group) {
-        // Adding a name can change the base of a union. Keep the whole selection
-        // inside the group's recorded branches, including other uses of that name.
-        const outside = new Set(routes.filter(r => !entries.has(r.id) && !anchors.has(r.id) &&
-          (!main || !r.independent) && seen.some(s => s.recorded[r.id])).map(r => r.name));
-        const eligible=new Map();
-        function fits(row) {
-          if (!row.pick || !outside.has(row.name)) return true;
-          if (!eligible.has(row.name)) {
-            const candidate=preview(parent,row.name);
-            eligible.set(row.name,!candidate.error && candidate.selection.every(r=>entries.has(r)));
-          }
-          return eligible.get(row.name);
-        }
-        function scoped(rows) {
-          return rows.flatMap(row => {
-            row.children = scoped(row.children);
-            if (fits(row)) return [row];
-            row.pick=null;
-            return row.children.length || row.addedId ? [row] : [];
-          });
-        }
-        roots.splice(0, roots.length, ...scoped(roots));
-      }
-      // Validate selectors against the shared layout above. Browsing only changes the
-      // visible routes and their order. A recorded zero still contributes a row.
-      const views=new Map();
-      function forest(side) {
-        if (!views.has(side)) {
-          const weight=row=>side==null ? row.weights[0]+row.weights[1] : row.weights[side];
-          function visible(row) {
-            if (side==null) return true;
-            const route=routes[row.route];
-            return seen[side].recorded[route.path<0 ? route.parent : route.id];
-          }
-          function branch(children) {
-            return children.filter(visible).sort((a,b)=>weight(b)-weight(a) || compare(a.label,b.label) ||
-              compare(pathKey(routes[a.route].path),pathKey(routes[b.route].path)) ||
-              Number(routes[a.route].independent)-Number(routes[b.route].independent))
-              .map(row=>({...row,children:branch(row.children)}));
-          }
-          views.set(side,branch(roots));
-        }
-        return views.get(side);
       }
       // "Covered" means that a phase has already claimed this time inside the
       // picker scope. Time still owned by the scope or its ancestors is available.
       // Part 0 is free. Part 1 is claimed without a unique color. The rest
       // refer to the layout palette, so a folded phase keeps its family.
       let owners,claims;
-      function ownership(row,side) {
+      function ensureOwners() {
         if (!owners) {
-          const analyses=projection ? [...analysisCache].filter(([id])=>id!=='main').map(([,a])=>a)
+          const analyses=projection ? [...analysisCache].filter(([id])=>id!==root).map(([,a])=>a)
             : [analysisCache.get(tree.analysis.get(parent))];
           const ancestors=new Set(plan?.ancestors.get(parent));
           owners=new Uint8Array(patterns.length);
@@ -243,7 +117,7 @@
           for (const analysis of analyses) {
             const parts=analysis.plan.all.map(n=>ancestors.has(n.id) ? 0 :
               V.phaseHues.indexOf(X.layout.familyOf(n.id))+2);
-            analysis.ownedPatterns.forEach((owner,p)=>{
+            analysis.eachOwner((owner,p)=>{
               const part=parts[owner];
               if (!part) return;
               owners[p]=owners[p] && owners[p]!==part ? 1 : part;
@@ -252,27 +126,46 @@
             });
           }
         }
-        const mix=new Map(), byPhase=new Map();
-        for (const p of row.patterns) {
-          const owner=owners[p], time=seen[side].duration[p];
-          mix.set(owner,(mix.get(owner)||0)+time);
-          if (owner && time) byPhase.set(claims[p],(byPhase.get(claims[p])||0)+time);
-        }
-        const detail=[...byPhase].sort((a,b)=>b[1]-a[1]).slice(0,4)
-          .map(([id,time])=>(id===null?'Shared phases':label(id))+' · '+X.fmtPct(time/row.weights[side])).join('\n');
-        return {mix,detail};
       }
-      const result = {forest,recorded,ownership};
+      // The palette is bounded. Roll up time once per active color instead
+      // of walking every descendant at every depth of the graph.
+      function coverage(side) {
+        ensureOwners();
+        const colors=new Map(), times=seen[side].duration;
+        for (let p=0;p<times.length;p++) if (times[p]) colors.set(owners[p],null);
+        const weights=new Float64Array(times.length);
+        for (const part of colors.keys()) {
+          for (let p=0;p<times.length;p++) weights[p]=owners[p]===part ? times[p] : 0;
+          colors.set(part,totals(weights));
+        }
+        return colors;
+      }
+      function detail(route,side) {
+        ensureOwners();
+        const byPhase=new Map(), amount=forest(side).weight(route);
+        eachPattern(route,p=>{
+          const time=seen[side].duration[p];
+          if (owners[p] && time) byPhase.set(claims[p],(byPhase.get(claims[p])||0)+time);
+        });
+        return [...byPhase].sort((a,b)=>b[1]-a[1]).slice(0,4)
+          .map(([id,time])=>(id===null?'Shared phases':label(id))+' · '+X.fmtPct(time/amount)).join('\n');
+      }
+      const result = {forest,recorded,coverage,detail,pickName};
+      if (forests.size>=2) forests.delete(forests.keys().next().value);
       forests.set(parent, result);
       return result;
     }
+    let scratch;
     function preview(parent, name, remove = false) {
       const key = JSON.stringify([parent, name, remove]);
       if (previews.has(key)) return previews.get(key);
+      // Each visible preview can own a per-unit mask. Scrolling through a
+      // long list must not retain one mask for every name ever visited.
+      if (previews.size>=256) previews.delete(previews.keys().next().value);
       const trial = new V.Tree(root, paths, tree.state);
       const analysis = tree.analysis.get(remove ? name : parent);
       const before = analysisCache.get(analysis);
-      const main = analysis === 'main';
+      const main = analysis === root;
       let id;
       if (remove) {
         id = name;
@@ -293,12 +186,19 @@
       const index = pickerIndex();
       let plan;
       try {
-        if (context === 'main' || trial.get(context))
-          plan = remove
-            ? trial.plan(routes, context)
-            : trial.plan(routes, context, before?.plan, index.changed(changed));
+        if (context === root || trial.get(context)) {
+          if (remove) plan=trial.plan(routes,context);
+          else {
+            // Trial plans live only for this call. Reuse dense lookup arrays
+            // within a scope, restoring the touched routes before each trial.
+            const base=before?.plan;
+            if (base && scratch?.base!==base) scratch={base,owners:base.owners.slice(),
+              selected:base.selected.slice(),guards:base.guards.slice(),touched:[]};
+            plan=trial.plan(routes,context,base,index.changed(changed,base),base ? scratch : null);
+          }
+        }
       } catch (e) {
-        const result={ error: e.message, sides: [], transfers: [], retained: [], routes: [], paths: [] };
+        const result={ error: e.message, sides: [], transfers: [], retained: [], routes: [] };
         previews.set(key,result);
         return result;
       }
@@ -314,36 +214,33 @@
         map.get(owner)[side] += ms;
       }
       const affected = remove ? new Set([...tree.nodes.keys()].filter((k) => tree.inside(k, id))) : null;
-      const beforeId = (p) => before?.plan.all[before.ownedPatterns[p]]?.id ?? null;
+      const beforeId = (p) => before?.plan.all[before.ownerAt(p)]?.id ?? null;
       const inParent = (t, owner) => owner != null && (parent === X.ROOT2 || t.inside(owner, parent));
-      const ownerOf = (entries) => {
-        if (plan) for (const entry of entries) if (selects(plan, entry)) return plan.owners[occurrenceRoute(entry)];
+      const ownerOf = (p) => {
+        const r=plan ? patterns.resolve(plan,p) : -1;
+        if (r>=0) return plan.owners[r];
         return main ? root : null;
       };
-      const amounts = [0, 0],
-        counted = [false, false];
+      const amounts = [0, 0];
       const parentMs = parent === X.ROOT2 ? null : msOf(parent);
       const denominators = sides.map((samples) =>
         parentMs ? samples.reduce((sum, s) => sum + parentMs[s.i] * s.weight, 0) : 0,
       );
-      const selectedPatterns = [], changedParent = [], transferPatterns = new Map(), retainedPatterns = new Map();
-      function remember(map,owner,p) {
-        if (!map.has(owner)) map.set(owner,[]);
-        map.get(owner).push(p);
-      }
+      const selectedPatterns = [], changedParent = [], returned = new Map();
       for (const p of remove ? patterns.keys() : index.touched(changed)) {
         const previous = beforeId(p),
-          next = ownerOf(patterns[p]);
+          next = ownerOf(p);
         const kept =
-          !remove && next !== id && next && patterns[p].some((entry) => presentSet.has(occurrenceRoute(entry)));
+          !remove && next !== id && next && patterns.find(p,r=>presentSet.has(r))>=0;
         if ((!remove && next===id) || (remove && affected.has(previous))) selectedPatterns.push(p);
         if (parentMs && !remove) {
           const delta=Number(inParent(trial,next))-Number(inParent(tree,previous));
           if (delta) changedParent.push([p,delta]);
         }
-        if (kept) remember(retainedPatterns,next,p);
-        if (previous!==next && (remove ? affected.has(previous) : next===id))
-          remember(transferPatterns,remove ? next : previous,p);
+        if (remove && previous!==next && affected.has(previous)) {
+          if (!returned.has(next)) returned.set(next,[]);
+          returned.get(next).push(p);
+        }
         for (let side = 0; side < 2; side++) {
           const ms = weights[side].duration[p];
           if (!ms) continue;
@@ -354,7 +251,6 @@
           if (previous === next || (remove ? !affected.has(previous) : next !== id)) continue;
           const other = remove ? next : previous;
           if (other || parent !== X.ROOT2) credit(transfers, other, side, ms);
-          if (other && other !== parent && !tree.inside(parent, other)) counted[side] = true;
         }
       }
       for (let side = 0; side < 2; side++) {
@@ -392,11 +288,10 @@
       const summaries = new Map();
       let observed, delta;
       const result = {
-        display(mode,stat,kind='candidate',owner=null) {
-          const key=JSON.stringify([kind,owner,mode,stat]);
+        display(mode,stat,owner) {
+          const key=JSON.stringify([mode,stat,owner]);
           if (!summaries.has(key)) {
-            const subset=kind==='candidate' ? selectedPatterns :
-              (kind==='retained' ? retainedPatterns : transferPatterns).get(owner) || [];
+            const subset=remove ? returned.get(owner) || [] : selectedPatterns;
             const times=patternTimes(main,subset);
             if (!delta && mode==='parent' && changedParent.length) {
               delta=new Float64Array(units.length);
@@ -409,17 +304,11 @@
           return summaries.get(key);
         },
         selection: present,
-        removing: remove,
         phase: remove ? label(id) : trial.label(id),
-        active: sides.map((s) => s.length > 0),
         sides: values,
         transfers: summarize(transfers),
         retained: summarize(retained),
-        counted: counted.some(Boolean),
         routes: activeMatches,
-        paths: activeMatches.map((r) =>
-          routes[r].path < 0 ? 'Not covered by spans' : pathKey(routes[r].path).split('\u0001').join(' › '),
-        ),
       };
       previews.set(key, result);
       return result;
@@ -441,9 +330,9 @@
       const selected = sideWeights(true);
       for (let p = 0; p < patterns.length; p++) {
         if (!selected.some((side) => side.duration[p] > 0)) continue;
-        const entry = patterns[p].find((e) => selects(plan, e));
-        if (entry === undefined) continue;
-        for (const id of plan.ancestors.get(plan.owners[occurrenceRoute(entry)]) || []) used.add(id);
+        const r=patterns.resolve(plan,p);
+        if (r<0) continue;
+        for (const id of plan.ancestors.get(plan.owners[r]) || []) used.add(id);
       }
       function prune(n) {
         n.children = n.children.filter((child) => used.has(child.id));
@@ -453,29 +342,42 @@
       return state;
     }
     function selectedBranches(parent,selected) {
-      const roots=new Map();
-      let found=0;
+      const roots=new Map(), {pickName}=scope(parent), picked=new Map();
+      let count=0;
       // Project the recorded paths onto the picked callers. Equal names share
       // one selector only when they land under the same retained caller.
-      function collect(rows,into) {
-        for (const row of rows) {
-          let children=into;
-          if (selected.has(row.route) && row.pick) {
-            found++;
-            if (!into.has(row.name)) into.set(row.name,{name:row.name,pick:row.pick,children:new Map()});
-            children=into.get(row.name).children;
-          }
-          collect(row.children,children);
+      function collect(route,depth=0) {
+        V.checkSize(count,depth);
+        if (picked.has(route)) return picked.get(route);
+        const name=pickName(route);
+        if (!name) throw Error('The available paths changed. Reopen the picker to update the selection.');
+        let p=routes[route].parent;
+        while (p>=0 && !selected.has(p)) p=routes[p].parent;
+        const into=p<0 ? roots : collect(p,depth+1);
+        if (!into.has(name)) {
+          // Check the collapsed selectors, not the number of recorded paths.
+          V.checkSize(++count);
+          into.set(name,{name,pick:true,children:new Map()});
         }
+        const children=into.get(name).children;
+        picked.set(route,children);
+        return children;
       }
-      collect(scope(parent).forest(null),roots);
-      if (found!==selected.size) throw Error('The available paths changed. Reopen the picker to update the selection.');
+      for (const route of selected) collect(route);
       // Recorded weights determine browsing order. New IDs use stable name order.
-      const branches=nodes=>[...nodes.values()].sort((a,b)=>compare(a.name,b.name))
-        .map(n=>({...n,children:branches(n.children)}));
-      return branches(roots);
+      function branches(nodes,depth) {
+        if (!nodes.size) return [];
+        V.checkSize(count,depth);
+        return [...nodes.values()].sort((a,b)=>compare(a.name,b.name))
+          .map(n=>({...n,children:branches(n.children,depth+1)}));
+      }
+      return branches(roots,parent===V.ROOT2 ? 0 : 1);
     }
-    return { selectedBranches, ownership:(parent,row,side)=>scope(parent).ownership(row,side), forest:(parent,side)=>scope(parent).forest(side), recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
+    return { selectedBranches,
+      coverage:(parent,side)=>scope(parent).coverage(side),
+      detail:(parent,route,side)=>scope(parent).detail(route,side),
+      forest:(parent,side,query)=>scope(parent).forest(side,query),
+      recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, current, suggest: suggestedLayout };
   };
 
@@ -492,8 +394,7 @@
         const u = units[i];
         total += u.L * weight;
         for (let k = 0; k < u.ids.length; k++) {
-          let us = 0;
-          for (let j = u.mainOff[k]; j < u.mainOff[k + 1]; j++) us += u.mainB[j] - u.mainA[j];
+          const us = u.mainUs[k];
           if (!us) continue;
           const id = u.ids[k];
           if (!stats.has(id)) stats.set(id, { time: 0, peak: 0, large: 0 });

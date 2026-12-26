@@ -1,0 +1,204 @@
+'use strict';
+// Exercise the dense software path without requiring an installed GPU.
+const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
+const X={fitCanvas:(canvas,w,h,v)=>v,toView:()=>[1,0,0,1,0,0]}, window={TX:X};
+for (const name of ['render','gl','flame-geometry'])
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
+const R=window.ExplorerRender;
+{
+  const extreme=new Float64Array(2000000);
+  extreme[123]=1;
+  const density=R.kde(extreme);
+  assert.ok(!density || density.dens.every(Number.isFinite));
+}
+{
+  const left=Array.from({length:50000},(_,i)=>i*2);
+  const right=[1,3,5], markers=[{units:[7,9],key:'mark'}];
+  const values=new Map([[0,0],[4,2],[8,1],[99998,1.5],[1,3],[5,4],[9,0]]);
+  const spec={columns:['root','sparse'],left,right,markers,value:i=>values.get(i)??NaN,scale:{fwd:x=>x,lo:0,hi:5}};
+  const model=R.prepareViolins(spec), h=model.cols[1].halves.left;
+  assert.equal(h.count,4);
+  assert.equal(h.median,1.25);
+  assert.equal(h.u.length,4);
+  assert.deepEqual([...h.samples],[0,4,8,99998]);
+  assert.equal(h.v[0],0);
+  assert.ok(Number.isNaN(h.v[1]));
+  const options={half:20,dot:3,diamond:10,bare:c=>!c,xOf:c=>50+50*c,yOfU:u=>200-40*u,bottom:200,
+    scale:spec.scale,rgb:{left:[10,20,30],right:[40,50,60],mark:[70,80,90]}};
+  const {pos,rgba,size,pts}=R.dotCloud(model,options);
+  assert.equal(pos.length,2*2*7);
+  assert.equal(size.at(-1),-10);
+  assert.equal(pts[0].indexOf(0),-1);
+  assert.equal(rgba[3],0);
+  assert.equal(rgba[7*4+3],230,'opacity counts observations, including measured zeros');
+  assert.equal(pts[1].indexOf(3),-1);
+  const ids=[0,4,8,99998,1,5,9];
+  assert.deepEqual([...pts[1].unit],ids);
+  ids.forEach((id,i)=>assert.equal(pts[1].indexOf(id),i));
+  assert.equal(pts[1].y.at(-1),200);
+  assert.equal(R.sameSamples(model,R.prepareViolins(spec)),true);
+  values.delete(4); values.set(6,2);
+  assert.equal(R.sameSamples(model,R.prepareViolins(spec)),false);
+  assert.equal(R.prepareViolins({...spec,points:false}).cols[0].halves.left.w,undefined);
+}
+{
+  // Compare median, identity and every horizontal rank to a stable full
+  // numeric sort. Include ties, missing rows, fractions and a signed input.
+  for (const n of [65,511,512,1025,55849]) for (const sign of [1,-1]) {
+    const left=Array.from({length:n},(_,i)=>i);
+    const values=left.map(i=>i%101===99 ? NaN : i%3===0 ? i%19 : sign*((i*23)%541)*1.5**(i%8-4));
+    const model=R.prepareViolins({columns:['A'],left,right:[],scale:{fwd:x=>x},value:i=>values[i]});
+    const h=model.cols[0].halves.left;
+    const samples=left.filter(i=>Number.isFinite(values[i]));
+    const sorted=samples.map((_,i)=>i).sort((a,b)=>values[samples[a]]-values[samples[b]]);
+    assert.deepEqual([...h.samples],samples);
+    assert.equal(h.median,R.quantile(sorted.map(i=>values[samples[i]]),.5));
+    for (let j=0;j<sorted.length;j++) {
+      let expected=0, step=.5;
+      for (let k=j+1;k;k>>>=1) {expected+=step*(k&1);step*=.5;}
+      assert.equal(h.q[sorted[j]],expected);
+    }
+  }
+}
+for (const values of [
+  [1,2,3,14,1000],
+  Array.from({length:10000},(_,i)=>(i%234)*.0001+Math.sin(i%37)),
+  Array.from({length:4000},(_,i)=>i<3990 ? 0 : i),
+]) {
+  const g=R.kde(values);
+  for (const half of [10,23.8,100]) {
+    const indices=R.outlineSamples(g,half);
+    assert.equal(indices[0],0);
+    assert.equal(indices.at(-1),g.grid.length-1);
+    for (let i=1;i<indices.length;i++) {
+      const a=indices[i-1], b=indices[i];
+      for (let j=a+1;j<b;j++) {
+        const line=g.dens[a]+(g.dens[b]-g.dens[a])*(j-a)/(b-a);
+        assert.ok(Math.abs(g.dens[j]-line)*half<=.060001);
+      }
+    }
+  }
+}
+
+const size=20, n=16384;
+let result;
+const ctx={
+  setTransform(){}, clearRect(){},
+  createImageData(w,h){return {width:w,height:h,data:new Uint8ClampedArray(4*w*h)};},
+  putImageData(img,x,y){result={img,x,y};},
+};
+ctx.canvas={getContext:mode=>mode==='2d'?ctx:null,width:size,height:size};
+const points=X.Points(ctx.canvas), pos=new Float32Array(2*n), rgba=new Uint8Array(4*n), diameters=new Float32Array(n);
+pos.set([4.5,4.5,4.5,4.5, 6,4.5, 12.5,12.5, -100,6]);
+rgba.set([255,0,0,128, 0,0,255,128, 0,255,0,255, 255,255,255,255, 0,255,0,255]);
+diameters.set([2,2, 1, -8, 2]);
+points.resize(size,size,{x:0,y:0,s:1,w:size,h:size},false);
+points.set(pos,rgba,diameters,{x:2,y:3,w:17,h:15},false);
+assert.deepEqual([result.x,result.y,result.img.width,result.img.height],[2,3,17,15]);
+function pixel(x,y) {
+  const {img}=result, k=4*((y-result.y)*img.width+(x-result.x));
+  return [...img.data.subarray(k,k+4)];
+}
+assert.deepEqual(pixel(4,4),[85,0,170,192],'source-over mixing');
+assert.equal(pixel(6,4)[3],128,'half-covered pixel');
+assert.equal(pixel(12,12)[3],0,'hollow center of a diamond marker');
+assert.equal(pixel(15,12)[3],255,'diamond edge');
+assert.equal(pixel(2,6)[3],0,'offscreen points are clipped');
+console.log('Outline accuracy, clipping, transparent dots and diamond markers passed');
+
+// Two tile seams meet at this point. Compare every visible pixel against
+// a fresh raster of just the window at a fractional device scale.
+{
+  const width=210, height=180, bytes=width*height*4, s=1.5;
+  const rgba=new Uint8Array(4*n), positions=new Float32Array(2*n), diameters=new Float32Array(n);
+  const runs=[];
+  for (let k=0;k<8;k++) {
+    const start=k*n/8, end=start+n/8, x=344+88*k;
+    runs.push({start,end,left:x-15,right:x+15,radius:5});
+    for (let i=start;i<end;i++) {
+      positions[2*i]=x+14*Math.sin(i);
+      positions[2*i+1]=344+110*Math.cos(i*37);
+      rgba.set([i%255,122,246,52],4*i);
+      diameters[i]=i%6 ? 2.8 : -8;
+    }
+  }
+  let created=0;
+  function surface() {
+    const pixels=new Uint8ClampedArray(bytes);
+    const context={
+      canvas:{width,height,getContext:type=>type==='2d'?context:null},
+      setTransform(){}, clearRect(){pixels.fill(0);},
+      createImageData(w,h){created++;return ctx.createImageData(w,h);},
+      putImageData(img,x,y) {
+        const w=Math.min(img.width+x,width)-Math.max(x,0);
+        for (let j=Math.max(0,y);j<Math.min(height,y+img.height);j++) {
+          const a=((j-y)*img.width+Math.max(0,-x))*4;
+          pixels.set(img.data.subarray(a,a+w*4),(j*width+Math.max(0,x))*4);
+        }
+      },
+    };
+    return {pixels,cloud:X.Points(context.canvas)};
+  }
+  const live=surface(), clip={x:2,y:2,w:1200,h:700};
+  function check(x,y,mark,reset=false) {
+    const view={x:x/s,y:y/s,w:width/s,h:height/s,s,mark};
+    const ref=surface(), begin=created;
+    live.cloud.resize(width,height,view,!reset);
+    if (reset) live.cloud.set(positions,rgba,diameters,clip,false,runs);
+    const added=created-begin;
+    ref.cloud.resize(width,height,view,false);
+    ref.cloud.set(positions,rgba,diameters,view,false);
+    assert.ok(live.pixels.some(v=>v>0));
+    assert.deepEqual(live.pixels,ref.pixels);
+    return added;
+  }
+  assert.equal(check(414,420,1,true),4);
+  assert.equal(check(498,486,1),0);
+  assert.equal(check(930,450,1),2);
+  assert.equal(check(414,420,1),0);
+  assert.equal(check(414,420,.8),4);
+  rgba.fill(128);
+  assert.equal(check(414,420,.8,true),4);
+  console.log('Cached pans, tile boundaries, fractional scales and color changes agree with a full redraw');
+}
+
+// Keep hit targets as well as color samples identical to a full raster scan.
+{
+  const {sampleRows,sampleIndex}=X.flameGeometry;
+  const flat=[], flow={root:[],depth:[],mainDepth:6};
+  let seed=757;
+  const next=()=>seed=seed*16807%2147483647;
+  for (let d=0;d<=flow.mainDepth;d++) {
+    let start=0;
+    for (let j=0;j<90;j++) {
+      start+=next()%7;
+      const duration=next()%11;
+      flat.push(0,0,start,duration,0);
+      flow.root.push(next()%9===0 ? 1 : 0);flow.depth.push(d);
+      start+=duration;
+    }
+  }
+  const index=sampleIndex(flat,flow), all=Array.from(flow.root.keys()).filter(r=>!flow.root[r]);
+  function pixels(rows,origin,scale,first,last,start,stop) {
+    const result=new Array(7*stop);
+    for (const r of rows) {
+      const d=flow.depth[r];
+      if (d<first || d>=last) continue;
+      const a=origin+flat[r*5+2]*scale, w=flat[r*5+3]*scale;
+      const x0=Math.max(start,Math.ceil(a-.5)), x1=Math.min(stop,Math.ceil(a+w-.5));
+      for (let x=x0;x<x1;x++) result[d*stop+x]=r;
+      if (x1<=x0) {
+        const x=Math.floor(a+w/2);
+        if (x>=start && x<stop) result[d*stop+x] ??= ~r;
+      }
+    }
+    return result;
+  }
+  for (let i=0;i<1000;i++) {
+    const args=[(next()%40-20)/4,[.001,.032,.125,.25,.5,1][next()%6],next()%4,4+next()%6,next()%4,5+next()%26];
+    assert.deepEqual(pixels(sampleRows(index,flat,...args),...args),pixels(all,...args));
+  }
+  const overlap={root:[0,0],depth:[0,0],mainDepth:0};
+  assert.equal(sampleIndex([0,-1,0,9,0,0,0,2,2,0],overlap),null);
+}
+console.log('Indexed timeline samples match 1000 full raster scans');

@@ -84,9 +84,6 @@
       }
       schedule();
     });
-    // A span picked in the flame graph is picked here too.
-    const show = X.panelShowSpan;
-    X.panelShowSpan = (unit, row) => { show(unit, row); hi = { unit, row }; schedule(); };
 
     layerEl.addEventListener('click', (e) => {
       const fold = e.target.closest('[data-fold]');
@@ -290,9 +287,12 @@
   function render() {
     if (S.view !== 'timeline') return;
     root.style.top = `${X.contentTop()}px`;
-    const automatic=clamp(Math.round(root.clientWidth*.3),240,420);
+    const automatic=root.clientWidth<540 ? clamp(Math.round(root.clientWidth*.48),144,238) :
+      clamp(Math.round(root.clientWidth*.3),240,420);
     const requested=X.columnWidths.widths('waterfall').get('name') ?? automatic;
-    root.style.setProperty('--name',`${clamp(requested,120,Math.max(120,root.clientWidth-120))}px`);
+    const width=clamp(requested,120,Math.max(120,root.clientWidth-120));
+    root.toggleAttribute('data-tight',width<208);
+    root.style.setProperty('--name',width+'px');
     if (!M || M.key !== X.nav.model().key) { M = build(); X.prefetchChunks(); }
     bringUp();
     draw();
@@ -336,13 +336,16 @@
     // Only the rows on screen, and a few around them.
     const g = scrollGeometry();
     const a = Math.max(0, Math.floor(g.v / ROW) - 8), b = Math.min(M.n, Math.ceil((g.v + g.view) / ROW) + 8);
-    const html = [], at = new Map();
+    const html = [], at = new Map(), strips=[];
+    const pixels=Math.ceil(gridEl.clientWidth*Math.min(devicePixelRatio||1,2));
     for (let j = a; j < b; j++) {
       const y = g.s + j*ROW-g.v, span = rowAt(j);
-      html.push(rowHtml(j, span, y, T, w));
+      html.push(rowHtml(j, span, y, T, w,pixels,strips));
       if (span.unit === S.sel) at.set(span.row, {...span,y});
     }
     layerEl.innerHTML = html.length ? html.join('') + flowsHtml(at, g, w) : '<p class="tl-empty">No spans in this stretch of time.</p>';
+    for (const canvas of layerEl.querySelectorAll('canvas[data-strip]'))
+      canvas.getContext('2d').putImageData(strips[+canvas.dataset.strip],0,0);
   }
 
   // The selected compilation's links between rows on screen, as Perfetto draws flows: an arrow from what a span
@@ -412,39 +415,92 @@
     return `<span class="tl-dur in" style="right:${pct(clamp(100 - x1, 0, 100))}">${text}</span>`;
   }
 
-  function rowHtml(j, {unit:i,row:r,start,end}, y, T, w) {
+  // Sparse rows keep exact CSS positions. For a dense row, integrate
+  // nonoverlapping intervals into one scanline at display resolution.
+  // A thousand tiny gaps in a pixel still contribute their true coverage.
+  function band(width,strips) {
+    const runs=[], colors=new Map(), size=Math.max(1,Math.ceil(width));
+    let pixels;
+    function paint(a,b,color) {
+      if (!colors.has(color)) colors.set(color,X.rgb(color));
+      const rgb=colors.get(color), end=Math.min(size,b*size);
+      for (let x=Math.max(0,a*size);x<end;) {
+        const k=Math.floor(x), next=Math.min(end,k+1), weight=next-x;
+        for (let c=0;c<3;c++) pixels[k*4+c]+=rgb[c]*weight;
+        pixels[k*4+3]+=weight;
+        x=next;
+      }
+    }
+    function add(a,b,color) {
+      if (b<=a) return;
+      if (!pixels && runs.length<32) {runs.push([a,b,color]);return;}
+      if (!pixels) {
+        pixels=new Float32Array(size*4);
+        for (const run of runs) paint(...run);
+        runs.length=0;
+      }
+      paint(a,b,color);
+    }
+    function canvas(cls='') {
+      if (!pixels) return '';
+      const image=new ImageData(size,1);
+      for (let k=0;k<pixels.length;k+=4) if (pixels[k+3]) {
+        for (let c=0;c<3;c++) image.data[k+c]=pixels[k+c]/pixels[k+3];
+        image.data[k+3]=255*pixels[k+3];
+      }
+      const index=strips.push(image)-1;
+      return `<canvas class="${cls}" data-strip="${index}" width="${size}" height="1" aria-hidden="true"></canvas>`;
+    }
+    return {runs,add,canvas};
+  }
+  function highlights(intervals,base,w,pixels,strips) {
+    if (!intervals.length) return '';
+    const start=(w[0]-base)*1000, end=(w[1]-base)*1000, span=end-start;
+    let lo=0,hi=intervals.length;
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if (intervals[mid][1]<=start) lo=mid+1; else hi=mid;
+    }
+    const {runs,add,canvas}=band(pixels,strips);
+    for (let j=lo;j<intervals.length && intervals[j][0]<end;j++) {
+      const [a,b]=intervals[j];
+      add(Math.max(0,(a-start)/span),Math.min(1,(b-start)/span),'#ffffff');
+    }
+    return canvas('tl-critical') || runs.map(([a,b])=>
+      `<span class="tl-critical" style="left:${pct(a*100)};width:${pct((b-a)*100)}"></span>`).join('');
+  }
+  function rowHtml(j, {unit:i,row:r,start,end}, y, T, w,pixels,strips) {
     const t = treeOf(i), u = data.units[i], span = w[1] - w[0];
     const flags = t ? t.flat[5 * r + 4] : 0, part = X.layout.partOfRow(i,X.alignedRow(i,r)), depth = t ? t.depth[r] : 0;
     const color = r === 0 ? (T.scheme === 'dark' ? '#4a505a' : '#a9b0ba') : part >= 0 ? T.cols[part] : T.unowned;
     const async = t && t.flow.root[r] > 0;
     const x0 = (start - w[0]) / span * 100, x1 = (end - w[0]) / span * 100;
     const through=S.slabColors.timeline === 'through', neutral=r===0 || !through ? color : T.unowned, baseFill=async ? X.mix(neutral,T.bg,.82) : neutral;
-    let background=baseFill;
+    // Clip far outside the viewport. A zoomed root can exceed the browser's
+    // maximum element width even when only a few milliseconds are visible.
+    const left=clamp(x0,-1,101),right=clamp(x1,-1,101), width=Math.max(0,right-left);
+    let background=baseFill, strip='';
     if (through && t && x1>x0 && x1>0 && x0<100) {
-      const a=t.flat[r*5+2], dur=t.flat[r*5+3], stops=[];
-      const pos=us=>((us-a)/dur*100)+'%';
-      const clock=M.nav.start[i];
+      const clock=M.nav.start[i], startUs=t.flat[r*5+2], endUs=startUs+t.flat[r*5+3];
+      const a=x0===left ? startUs : (w[0]-clock+left*span/100)*1000;
+      const b=x1===right ? endUs : (w[0]-clock+right*span/100)*1000;
+      const pos=us=>(us-a)/(b-a);
+      const {runs,add,canvas}=band(pixels*width/100,strips);
       let last=a;
-      X.layout.colors.visit(i,r,Math.max(a,(w[0]-clock)*1000),Math.min(a+dur,(w[1]-clock)*1000),(lo,hi,part)=>{
-        if (lo>last) stops.push(baseFill+' '+pos(last)+' '+pos(lo));
+      X.layout.colors.visit(i,r,a,b,(lo,hi,part)=>{
+        if (lo>last) add(pos(last),pos(lo),baseFill);
         const tint=async ? X.mix(T.cols[part],T.bg,.82) : T.cols[part];
-        stops.push(tint+' '+pos(lo)+' '+pos(hi));
+        add(pos(lo),pos(hi),tint);
         last=hi;
       },X.recordedSpans(i));
-      if (stops.length) {
-        if (last<a+dur) stops.push(baseFill+' '+pos(last)+' 100%');
-        background=stops.length===1 ? stops[0].split(' ')[0] : 'linear-gradient(to right,'+stops.join(',')+')';
-      }
+      if (last<b) add(pos(last),1,baseFill);
+      strip=canvas();
+      if (runs.length===1) background=runs[0][2];
+      if (runs.length>1) background='linear-gradient(to right,'+runs.map(([a,b,c])=>c+' '+pct(100*a)+' '+pct(100*b)).join(',')+')';
     }
     const isFolded = folded.get(i)?.has(r) ?? false, kids = t ? t.kids[r] : 0;
-    let highlight = '';
-    if (critical && t && x1 > 0 && x0 < 100) {
-      const base = M.nav.start[i];
-      for (const [a,b] of criticalIntervals(t,r,isFolded)) {
-        const x = clamp((base+a/1000-w[0])/span*100,0,100), end = clamp((base+b/1000-w[0])/span*100,0,100);
-        if (end > x) highlight += `<span class="tl-critical" style="left:${pct(x)};width:${pct(end-x)}"></span>`;
-      }
-    }
+    const highlight=critical && t && x1>0 && x0<100 ?
+      highlights(criticalIntervals(t,r,isFolded),M.nav.start[i],w,pixels,strips) : '';
     const tw = kids ? `<button type="button" class="tl-tw" data-fold="${j}" aria-expanded="${!isFolded}" aria-label="${isFolded ? 'Open' : 'Fold'}">`
       + X.icon('chevron-right',12) + '</button>'
       : '<span class="tl-tw"></span>';
@@ -457,9 +513,9 @@
     // With a compilation selected the others recede, so it stands out wherever it is.
     const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${hi && hi.unit === i && hi.row === r ? ' on' : ''}${S.name === name ? ' named' : ''}`;
     return `<div class="${cls}" data-j="${j}" data-unit="${i}" data-row="${r}" style="top:${y.toFixed(1)}px">`
-      + `<div class="tl-name" style="padding-left:${4 + depth * INDENT}px">${tw}${label}`
+      + `<div class="tl-name" style="padding-left:min(${4 + depth * INDENT}px,var(--name) - 95px)">${tw}${label}`
       + `${isFolded && t ? `<em>${t.size[r] - 1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
-      + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(x0)};width:${pct(Math.max(0, x1 - x0))};--c:${color};background:${background}"></span>`
+      + `<div class="tl-track"><span class="tl-bar${async ? ' async' : ''}" style="left:${pct(left)};width:${pct(width)};--c:${color};background:${background}">${strip}</span>`
       + `${highlight}${durLabel(x0, x1, X.fmtUs(end - start))}</div></div>`;
   }
 
@@ -470,10 +526,11 @@
       return cp.reasons.length ? `Critical path estimate: ${cp.reasons.join('; ')}` : 'Critical path: sequential calls with recorded dependencies';
     })() : '';
     if (r === 0 || !t) {
-      const top = u.p ? data.partition.map((p, q) => [p.label, u.p[q]]).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
+      const shares=X.layout.ready && X.layout.partitionOf(i);
+      const top = shares ? data.partition.map((label, q) => [label, shares[q]]).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
       return [u.l, X.groupName(u.g), `${X.UNIT} ${X.fmtMs(u.ms)}`, ...top.map(([label, v]) => `${label} ${X.fmtPct(v)}`), criticalNote].filter(Boolean);
     }
-    const f = t.flat, flags = f[5 * r + 4], dur = f[5 * r + 3] / 1000;
+    const f = t.flat, dur = f[5 * r + 3] / 1000;
     const lines = [t.names[f[5 * r]], `${X.fmtMs(dur)} · self ${X.fmtUs(t.flow.selfUs[r]/1000)}`, `from ${X.fmtMs(f[5 * r + 2] / 1000)} into ${u.l}`];
     lines.push(...X.layout.colors.describe(X.layout.colors.accumulate(new Map(),i,r,X.recordedSpans(i))));
     if (t.flow.root[r] > 0) lines.push(t.flow.start[r] ? 'Starts a separate logical flow' : 'Within a separate logical flow');
@@ -485,6 +542,7 @@
 
   X.timeline = {
     init, render,
+    highlightSpan(unit,row) { hi={unit,row}; if (S.view==='timeline') schedule(); },
     // The window follows a selection through X.nav; here its rows come up, unless it was picked from them, and the
     // other compilations' rows recede.
     selectionChanged(keepWindow) {
