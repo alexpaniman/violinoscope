@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 
@@ -22,6 +23,16 @@ def report_output(target):
         yield stage, target if single else None
         if not single:
             _install(stage, target)
+
+
+def _keep_permissions(staged, dest):
+    """Keep regular-file access on refresh without following a replaced symlink."""
+    try:
+        mode = dest.lstat().st_mode
+    except FileNotFoundError:
+        return
+    if stat.S_ISREG(mode):
+        staged.chmod(mode & 0o777)
 
 
 def _install(stage, target):
@@ -50,6 +61,7 @@ def _install(stage, target):
                 raise IsADirectoryError(str(dest))
             previous = None
             if dest.exists() or dest.is_symlink():
+                _keep_permissions(path, dest)
                 previous = dest.replace(backup / dest.name)
             installed.append((dest, previous))
             path.replace(dest)
@@ -221,6 +233,7 @@ def write_page(out, split_data=False, output=None, *, validate=True):
                 f.write(inline(match))
                 pos = match.end()
             f.write(page[pos:])
+        _keep_permissions(temporary, target)
         temporary.replace(target)
     finally:
         temporary.unlink(missing_ok=True)

@@ -1,5 +1,6 @@
 import gzip
 import json
+import os
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
@@ -265,6 +266,25 @@ class Portable(unittest.TestCase):
             violinoscope.write_page(self.folder)
         self.assertEqual(target.read_text(), 'old report')
         self.assertEqual(set(self.folder.iterdir()), {data, target})
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX file modes')
+    def test_refresh_keeps_permissions_on_html_and_split_recordings(self):
+        (self.folder/'trace.json').write_text(json.dumps(self.doc))
+        for output in ('report.html', 'report'):
+            args = ['trace.json', '-o', output]
+            if output == 'report':
+                args.append('--split-data')
+            first = self.run_cli(*args)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            dest = self.folder/output
+            modes = {dest: 0o640} if dest.is_file() else {
+                dest/'index.html': 0o644, dest/'data/trees-0000.js': 0o600}
+            for path, mode in modes.items():
+                path.chmod(mode)
+            second = self.run_cli(*args)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            for path, mode in modes.items():
+                self.assertEqual(path.stat().st_mode & 0o777, mode)
 
     def test_failed_directory_rebuild_restores_files_and_success_removes_stale_text(self):
         source = self.folder/'many.jsonl'
