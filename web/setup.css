@@ -109,10 +109,10 @@
 #setup-match #setup-next { margin-left:auto; }
 #setup-name { flex:1 1 124px; }
 .setup-rename { margin-bottom:8px; }
-#setup-actions .text-btn,#setup-custom .text-btn,#setup-fit {
+#setup-actions .text-btn,#setup-custom .text-btn {
   border:1px solid var(--line); background:var(--surface); padding-inline:9px;
 }
-#setup-actions .text-btn:hover,#setup-custom .text-btn:hover,#setup-fit:hover { background:var(--raised); }
+#setup-actions .text-btn:hover,#setup-custom .text-btn:hover { background:var(--raised); }
 #setup-actions [aria-pressed="true"] { background:var(--raised); border-color:var(--muted); }
 #setup-choices { inset:auto; margin:0; width:min(440px,100vw - 16px); box-sizing:border-box; padding:7px; color:var(--ink);
   border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:var(--shadow); font-size:12px; }

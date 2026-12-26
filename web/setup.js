@@ -139,6 +139,7 @@
     }
   }
   function setWindow(a,b) {
+    if (!graph) return;
     cancelDrag();X.setupPicker.close();
     win=bounds(a,b-a);frames();X.nav.draw();
   }
@@ -314,7 +315,7 @@
     const name=$('setup-name');
     if (editing!==n) {name.value=n?.name||'';editing=n;}
     $('setup-extend').setAttribute('aria-pressed',String(extend));
-    $('setup-fit').disabled=$('setup-find').disabled=!graph.chart.rects.length;
+    $('setup-find').disabled=!graph.chart.rects.length;
     $('setup-jump-find').hidden=!graph.items.length;
     for (const el of $('setup-actions').querySelectorAll('input,button,select')) el.disabled=readonly;
     renameStatus();
@@ -410,7 +411,7 @@
     if ((e.ctrlKey || e.metaKey) && k==='z') {e.preventDefault();if(e.shiftKey)redo();else undo();return true;}
     if (!graph) return false;
     if (!e.ctrlKey && !e.metaKey && !e.altKey && k==='f') {e.preventDefault();fit();return true;}
-    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup')) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup,#ov-fit')) return false;
     if (k==='backspace' || k==='delete') {
       if (!e.target.closest('#setup-frames,#setup-actions')) return false;
       if (!e.repeat && leaf()) {
@@ -457,6 +458,8 @@
     else {panel.scrollTop=0;scrollToFrame(n,true);}
   }
   function fit() {
+    if (!graph) return;
+    if (stacked.matches) panel.scrollTop=0;
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
   }
   function init() {
@@ -533,7 +536,6 @@
       else setWindow(...X.flameWindow.pan(a,b,dx/r.width));
       e.preventDefault();
     },{passive:false});
-    $('setup-fit').onclick=fit;
     $('setup-deselect').onclick=dismiss;
     $('setup-datasets').onclick=()=>{
       if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
@@ -602,6 +604,6 @@
       stage(M.strict(draft,el.dataset.id,el.checked,review),null,'Path filter changed.');
     };
   }
-  X.setup={init,render,status,model,findName,setWindow,window:()=>win,drawMini,key:keydown,apply,
+  X.setup={init,render,status,model,findName,fit,setWindow,window:()=>win,drawMini,key:keydown,apply,
     get dirty(){return dirty;},get busy(){return busy;},get preparing(){return !!pending || X.setupPaths.preparing;}};
 })();

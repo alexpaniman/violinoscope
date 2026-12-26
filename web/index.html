@@ -57,7 +57,6 @@
           <div class="setup-key" aria-label="Path presence"></div>
           <button type="button" class="text-btn small" id="setup-jump-find" aria-controls="setup-find">Find</button>
           <button type="button" class="text-btn small" id="setup-jump-rules" aria-controls="setup-rules">Rules</button>
-          <button type="button" class="text-btn small" id="setup-fit" title="Show the whole graph (F)">Fit</button>
         </div>
         <canvas id="setup-axis" height="32" aria-hidden="true" title="Total duration across the displayed groups. Overlapping calls share the width of their parent."></canvas>
         <div id="setup-chart-scroll">
@@ -186,30 +185,32 @@
           <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
           <button type="button" data-stat="total" aria-pressed="false">Total</button>
         </div>
-        <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
-          <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
-          <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
-        </div>
-        <div class="seg" id="prof-modes" role="group" aria-label="Flame graph" data-for="profile" hidden>
-          <button type="button" data-prof="flame" aria-pressed="true" title="Spans with the same path merged, heaviest first">Merged</button>
-          <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
-          <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
-          <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
-        </div>
-        <details id="timeline-order" hidden>
-          <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
-          <div class="order-menu">
-            <div role="group" aria-label="Time arrangement" id="time-arrangement">
-              <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
-              <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
-            </div>
-            <div role="group" aria-labelledby="slab-color-label">
-              <span id="slab-color-label">Phase colors</span>
-              <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
-              <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
-            </div>
+        <div class="chart-modes">
+          <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
+            <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
+            <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
           </div>
-        </details>
+          <div class="seg" id="prof-modes" role="group" aria-label="Flame graph" data-for="profile" hidden>
+            <button type="button" data-prof="flame" aria-pressed="true" title="Spans with the same path merged, heaviest first">Merged</button>
+            <button type="button" data-prof="compare" aria-pressed="false" title="Compare the filled left and right datasets">Compare</button>
+            <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
+            <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
+          </div>
+          <details id="timeline-order" hidden>
+            <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
+            <div class="order-menu">
+              <div role="group" aria-label="Time arrangement" id="time-arrangement">
+                <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
+                <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
+              </div>
+              <div role="group" aria-labelledby="slab-color-label">
+                <span id="slab-color-label">Phase colors</span>
+                <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
+                <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
+              </div>
+            </div>
+          </details>
+        </div>
         <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="spans" hidden>
           <button type="button" data-tree="false" aria-pressed="true" title="A row per span name">List</button>
           <button type="button" data-tree="true" aria-pressed="false" title="A row per call path, merged as in the flame graph; sorting sorts each level">Tree</button>
@@ -240,7 +241,7 @@
         <g class="ov-mask"><rect id="ov-before" height="100%"/><rect id="ov-after" height="100%"/></g>
         <rect id="ov-window" y=".75"/>
       </svg>
-      <button type="button" class="text-btn" id="ov-fit" title="Fit the whole chart (F). Press Esc to return to the previous range.">Fit</button>
+      <button type="button" class="text-btn" id="ov-fit">Fit</button>
     </div>
     <div id="dataset-menu" class="layout-menu" role="dialog" aria-label="Datasets and presets" hidden>
       <section id="dataset-library" aria-label="Presets"></section>

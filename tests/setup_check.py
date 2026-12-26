@@ -417,7 +417,7 @@ async def scale_cases(browser, folder, errors):
     assert await p.evaluate("!TX.setup.dirty && document.activeElement.id==='setup-deselect'")
     assert await p.is_hidden('#setup-longest')
     await p.press('#setup-deselect','Enter')
-    await p.click('#setup-fit')
+    await p.click('#ov-fit')
     assert await p.locator('#setup-apply').evaluate('el=>el.getBoundingClientRect().bottom<=innerHeight')
     ruler=await p.locator('#setup-axis').bounding_box()
     await p.hover('#setup-chart-scroll')
@@ -447,7 +447,7 @@ async def scale_cases(browser, folder, errors):
     await p.keyboard.press('PageDown')
     assert await p.get_attribute('#setup-search', 'aria-activedescendant') == 'setup-option-40'
     await p.keyboard.press('Escape')
-    await p.click('#setup-fit')
+    await p.click('#ov-fit')
     await p.fill('#setup-find', '')
     await p.press('#setup-find', 'ArrowDown')
     await p.keyboard.press('End')
@@ -678,7 +678,7 @@ async def run():
                 assert 'draft' in await p.inner_text('#setup-hint')
             await p.click('#setup-discard')
             assert await p.is_disabled('#setup-apply')
-            await p.click('#setup-fit')
+            await p.click('#ov-fit')
             await slab('Request / Old').click()
             assert await p.locator('#setup-match').is_hidden()
             await p.fill('#setup-name','This is a draft')
@@ -729,7 +729,7 @@ async def run():
             await p.mouse.up()
             assert 'Request / New' in await p.inner_text('.setup-rule')
             await p.click('#setup-undo')
-            await p.click('#setup-fit')
+            await p.click('#ov-fit')
             # Sample the drawn frame under its pointer target in both themes.
             for theme in ('light','dark'):
                 await p.emulate_media(color_scheme=theme)
@@ -771,7 +771,7 @@ async def run():
             await p.click('#setup-undo')
             assert await p.evaluate('TX.setup.window()')==old_window
             assert await slab(sql).get_attribute('aria-pressed')=='true'
-            await p.click('#setup-fit')
+            await p.click('#ov-fit')
             touch=await browser.new_page(has_touch=True,is_mobile=True,viewport={'width':320,'height':568})
             touch.on('pageerror',lambda e: errors.append(str(e)))
             await touch.goto(p.url)
@@ -795,11 +795,14 @@ async def run():
             await cdp.detach()
             await touch.wait_for_function("document.querySelector('#setup-chart-scroll').scrollTop>0")
             assert await touch.is_hidden('#setup-actions')
-            await touch.tap('#setup-fit')
+            await touch.tap('#ov-fit')
             await touch.tap('#setup-jump-find')
             assert await touch.evaluate("document.activeElement.id==='setup-find'")
             await touch.tap('#setup-jump-rules')
             assert await touch.evaluate("document.activeElement.id==='setup-rules-title'")
+            # Fit stays outside the scrolled editor and brings back the graph.
+            await touch.tap('#ov-fit')
+            assert await touch.evaluate("document.querySelector('#setup').scrollTop===0 && TX.setup.window().join()==='0,1'")
             # Never scroll the source path out of view to expose the match.
             await touch.set_viewport_size({'width':568,'height':320})
             for button in ('review','reverse','use-match'):
@@ -818,7 +821,7 @@ async def run():
             for width,height in [(568,320),(568,390),(667,375)]:
                 await touch.set_viewport_size({'width':width,'height':height})
                 await touch.evaluate("document.querySelector('#setup').scrollTop=0")
-                await touch.tap('#setup-fit')
+                await touch.tap('#ov-fit')
                 await touch_slab('Request / Wrapper').tap()
                 assert await touch.evaluate("""()=>['deselect','destination','extend','skip'].every(id=>{
                   const el=document.querySelector('#setup-'+id), r=el.getBoundingClientRect();
@@ -839,7 +842,7 @@ async def run():
             assert await touch.input_value('#setup-find')=='Wrapper'
             await touch.fill('#setup-find','')
             await touch.evaluate("document.querySelector('#setup').scrollTop=0")
-            await touch.tap('#setup-fit')
+            await touch.tap('#ov-fit')
             await touch_slab('Request / Wrapper').tap()
             await touch.tap('#setup-extend')
             await touch_slab(inner).tap()
@@ -994,7 +997,7 @@ async def run():
             await p.fill('#setup-find','Request / Zero')
             assert 'Zero' in await p.locator('#setup-selected').inner_text()
             assert (await p.evaluate('TX.setup.window()'))!=[0,1]
-            await p.click('#setup-fit')
+            await p.click('#ov-fit')
             assert await p.evaluate('TX.setup.window()')==[0,1]
             # Keep the old recording, phase state and prepared distributions
             # consistent until the replacement index can be committed.

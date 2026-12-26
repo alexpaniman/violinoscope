@@ -702,10 +702,13 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .layout-row [data-layout-lock][aria-pressed="true"] { opacity:1; }
 .layout-row button:disabled { opacity:.25; }
 
+/* Keep the options button on the same line as the chart it configures. */
+.chart-modes { display:flex; align-items:center; gap:4px; }
+.chart-modes:not(:has(> :not([hidden]))) { display:none; }
 #timeline-order { position:relative; }
 #timeline-order summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
 #timeline-order summary::-webkit-details-marker { display:none; }
-.order-menu { position:absolute; top:calc(100% + 4px); left:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
+.order-menu { position:absolute; top:calc(100% + 4px); right:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
 .order-menu [role=group]:not([hidden]) { display:grid; }
 .order-menu #slab-color-label { color:var(--muted); font-size:11px; padding:4px 12px 2px; }
 .order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
@@ -802,10 +805,15 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 
 }
 
+@media (max-width:620px) and (max-height:380px) {
+  .controls .seg button { padding-inline:5px; }
+}
 @media (max-width:415px) {
   .controls>.row { width:100%; }
   #views { width:100%; box-sizing:border-box; justify-content:space-between; }
   #views button { font-size:12px; padding-inline:4px; }
+  #prof-modes button { padding-inline:5px; }
+  .order-menu button { padding-inline:8px; }
 }
 @media (max-width:365px) {
   #views button { font-size:11px; padding-inline:3px; }

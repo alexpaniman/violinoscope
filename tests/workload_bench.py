@@ -439,7 +439,7 @@ async def exercise(page, args):
             await click('showAllSetupPaths', '#setup-all')
         await click('selectSetupPath', '.setup-path-row')
         assert await page.locator('#setup-name').is_visible()
-        await click('fitSetup', '#setup-fit')
+        await click('fitSetup', '#ov-fit, #setup-fit')
         await page.mouse.move(340, 210)
         await wheel('zoomSetup', 0, -24, True)
         assert await page.evaluate('TX.setup.window()[1]-TX.setup.window()[0]<1')

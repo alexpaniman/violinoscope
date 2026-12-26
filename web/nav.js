@@ -66,7 +66,7 @@
   const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
   X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
   // The controls stay measurable while the strip is hidden during a cold
-  // profile build. Reserve the same space here as in place() for Fit.
+  // build. Reserve the same space here as in init() for Fit.
   X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,Math.max(1,$('controls').clientWidth-fitSlot),stripHeight());
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
@@ -180,7 +180,7 @@
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
   };
-  X.nav.fitAll = () => move(...range(),{animate:true,push:true});
+  X.nav.fitAll = () => S.view==='setup' ? X.setup.fit() : move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
     chosenOrder=true;
@@ -209,10 +209,8 @@
     el.hidden = !shown() || X.viewLoader.busy;
     if (el.hidden) return;
     const c = $('controls');
-    // Keep both drag handles reachable even when zoomed into the far
-    // right of a narrow chart. Setup has its own Fit in the graph header.
-    $('ov-fit').hidden=S.view==='setup';
-    el.style.marginRight=S.view==='setup' ? '' : fitSlot+'px';
+    $('ov-fit').title=S.view==='setup' ? 'Show the whole path graph (F)' :
+      'Fit the whole chart (F). Press Esc to return to the previous range.';
     el.style.top = `${c.offsetTop + c.offsetHeight + 12}px`;
     draw();
   }
@@ -256,7 +254,8 @@
     after.setAttribute('x',clamp(b,0,w));
     after.setAttribute('width',clamp(w-b,0,w));
     const showFrame=a>.5 || b<w-.5;
-    $('ov-fit').disabled=Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
+    // Setup can also return to the graph from its scrolled path editor.
+    $('ov-fit').disabled=setup ? !m?.chart.rects.length : Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
     frame.style.display=showFrame ? '' : 'none';
     if (showFrame) {
       frame.setAttribute('x',Math.max(0,a)+.75);
@@ -268,6 +267,8 @@
 
   X.nav.init = () => {
     canvas = $('overview-canvas');
+    // Keep drag handles reachable at the right edge of narrow charts.
+    $('overview').style.marginRight=fitSlot+'px';
     marker=$('ov-selection'); before=$('ov-before'); after=$('ov-after'); frame=$('ov-window');
     let drag = null;
     const at = (e) => {
