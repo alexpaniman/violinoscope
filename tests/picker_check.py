@@ -280,6 +280,42 @@ async def first_actions(browser,folder,errors):
       };
     }""")
     initial=await page.evaluate('TX.layouts.current()')
+    # Scroll to uncached timings and hold them after the new labels mount.
+    # Checking a path while its times load must preserve focus and selection.
+    await page.click('#v-start-more')
+    await page.wait_for_function('TX.picker.open && !TX.picker.preparing')
+    assert await page.evaluate("""()=>{
+      const list=document.querySelector('#v-add .add-list'), {batch}=TX.tasks, schedule=TX.yieldTask;
+      window.pauseScroll=top=>{
+        TX.tasks.batch=steps=>steps.next();
+        TX.yieldTask=()=>new Promise(resolve=>window.releaseScroll=resolve);
+        try {list.scrollTop=top; list.onscroll();}
+        finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
+      };
+      pauseScroll(9000);
+      window.pendingBox=list.querySelectorAll('.tree-row [data-id]')[7];
+      pendingBox.focus({preventScroll:true});pendingBox.click();
+      return TX.picker.preparing && !list.inert && pendingBox.checked &&
+        list.querySelector('.add-rows[aria-busy=true]') && list.innerText.includes('…');
+    }""")
+    await page.evaluate('releaseScroll()')
+    await page.wait_for_function('!TX.picker.preparing')
+    assert await page.evaluate("""()=>pendingBox===document.activeElement && pendingBox.checked &&
+      !document.querySelector('#v-add .add-list').innerText.includes('…')""")
+    assert await page.evaluate("""()=>{
+      const list=document.querySelector('#v-add .add-list');
+      list.scrollTop+=56;
+      list.onscroll();
+      return !pendingBox.isConnected && document.activeElement.dataset.id===pendingBox.dataset.id &&
+        document.activeElement.checked;
+    }""")
+    await page.evaluate('pauseScroll(14000)')
+    await page.fill('#v-add [data-filter]','A task 0002')
+    await page.wait_for_function('!TX.picker.preparing')
+    await page.evaluate('releaseScroll()')
+    assert await page.locator('#v-add .tree-row .nm').all_text_contents()==['A task 0002']
+    assert '…' not in await page.inner_text('#v-add .picker-pair')
+    await page.keyboard.press('Escape')
     for action in ('cancel','escape','dataset','edit'):
         await page.evaluate('holdSuggestion()')
         assert await page.inner_text('#v-start-main')=='Cancel suggestion'
@@ -539,6 +575,24 @@ async def main():
             added=menu.locator('.tree-row').filter(has=page.get_by_text('Left',exact=True))
             assert await added.locator('.picker-added').inner_text()=='Added'
             assert await added.locator('input').is_checked() and await added.locator('input').is_disabled()
+            # Passing an existing phase must not start a removal calculation.
+            # A settled hover still shows the paths and clears on departure.
+            assert await added.evaluate("""el=>{
+              const author=TX.layout.author, original=author.previewSteps;
+              window.removals=0;
+              author.previewSteps=function*(...args) {
+                if (args[2]) removals++;
+                return yield* original(...args);
+              };
+              el.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+              el.closest('#v-add').dispatchEvent(new PointerEvent('pointerleave'));
+              return !removals;
+            }""")
+            await added.hover()
+            await page.wait_for_function('window.removals && document.querySelector("#v-add .path-match")')
+            assert await page.evaluate('removals')==1
+            await menu.locator('[data-filter]').hover()
+            assert await menu.locator('.path-match').count()==0
             await menu.get_by_role('button', name='Expand Right', exact=True).click()
             await menu.get_by_role('button', name='Expand Shared', exact=True).click()
             assert (await names.all_text_contents())[:4]==['Right','Shared','Beta','Alpha']

@@ -83,7 +83,17 @@
   X.phaseAuthoring = function ({tree,index,plans,analysisCache,msOf,root,label,samples}) {
     const {units,paths,routes,patterns,pickerIndex,observed,durationSteps}=index;
     const {sides,sideUnits,reference,durations}=samples;
-    const previews=new Map(), forests=new Map();
+    const previews=new Map(), forests=new Map(), parentTotals=new Map();
+    // The cohort and measured layout are fixed for this author. Each trial
+    // adjusts its own copy for the patterns that entered or left the parent.
+    function parentWeights(id) {
+      if (id===X.ROOT2) return null;
+      if (!parentTotals.has(id)) {
+        const times=msOf(id);
+        parentTotals.set(id,sides.map(side=>side.reduce((sum,s)=>sum+times[s.i]*s.weight,0)));
+      }
+      return parentTotals.get(id).slice();
+    }
     function availability(present,name) {
       return name===V.GAP ? new Uint8Array(units.length).fill(1) : observed(present);
     }
@@ -119,6 +129,9 @@
           if (mode==='parent' && !projection) scopeTimes ||= patternTimes(main,scopePatterns());
           const times=new Float64Array(units.length), durationsByPattern=durations(main);
           eachPattern(row.route,p=>addPattern(times,durationsByPattern,p));
+          // Keep nearby rows warm without retaining a result for every
+          // path ever scrolled past.
+          if (values.size>=1024) values.delete(values.keys().next().value);
           values.set(key,statistics(parent,times,availability([row.route],row.name),null,mode,stat,scopeTimes));
         }
         return values.get(key);
@@ -253,10 +266,7 @@
         return main ? root : null;
       };
       const amounts = [0, 0];
-      const parentMs = parent === X.ROOT2 ? null : msOf(parent);
-      const denominators = sides.map((samples) =>
-        parentMs ? samples.reduce((sum, s) => sum + parentMs[s.i] * s.weight, 0) : 0,
-      );
+      const denominators=parentWeights(parent);
       const selectedPatterns = [], changedParent = [], returned = new Map();
       const touched=remove ? patterns.keys() : pickerIndex().touched(changed);
       yield;
@@ -268,10 +278,8 @@
         const kept =
           !remove && next !== id && next && patterns.intersects(p,presentSet);
         if (!remove && next===id) selectedPatterns.push(p);
-        if (parentMs && !remove) {
-          const delta=Number(inParent(trial,next))-Number(inParent(tree,previous));
-          if (delta) changedParent.push([p,delta]);
-        }
+        const delta=denominators && !remove ? Number(inParent(trial,next))-Number(inParent(tree,previous)) : 0;
+        if (delta) changedParent.push([p,delta]);
         if (remove && previous!==next && affected.has(previous)) {
           if (!returned.has(next)) returned.set(next,[]);
           returned.get(next).push(p);
@@ -279,8 +287,7 @@
         for (let side = 0; side < 2; side++) {
           const ms = weights[side].duration[p];
           if (!ms) continue;
-          if (parentMs && !remove)
-            denominators[side] += (Number(inParent(trial, next)) - Number(inParent(tree, previous))) * ms;
+          if (delta) denominators[side]+=delta*ms;
           if ((!remove && next === id) || (remove && affected.has(previous))) amounts[side] += ms;
           if (kept) credit(retained, next, side, ms);
           if (previous === next || (remove ? !affected.has(previous) : next !== id)) continue;
@@ -291,6 +298,7 @@
       for (let side = 0; side < 2; side++) {
         const { recorded, total } = weights[side],
           value = amounts[side];
+        const denominator=denominators ? denominators[side] : total;
         const availability = remove ? X.layout.availability(id) : null;
         const observed = remove
           ? sides[side].some((s) => availability[s.i])
@@ -300,9 +308,7 @@
             ? {
                 ms: value,
                 unit: total ? value / total : 0,
-                parent: (parent === X.ROOT2 ? total : denominators[side])
-                  ? value / (parent === X.ROOT2 ? total : denominators[side])
-                  : 0,
+                parent: denominator ? value/denominator : 0,
               }
             : null,
         );

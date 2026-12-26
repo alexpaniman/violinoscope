@@ -26,8 +26,9 @@
     }
     return result.value;
   }
-  // An input may change again before its previous search is ready. Do
-  // small searches inline and let only the current iterator publish.
+  // An input can change while its previous search is running. Stop the
+  // old iterator even if the new one fails in its first batch. A task may
+  // fill independent cells as it goes or publish a complete result.
   function latest(setBusy) {
     let active;
     function cancel() {
@@ -36,13 +37,14 @@
       setBusy(false);
     }
     async function run(steps,publish) {
+      cancel();
       const first=X.tasks.batch(steps);
-      if (first.done) {cancel();publish(first.value);return;}
+      if (first.done) {publish?.(first.value);return;}
       active=steps;
       setBusy(true);
       try {
         const result=await prepare(steps,()=>active!==steps,first);
-        if (active===steps) {cancel();publish(result);}
+        if (active===steps) {cancel();publish?.(result);}
       } finally {
         if (active===steps) cancel();
       }
