@@ -363,7 +363,9 @@ async def run():
                 TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
                 TX.go('setup');
                 if (!TX.setup.preparing || document.querySelector('#setup-loading').hidden) return false;
-                TX.go('spans');
+                // Leave for a synchronous view. Spans also stages a job
+                // on the shared queue when this test forces a yield.
+                TX.go('timeline','chart');
                 if (TX.setup.preparing) return false;
                 TX.go('setup');
                 TX.setRange([0,.001]);

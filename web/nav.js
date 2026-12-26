@@ -264,6 +264,15 @@
     };
     canvas.addEventListener('dblclick', () => { if (S.view==='setup') X.setup.setWindow(0,1); else if (heavy()) X.flame.setHeavyWindow(0, X.flame.heavyExtent(), true); else X.nav.fitAll(); });
     $('ov-nav').addEventListener('click', (e) => { if (e.target.closest('[data-nav]')) {if (S.view==='setup') X.setup.setWindow(0,1); else X.nav.fitAll();} });
-    X.on('chunk', () => { if (timeView()) { model(); changed(); } });
+    // Rebuilding display coordinates touches every unit. Coalesce arrivals
+    // for both time views. The final layout event always paints immediately.
+    let update;
+    X.on('chunk',()=>{
+      if (update || !timeView() || X.layout.ready) return;
+      update=setTimeout(()=>{
+        update=null;
+        if (timeView() && !X.layout.ready) X.render();
+      },250);
+    });
   };
 })();

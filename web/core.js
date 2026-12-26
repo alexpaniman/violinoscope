@@ -185,6 +185,7 @@
     dark: {teal:'#59ada2',violet:'#a08bd9',gold:'#c6a04c',rose:'#d380a3',olive:'#9cb564',cyan:'#72b4ce',mauve:'#b88fbd',coral:'#da9281'}
   };
   X.T = null;
+  let tokenColumns;
   X.tokens = () => {
     const cs = getComputedStyle(document.documentElement);
     const t = {};
@@ -192,6 +193,10 @@
       t[k] = cs.getPropertyValue(`--${k}`).trim();
     }
     t.scheme = cs.getPropertyValue('--scheme').trim() === 'dark' ? 'dark' : 'light';
+    t.flameRoot = cs.getPropertyValue('--flame-root').trim();
+    // Theme identity keys the cached overview. A render that only changes
+    // the viewport or a selection must not repaint every unit in the strip.
+    if (X.T && tokenColumns===data.columns && Object.keys(t).every(k=>t[k]===X.T[k])) return X.T;
     for (const [hue,color] of Object.entries(phasePalette[t.scheme]))
       document.documentElement.style.setProperty('--picker-'+hue,'color-mix(in srgb,'+color+' 52%,var(--surface))');
     const used = new Set([t.left,t.right].map(c=>c.toLowerCase()));
@@ -219,10 +224,10 @@
       t['dataset:'+id]=color; used.add(color);
     }
     t.phasePalette = phasePalette[t.scheme];
-    t.flameRoot = cs.getPropertyValue('--flame-root').trim();
     t.unowned = t.scheme === 'dark' ? '#3a3f47' : '#d9dde3';
     t.cols = data.columns.map(c => t.phasePalette[c.family] || t.unowned);
 
+    tokenColumns=data.columns;
     X.T = t;
     return t;
   };

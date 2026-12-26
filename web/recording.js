@@ -106,6 +106,7 @@
     const u = data.units[unit];
     return chunks.get(u.k)?.trees[unit - starts[u.k]];
   }
+  X.spanCount=unit=>(spanTree(unit)?.rows.length ?? 0)/5;
   const extents = new Array(X.NU);
   X.spanExtent = (unit) => {
     if (extents[unit]) return extents[unit];

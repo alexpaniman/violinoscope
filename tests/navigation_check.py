@@ -153,14 +153,18 @@ async def main():
               const frame=document.querySelector('#ov-window'), after=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
               await after();const [a,b]=TX.nav.win(),n=overviewPaints;
               TX.nav.set(a+.25*(b-a),a+.75*(b-a));await after();
+              TX.render();
               const w=canvas.clientWidth, result=[overviewPaints-n,Number(frame.getAttribute('x')),
                 Number(frame.getAttribute('width')),w];
               const prev=el.style.right;el.style.right='90px';TX.nav.draw();
               result.push(overviewPaints-n);el.style.right=prev;TX.nav.draw();
+              const style=document.documentElement.style, line=style.getPropertyValue('--line');
+              style.setProperty('--line','#abcdef');TX.render();
+              result.push(overviewPaints-n);style.setProperty('--line',line);TX.render();
               TX.nav.set(a,b);await after();return result;
             }""")
-            paints,x,width,full,repaint=mini
-            assert paints==0 and repaint==1 and abs(x-(full*.25+.75))<1e-5 and abs(width-(full*.5-1.5))<1e-5,mini
+            paints,x,width,full,repaint,theme=mini
+            assert (paints,repaint,theme)==(0,1,3) and abs(x-(full*.25+.75))<1e-5 and abs(width-(full*.5-1.5))<1e-5,mini
             for mode, selector in [('chart','#flame-canvas'),('waterfall','#timeline')]:
                 await page.evaluate('m=>TX.go("timeline",m)', mode)
                 full = await page.evaluate('TX.nav.win().slice()')
