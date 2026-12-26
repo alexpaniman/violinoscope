@@ -65,7 +65,7 @@ async def main():
         assert labels and not any(label.startswith('Rest of ') for label in labels)
         measured = await page.evaluate('''() => {
           const d=TX.layout.breakdown(), {parts,args:[mean]}=partsProbe;
-          const ks=parts.flatMap(p=>p.ks),costNode=d.nodes.findIndex(n=>n.label==='Run cost model'),cost=costNode>=0;
+          const ks=parts.flatMap(p=>Array.from(p.ks)),costNode=d.nodes.findIndex(n=>n.label==='Run cost model'),cost=costNode>=0;
           const under=k=>[k,...d.children[k].flatMap(under)];
           const costPeak = cost ? Math.max(...mean.values(under(costNode))) : 0;
           const underCost=k=>{for(;k>=0;k=d.nodes[k].parent)if(k===costNode)return true;return false;};

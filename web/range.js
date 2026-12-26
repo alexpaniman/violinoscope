@@ -265,29 +265,8 @@
   // Label each band in its own branch of the layout. Keep the full partition for hover details.
   function* coarsen(dom,limit) {
     const {nodes, children, tops, none}=dom.breakdown,T=X.T;
-    function under(root) {
-      if (!children[root].length) return root;
-      const ks=[root];
-      for (let j=0; j<ks.length; j++) for (const k of children[ks[j]]) ks.push(k);
-      return ks;
-    }
     const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+nodes[p.node].label
       : p.kind==='own' ? nodes[p.node].label+': own time' : nodes[p.node].label;
-    // Leaves are common and need only their numeric ID. Build the short
-    // label list on hover, without allocating an object for every path.
-    function describe(p,details) {
-      if (p.components) {
-        for (const child of p.components) describe(child,details);
-      } else if (p.kind==='own') {
-        details.push({label:nameOf(p),ks:p.node});
-      } else if (!children[p.node].length) {
-        details.push(p.node);
-      } else {
-        details.push({label:nodes[p.node].label+': own time',ks:p.node});
-        for (const k of children[p.node])
-          details.push(!children[k].length ? k : {label:nodes[k].label,ks:under(k)});
-      }
-    }
     const shown=(yield* X.partitionSteps(dom.mean,children,tops,none,limit)).filter(p=>!p.silent);
     const parts = shown.map((part) => {
       const hue=part.other ? null : X.layout.familyOf(nodes[part.node].id);
@@ -295,9 +274,7 @@
       const fill=X.mix(color,T.surface,part.other ? .6 : .22);
       const path = [];
       if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=nodes[k].parent) path.unshift(nodes[k].label);
-      const details=[];
-      describe(part,details);
-      return {...part, label:nameOf(part), details, path, fill, stroke:color};
+      return {...part, label:nameOf(part), path, fill, stroke:color};
     });
     const series = parts.map(part => dom.mean.values(part.ks));
     const mean = Array.from(dom.grid, (_, j) => Float64Array.from(series, values => values[j]));
@@ -376,15 +353,16 @@
     const details=[];
     let count=0, sum=0;
     for (const item of part.details) {
-      const leaf = typeof item==='number';
-      const value=dom.sourceMean.valueAt(leaf ? item : item.ks,j);
+      const value=dom.sourceMean.valueAt(item,j);
       if (!(value>1e-8)) continue;
       count++;
       sum+=value;
       if (details.length===limit && details[limit-1].value>=value) continue;
       let at=details.length;
       while (at && details[at-1].value<value) at--;
-      details.splice(at,0,{label:leaf ? dom.breakdown.nodes[item].label : item.label, value});
+      const own=typeof item==='number', node=own ? item : item[0];
+      const label=dom.breakdown.nodes[node].label+(own && dom.breakdown.children[node].length ? ': own time' : '');
+      details.splice(at,0,{label,value});
       if (details.length>limit) details.pop();
     }
     const explanation = part.kind === 'own' ? 'Time not covered by child steps or dependency groups in this breakdown.'

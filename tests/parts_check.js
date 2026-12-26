@@ -39,6 +39,23 @@ test('recursive dominant parts conserve the partition',()=>{
   assert.deepEqual(Array.from(out).flatMap(p=>Array.from(p.ks)).sort((a,b)=>a-b),Array.from({length:n+1},(_,k)=>k));
  }
 });
+test('duration details cover each band once and reuse whole subtrees at different sizes',()=>{
+ const children=[[1,2],[4,3],[],[],[5],[],[]], row=[.05,.05,.22,.21,.03,.44,0];
+ const mean=X.partSeries([0],[new Map(row.map((v,k)=>[k,v]))],[0],row.length);
+ const tops=[0];
+ const parts=limit=>Array.from(partition(mean,children,tops,6,limit)).filter(p=>!p.silent);
+ const [whole]=parts(1);
+ assert.deepEqual(Array.from(whole.details,k=>typeof k==='number' ? k : Array.from(k)),[0,[1,4,5,3],2]);
+ const buffer=whole.ks.buffer;
+ assert.ok(buffer);
+ assert.equal(whole.details[1].buffer,buffer);
+ for (const limit of [2,3,7,1,5]) for (const p of parts(limit)) {
+  const ks=Array.from(p.details).flatMap(d=>typeof d==='number' ? [d] : Array.from(d));
+  assert.deepEqual(ks.sort(),Array.from(p.ks).sort());
+  near(p.details.reduce((s,d)=>s+mean.valueAt(d,0),0),mean.values(p.ks)[0]);
+  for (const d of p.details) if (typeof d!=='number') assert.equal(d.buffer,buffer);
+ }
+});
 test('a child significant only in slow compilations gets its own band',()=>{
  // This child is only 38% of its parent across the axis, but crosses 10% of compile time at the slow end.
  const mean=[[.05,.001,.949],[.06,.04,.9],[.06,.11,.83]], children=[[1],[]];
@@ -98,7 +115,7 @@ test('a deep chain of wrappers is traversed without rescoring each subtree',()=>
  const parts=Array.from(partition(mean,children,[0],n+2,10));
  assert.ok(visits<4*n);
  assert.deepEqual(parts.filter(p=>!p.silent).map(p=>p.node),[n,n+1]);
- assert.equal(new Set(parts.flatMap(p=>p.ks)).size,n+3);
+ assert.equal(new Set(parts.flatMap(p=>Array.from(p.ks))).size,n+3);
 });
 test('very wide breakdowns score branches without materializing a curve per leaf',()=>{
  const n=145000, children=Array.from({length:n+2},()=>[]);

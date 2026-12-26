@@ -117,7 +117,7 @@
       if (!(total[j]>0)) return 0;
       let v=0;
       if (typeof ks==='number') v=contribution(ks,j);
-      else for (const k of ks) v+=contribution(k,j);
+      else for (let i=0;i<ks.length;i++) v+=contribution(ks[i],j);
       return Math.max(0,v)/total[j];
     }
     return {length:size, values, score, valueAt};
@@ -131,7 +131,7 @@
     // Each branch occupies one contiguous range. Use explicit exit markers
     // so even a recorded stack deeper than the JS call stack is valid.
     const n=Math.max(children.length,none+1);
-    const order=new Array(n),start=new Uint32Array(n),end=new Uint32Array(n);
+    const order=new Uint32Array(n),start=new Uint32Array(n),end=new Uint32Array(n);
     const stack=roots.slice().reverse();
     let length=0;
     while (stack.length) {
@@ -153,13 +153,15 @@
       for (const value of series) { sum += value; peak = Math.max(peak,value); }
       return {node, kind, ks, score:Math.max(sum/Math.max(1,series.length),peak/2)};
     }
-    function branch(node) {
-      return piece(node,'whole',order.slice(start[node],end[node]));
-    }
+    // Every whole branch, including a child in a tooltip, uses a read-only
+    // view of the same preorder. Never copy a subtree to describe its parent.
+    const under=node=>order.subarray(start[node],end[node]);
+    const branch=node=>piece(node,'whole',under(node));
     function remainder(parent, items) {
       if (items.length === 1) return items[0];
-      const ks=[];
-      for (const item of items) for (const k of item.ks) ks.push(k);
+      const ks=new Uint32Array(items.reduce((n,item)=>n+item.ks.length,0));
+      let offset=0;
+      for (const item of items) {ks.set(item.ks,offset);offset+=item.ks.length;}
       return {...piece(parent,'remainder',ks),components:items,other:parent === null};
     }
     function* split(band) {
@@ -195,6 +197,21 @@
       }
     }
 
+    // A detail is either a single node's own time or a child's complete
+    // branch. Remainders contain only whole branches and own-time pieces.
+    function* detailSteps(part) {
+      const details=[];
+      for (const p of part.components || [part]) {
+        details.push(p.node);
+        if (!(details.length & 8191)) yield;
+        if (p.kind==='whole') for (const k of children[p.node] || []) {
+          details.push(children[k]?.length ? under(k) : k);
+          if (!(details.length & 8191)) yield;
+        }
+      }
+      return details;
+    }
+
     const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
     const first = liveRoots.length ? remainder(null,liveRoots) : null;
     return function* cut(limit) {
@@ -211,7 +228,10 @@
         bands.splice(index,1,...best.pieces);
         yield;
       }
-      return [...bands,...silent.map(p => ({...p,silent:true}))];
+      const result=[];
+      for (const part of bands) result.push({...part,details:yield* detailSteps(part)});
+      for (const part of silent) result.push({...part,silent:true});
+      return result;
     };
   }
   const cuts = new WeakMap();
