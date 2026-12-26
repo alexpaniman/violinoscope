@@ -54,7 +54,7 @@
 
   // Resolve the exclusive winner of every active pattern. Occurrence counts
   // use the actual matching routes, including observations with zero duration.
-  function assign(tree,index,analysis) {
+  function* assign(tree,index,analysis) {
     const {routes,patterns}=index;
     const main=analysis===tree.unit;
     const plan=tree.plan(routes,analysis);
@@ -63,12 +63,14 @@
     const independentPatterns=new Uint8Array(patterns.length);
     const countOwners=new Int32Array(routes.length).fill(-1);
     for (let p=0;p<patterns.length;p++) {
+      if ((p&16383)===0) yield;
       const r=patterns.resolve(plan,p);
       const id=r>=0 ? plan.owners[r] : main ? tree.unit : null;
       if (r>=0 && routes[r].independent) independentPatterns[p]=1;
       ownedPatterns[p]=positions.get(id) ?? -1;
     }
     for (const r of routes) {
+      if ((r.id&16383)===0) yield;
       const id=plan.owners[r.id], n=id && tree.get(id);
       if (n && !(main && r.independent) && (n.sources ? n.sources.includes(r.name) : n.span===r.name))
         countOwners[r.id]=positions.get(id);
@@ -247,7 +249,7 @@
           result={key,...standalone(tree,index,members[0])};
           batch.push(result);
         } else {
-          result={key,...assign(tree,index,id)};
+          result={key,...(yield* assign(tree,index,id))};
           // A projection that gained children needs its first dense plan.
           yield* measure(index,id,id===tree.unit,old?.patternIds ? null : old,result);
         }

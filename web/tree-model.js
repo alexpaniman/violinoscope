@@ -559,15 +559,17 @@
       for (const route of changedRoutes) {
         // Previews only query selected routes. Skip inherited-only rows and
         // obtain their owner from the nearest route with a configured selector.
-        if (previous && !byName.has(route.name)) continue;
+        const selectors=byName.get(route.name);
+        if (previous && !selectors) continue;
         if (scratch) scratch.touched.push(route.id);
         selected[route.id] = 0;
         guards[route.id] = noGuards;
         let parent = route.parent;
         if (previous) while (parent >= 0 && !byName.has(routes[parent].name)) parent = routes[parent].parent;
         const inherited = parent < 0 ? (analysis === this.unit ? root : null) : owners[parent];
+        if (!selectors) {owners[route.id]=inherited;continue;}
         const candidates = [];
-        for (const id of byName.get(route.name) || []) {
+        for (const id of selectors) {
           if (analysis === this.unit && route.independent) continue;
           let eligible = true;
           for (let p = this.parents.get(id); p && p !== ROOT2; p = this.parents.get(p)) {

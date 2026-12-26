@@ -5,14 +5,21 @@
   const inputs=X.meta.report?.inputs || [];
   const key='violinoscope.paths.'+JSON.stringify([location.pathname,X.meta.generated,X.UNIT,inputs.map(i=>i.id).sort()]);
   const dataset=u=>u.ds || u.g;
-  const datasets=[...new Set(X.data.units.map(dataset))];
+  const groups=new Map();
+  for (const u of X.data.units) {
+    const id=dataset(u);
+    if (!groups.has(id)) groups.set(id,new Set());
+    groups.get(id).add(u.g);
+  }
+  const datasets=[...groups.keys()];
+  const isGrouped=id=>groups.get(id)?.size>1;
   // Rule scope follows the dataset assignments even when a duration filter
   // removes every visible unit on one side.
   function scope(roles) {
     const members=[new Set(),new Set()];
-    for (const u of X.data.units) {
-      if (roles[u.g]==='left') members[0].add(dataset(u));
-      if (roles[u.g]==='right') members[1].add(dataset(u));
+    for (const [id,fills] of groups) for (const g of fills) {
+      if (roles[g]==='left') members[0].add(id);
+      if (roles[g]==='right') members[1].add(id);
     }
     return {members,paired:members.every(side=>side.size>0)};
   }
@@ -24,8 +31,10 @@
     if (saved && JSON.stringify(saved.base)===JSON.stringify(initial)) active=projection(saved.rules);
   } catch (_) {}
   function projector(names) {
-    const dictionary=[...names], ids=new Map(names.map((s,i)=>[s,i]));
+    const dictionary=[...names];
+    let ids;
     return {names:dictionary,tree:(tree,plan)=>project(tree,names,name=>{
+      ids ||= new Map(names.map((s,i)=>[s,i]));
       if (!ids.has(name)) {ids.set(name,dictionary.length);dictionary.push(name);}
       return ids.get(name);
     },plan)};
@@ -38,7 +47,7 @@
     let first=true;
     for (const id of datasets) {
       const {only,rules=[]}=Object.hasOwn(config,id) ? config[id] : {};
-      if (only || (!first && rules.length!==changes.size)) return null;
+      if ((only && config[id].subtrees?.length!==0) || (!first && rules.length!==changes.size)) return null;
       const seen=new Set();
       for (const {from,to} of rules) {
         const source=from.at(-1), name=to?.at(-1);
@@ -140,5 +149,5 @@
     } finally {applying=false;}
   }
   X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>active.prepareChunk(k,c),
-    review,scope,presence,apply,datasets,get spec(){return active.spec;}};
+    review,scope,presence,apply,datasets,isGrouped,get spec(){return active.spec;}};
 })();

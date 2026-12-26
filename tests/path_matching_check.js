@@ -60,6 +60,18 @@ assert(!promoted.rows.some(r=>r[0]==='R/Old'));
 const accepted=view({only:true,rules:[skip],admitted:[{from:['R','Old','A'],to:['R','A']}]});
 assert.deepEqual(accepted.rows,[['R',0,100],['R/A',1,10],['R/A',30,4]]);
 assert.throws(()=>compile({rules:[skip,skip]},'R'));
+// A compact filter inherits the mask along the recording. Explicit moves
+// still override it, including under a skipped ancestor.
+const underOld={from:['R','Old'],keep:false};
+const underA={from:['R','Old','A'],keep:true};
+const mask={only:true,subtrees:[underA,underOld]};
+assert.equal(compile({only:true,subtrees:[]},'R'),null);
+assert.deepEqual(view(mask).rows.map(([path])=>path),['R','R/A','R/A','R/Unrelated','R/Other','R/Other/A']);
+assert.deepEqual(view({...mask,rules:[{from:['R','Old','B'],to:['R','Alias']}]}).rows.map(([path])=>path),
+  ['R','R/A','R/Alias','R/A','R/Unrelated','R/Other','R/Other/A']);
+assert.throws(()=>compile({...mask,admitted:[]},'R'));
+assert.throws(()=>compile({subtrees:[underOld]},'R'));
+assert.throws(()=>compile({only:true,subtrees:[underOld,underOld]},'R'));
 
 const movedSkip={...skip,promoteTo:['R','Moved']};
 const moved=view({rules:[movedSkip]});

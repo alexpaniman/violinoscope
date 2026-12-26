@@ -19,7 +19,14 @@ class Reports(unittest.TestCase):
         skip = {'from': ['R', 'wrapper'], 'to': None}
         reports.validate_matching({'main': {'only': True, 'rules': [skip], 'admitted': [rule]}}, {'main'}, 'R')
         reports.validate_matching({'main': {'rules': [dict(skip, promoteTo=['R'])]}}, {'main'}, 'R')
+        boundary = {'from': skip['from'], 'keep': False}
+        reports.validate_matching({'main': {'only': True, 'subtrees': [boundary], 'rules': [skip]}}, {'main'}, 'R')
         for config in ({'other': {}}, {'main': {'rules': [rule, rule]}},
+                       {'main': {'subtrees': []}},
+                       {'main': {'only': True, 'subtrees': [], 'admitted': []}},
+                       {'main': {'only': True, 'subtrees': [boundary, boundary]}},
+                       {'main': {'only': True, 'subtrees': [dict(boundary, keep=1)]}},
+                       {'main': {'only': True, 'subtrees': [dict(boundary, **{'from': ['R']})]}},
                        {'main': {'rules': [dict(skip, promoteTo=[])]}},
                        {'main': {'rules': [dict(skip, promoteTo=['Other'])]}},
                        {'main': {'rules': [dict(rule, promoteTo=['R'])]}},

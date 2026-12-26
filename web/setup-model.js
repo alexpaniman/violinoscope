@@ -80,32 +80,42 @@
   }
   const inside=(path,ancestor)=>path.length>=ancestor.length && ancestor.every((name,i)=>name===path[i]);
   const byDuration=(a,b)=>b.weight-a.weight || a.index-b.index;
-  function graph(review) {
-    const {nodes,find}=review;
+  function* graph(review,suggest) {
+    const {nodes,find,counts}=review,items=[];
     // Keep an entry for a zero-duration observation. Ignore paths that
     // belong only to inactive groups, including their virtual ancestors.
     for (const n of nodes) {
+      if ((n.index&16383)===16383) yield;
       n.weight=n.mask ? Math.max(.001,n.left+n.right) : 0;
       n.bar=null;
+      if (n.depth>0 && n.mask) items.push(n);
     }
     const root=nodes[0];
     let total=0;
     if (root.kids) for (const i of root.kids.values()) total+=nodes[i].weight;
     const order=(a,b)=>nodes[a].name<nodes[b].name ? -1 : nodes[a].name>nodes[b].name ? 1 : 0;
-    const chart=X.flameGeometry.chartTree(nodes,0,i=>nodes[i].weight,1/(total||1),order);
-    for (const bar of chart.rects) bar.node.bar=bar;
-    const items=nodes.filter(n=>n.depth>0 && n.mask);
-    return {nodes,find,chart,items,aliases:review.aliases,totalMs:(root.left+root.right)/1000};
+    const chart=yield* X.flameGeometry.chartSteps(nodes,0,i=>nodes[i].weight,1/(total||1),order);
+    for (let i=0;i<chart.rects.length;i++) {
+      if ((i&16383)===16383) yield;
+      const bar=chart.rects[i];
+      bar.node.bar=bar;
+    }
+    const suggestions=suggest && counts[1] && counts[2] ? yield* possiblePairs(items,counts) : null;
+    return {nodes,find,chart,items,suggestions,aliases:review.aliases,totalMs:(root.left+root.right)/1000};
   }
   // Suggest only one exact name on each side, with no shared or recursive
   // alternatives. The smaller side bounds the scratch space for the join.
-  function possiblePairs(graph,counts) {
-    if (graph.suggestions) return graph.suggestions;
+  function* possiblePairs(items,counts) {
     const candidates=new Map(), pairs=new Map(), sources=[];
     const side=counts[1]<=counts[2] ? 1 : 2;
-    for (const n of graph.items) if (n.mask===side)
-      candidates.set(n.name,candidates.has(n.name) ? null : n);
-    for (const n of graph.items) if (n.mask!==side) {
+    let visited=0;
+    for (const n of items) {
+      if ((++visited&16383)===0) yield;
+      if (n.mask===side) candidates.set(n.name,candidates.has(n.name) ? null : n);
+    }
+    for (const n of items) {
+      if ((++visited&16383)===0) yield;
+      if (n.mask===side) continue;
       const source=candidates.get(n.name);
       if (!source) continue;
       if (n.mask===3 || pairs.has(source)) {
@@ -119,9 +129,8 @@
     }
     // Review by duration on the right, matching the table's sort order.
     // Default to the left path. The reader can reverse the direction.
-    for (const n of graph.items) if (n.mask===2 && pairs.has(n)) sources.push(n);
-    sources.sort(byDuration);
-    return graph.suggestions={pairs,sources};
+    for (const n of pairs.keys()) if (n.mask===2) sources.push(n);
+    return {pairs,sources:X.rows.ordered(sources,byDuration)};
   }
   function chain(a,b) {
     if (!a || !b || a.depth<1 || b.depth<1) return [];
@@ -144,7 +153,7 @@
   // Rules are indexed by their original path. Ordering, omitted defaults
   // and object property order must not turn an unchanged draft into an edit.
   const sameTarget=(a,b)=>a===b || (!!a && !!b &&
-    key(a.to)===key(b.to) && key(a.promoteTo)===key(b.promoteTo));
+    a.keep===b.keep && key(a.to)===key(b.to) && key(a.promoteTo)===key(b.promoteTo));
   function sameSet(a=[],b=[]) {
     if (a===b) return true;
     if (a.length!==b.length) return false;
@@ -164,7 +173,8 @@
         if (row.changed) edits.push(row);
       }
       for (const before of previous.values()) edits.push({id,before,changed:true});
-      if (!!current.only!==!!old.only || (current.only && !sameSet(current.admitted,old.admitted)))
+      if (!!current.only!==!!old.only || (current.only && (!!current.subtrees!==!!old.subtrees ||
+          !sameSet(current.subtrees || current.admitted,old.subtrees || old.admitted))))
         edits.push({id,filter:current.only ? (old.only ? 'updated' : 'enabled') : 'disabled',changed:true});
       if (edits.length>start) counts.set(id,edits.length-start);
     }
@@ -205,19 +215,17 @@
         else admitted.set(k,record);
       }
       const value={...spec,rules:[...rules.values()]};
-      if (spec.only) value.admitted=[...admitted.values()];
+      if (spec.only && !spec.subtrees) value.admitted=[...admitted.values()];
       next=put(next,id,value);
     }
     return next;
   }
-  function strict(config,id,only,roles) {
-    const spec={...configFor(config,id),only};delete spec.admitted;
-    if (only) {
-      const r=X.alignment.review({...config,[id]:{...spec,only:false}},roles);
-      spec.admitted=[...(r.paths.get(id)?.values() || [])].filter(row=>row.source.depth>0 && row.dest?.mask===3 && !row.rule)
-        .map(row=>({from:row.from,to:row.to}));
-    }
+  function strict(config,id,only,review) {
+    const spec={...configFor(config,id),only};
+    delete spec.admitted;
+    delete spec.subtrees;
+    if (only) Object.assign(spec,review.paths.get(id).matchedFilter());
     return put(config,id,spec);
   }
-  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,possiblePairs,move,strict,configFor,put,compare};
+  X.setupModel={graph,byDuration,display,caption,parsePath,matching,search,presence,chain,canMerge,move,strict,configFor,put,compare};
 })();

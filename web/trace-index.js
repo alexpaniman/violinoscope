@@ -223,6 +223,39 @@
       return {ids:Int32Array.from(ids), cnt:Int32Array.from(cnt), flows:flows && Int32Array.from(flows),
         dur:total, self:Float64Array.from(self), mainUs:plain ? total : Float64Array.from(mainUs)};
     }
+    // Applying a path rule often leaves most recordings untouched. A
+    // nested flow identifies the original row order, parents and clocks.
+    // Verify every name too, since an alias can share those same clocks.
+    // Reuse only the numeric totals. All IDs belong to the new index.
+    function reuseFrom(previous) {
+      const pathIds=new Int32Array(previous.paths.length).fill(-1);
+      const routeIds=new Int32Array(previous.routes.length);
+      const routeNames=previous.routes.map(r=>r.name);
+      return (i,tree,names)=>{
+        const u=previous.units[i], flow=u.nestedFlow;
+        if (!flow || tree.derived || X.traceFlows(tree)!==flow) return false;
+        const rows=tree.rows;
+        for (let r=0;r<u.rowRoute.length;r++)
+          if (routeNames[u.rowRoute[r]]!==names[rows[5*r]]) return false;
+        const ids=new Int32Array(u.ids.length);
+        for (let j=0;j<ids.length;j++) {
+          const old=u.ids[j];
+          if (pathIds[old]<0) {
+            const {name,parent,mainRoute}=previous.paths[old];
+            const p=parent<0 ? -1 : pathIds[parent];
+            const id=pathIds[old]=intern(name,p);
+            paths[id].independent=false;
+            routeIds[mainRoute]=paths[id].mainRoute ??= routeFor(id,p<0 ? -1 : paths[p].mainRoute,false);
+          }
+          ids[j]=pathIds[old];
+        }
+        const rowRoute=new Int32Array(u.rowRoute.length);
+        for (let r=0;r<rowRoute.length;r++) rowRoute[r]=routeIds[u.rowRoute[r]];
+        const slices=stackSlices(rows,flow,rowRoute,routeFor(-1,rowRoute[0],false));
+        units[i]={...u,ids,rowRoute,slices,projectionSlices:slices};
+        return true;
+      };
+    }
     function add(i, tree, names) {
       const flow = X.traceFlows(tree), rows = tree.rows, n = rows.length/5;
       if (rows[2]!==0) throw Error('A unit must start at zero on its own clock.');
@@ -415,7 +448,7 @@
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants});
-    return {add, finish, relabel, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
+    return {add, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, pathKey, preparePresence, observed,
       eachRoute, eachDuration, eachJointDuration};
   };

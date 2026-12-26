@@ -55,13 +55,15 @@
   }
   // Allocate each bar once and sort on its measured weight. The preorder
   // keeps children together for the ownership strip, including deep stacks.
-  function chartTree(nodes, root, weight, scale, tieBreak) {
+  function* chartSteps(nodes, root, weight, scale, tieBreak) {
     const rects=[],levels=[];
     let width=0;
     const bar=(k,w)=>({x0:0,x1:Infinity,k,w,node:nodes[k],depth:nodes[k].depth});
     const order=(a,b)=>b.w-a.w || (tieBreak ? tieBreak(a.k,b.k) : 0);
     const stack=[bar(root,0)], scales=[scale];
+    let visited=0;
     while (stack.length) {
+      if ((++visited&16383)===0) yield;
       const current=stack.pop(), sc=scales.pop(), {x0,x1,w,node,depth}=current;
       if (depth>=0) {
         rects.push(current);
@@ -69,6 +71,16 @@
         width=Math.max(width,x1);
       }
       if (!node.kids?.size && !node.kids?.length) continue;
+      if (node.kids.length===1) {
+        const k=node.kids[0], value=weight(k);
+        if (!(value>0)) continue;
+        const child=bar(k,value);
+        child.x0=x0;
+        child.x1=depth>=0 && value>=w ? x1 : Math.min(x1,x0+value*sc);
+        stack.push(child);
+        scales.push(depth>=0 && value>w ? sc*(w/value) : sc);
+        continue;
+      }
       const children=[];
       let sum=0;
       for (const k of node.kids.values()) {
@@ -89,6 +101,7 @@
     }
     return {rects,levels,maxDepth:levels.length-1,width};
   }
+  const chartTree=(...args)=>window.TX.tasks.finish(chartSteps(...args));
 
   // Siblings never overlap in a merged graph. The original geometry stays
   // available for hit testing, including frames smaller than one pixel.
@@ -196,5 +209,5 @@
     }
   }
 
-  window.TX.flameGeometry = {sampleIndex,sampleRows,chartTree,frameAt,pixelRow,phaseStrip,visitStrip};
+  window.TX.flameGeometry = {sampleIndex,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
 })();

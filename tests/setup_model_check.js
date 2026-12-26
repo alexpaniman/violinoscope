@@ -32,7 +32,10 @@ Object.assign(X,{NU:units.length,data:{units},meta:{chunk:units.length},recorded
 const skip={from:['Request','Wrapper'],to:null};
 const move={from:['Request','Old'],to:['Request','Wrapper','SQL']};
 const strict={only:true,admitted:[{from:['Request','Parse'],to:['Request','Parse']}]};
+const filter={only:true,subtrees:[{from:['Request','Wrapper'],keep:false},
+  {from:['Request','Wrapper','SQL'],keep:true}]};
 const configs=[{},{First:{rules:[skip]}},{Second:{rules:[move]}},{First:{rules:[skip]},Second:strict},
+  {First:filter},{First:{...filter,rules:[{from:['Request','Wrapper','Parse'],to:['Request','Parse']}]},Second:{rules:[move]}},
   {First:{rules:[{...skip,promoteTo:['Request','Moved']}]},Second:{rules:[move]}}];
 let checked=0;
 for (const sparse of [false,true]) for (const imported of [false,true]) {
@@ -44,6 +47,16 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
     for (const role of ['left','right','off']) {
       roles.a=role;
       const seen=review(config,roles,range), expected=new Map();
+      if (!range && !config.First?.only && seen.paired) {
+        const grouped=M.strict(config,'First',true,seen);
+        const admitted=Array.from(seen.paths.get('First').values())
+          .filter(row=>row.source.depth>0 && row.dest?.mask===3 && !row.rule)
+          .map(({from,to})=>({from,to}));
+        const literal={...config,First:{...config.First,only:true,admitted}};
+        const projectPaths=spec=>Array.from(review(spec,roles).paths.get('First').values(),row=>row.to);
+        assert.deepEqual(projectPaths(grouped),projectPaths(literal));
+        assert.equal(M.compare(config,M.strict(grouped,'First',false)).edits.length,0);
+      }
       for (const [i,u] of units.entries()) {
         if (range && (u.ms<range[0] || u.ms>range[1])) continue;
         const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
@@ -66,7 +79,7 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
         assert.equal(seen.find(['Request','Zero']).left,0);
       }
       if (!range && config.Second?.rules && role==='left') {
-        const graph=M.graph(seen), hit=M.search(graph,'Request / Old / Leaf').exact;
+        const graph=X.tasks.finish(M.graph(seen)), hit=M.search(graph,'Request / Old / Leaf').exact;
         assert.equal(M.display(hit.path),'Request / Wrapper / SQL / Leaf');
         assert.equal(hit.mask,config.First ? 2 : 3);
       }

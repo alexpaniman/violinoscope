@@ -124,6 +124,49 @@ async def download_cases(browser, folder, errors):
     await page.close()
 
 
+async def grouped_cases(browser, folder, errors):
+    """Compare two fills from one dataset and reopen its compact path filter."""
+    data=folder/'groups.jsonl'
+    rnd=random.Random(926)
+    with data.open('w') as stream:
+        for i,group in enumerate(['Stable','Preview']):
+            t=Trace(rnd,i)
+            unit=t.span('Request','',0,2000000,{'version':group})
+            t.span('Common',unit,0,500000)
+            other=t.span(group+' work',unit,500000,2000000)
+            for j in range(60):
+                t.span('Child '+str(j),other,500000+1000*j,501000+1000*j)
+            stream.writelines(json.dumps(s)+'\n' for s in t.spans)
+    target=folder/'groups.html'
+    subprocess.run([sys.executable,str(ROOT/'violinoscope.py'),'Build='+str(data),'--unit','Request',
+                    '--group-by','attr:version','--left','Stable','--right','Preview','-o',str(target)],
+                   check=True,capture_output=True)
+    p=await opened(browser,target.as_uri(),errors)
+    await p.click('#open-setup')
+    assert await p.locator('.setup-key b').all_text_contents()==['Stable','Preview']
+    assert (await p.locator('#setup-columns > span').all_text_contents())[1:]==['Stable','Preview']
+    await p.fill('#setup-find','Request / Common')
+    assert await p.inner_text('.setup-sources')=='Applies to all groups in Build'
+    await p.click('#setup-limits summary')
+    await p.check('#setup-limits input')
+    await p.click('#setup-apply')
+    await p.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    assert await p.evaluate('TX.alignment.spec.Build.subtrees.length')==2
+    assert await p.evaluate('TX.layout.pathCount')==2
+    saved=folder/'filtered.html'
+    saved.write_text(await p.evaluate('async()=>(await TX.download.build()).text()'))
+    await p.close()
+    p=await opened(browser,saved.as_uri(),errors)
+    assert await p.evaluate('TX.layout.pathCount')==2
+    await p.click('#open-setup')
+    await p.click('#setup-limits summary')
+    await p.uncheck('#setup-limits input')
+    await p.click('#setup-apply')
+    await p.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    assert await p.evaluate('TX.layout.pathCount')==124
+    await p.close()
+
+
 async def scale_cases(browser, folder, errors):
     """Tiny siblings, deep recursion, multiple chunks, and many imported rules."""
     datasets = ['Baseline with a deliberately long label', 'Candidate with a deliberately long label']
@@ -614,6 +657,7 @@ async def run():
             assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
             await rename_cases(browser, folder, errors)
             await download_cases(browser, folder, errors)
+            await grouped_cases(browser, folder, errors)
             await scale_cases(browser, folder, errors)
             assert not errors,errors
             await browser.close()

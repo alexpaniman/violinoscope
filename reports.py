@@ -23,11 +23,30 @@ VIEW_SIDES = ('left', 'right', 'markers', 'leftOutlines', 'rightOutlines')
 
 
 def validate_matching(config, datasets, unit):
+    def path_key(path, minimum=2):
+        if (not isinstance(path, list) or len(path) < minimum or path[0] != unit or
+                not all(isinstance(s, str) and s.strip() for s in path)):
+            raise ValueError('Each path must start at the report unit and end at a span')
+        return tuple(path)
+
     if not isinstance(config, dict) or set(config) - datasets:
         raise ValueError('Path matches must use a declared dataset')
     for spec in config.values():
-        if not isinstance(spec, dict) or set(spec) - {'only', 'rules', 'admitted'} or not isinstance(spec.get('only', False), bool):
+        if (not isinstance(spec, dict) or set(spec) - {'only', 'rules', 'admitted', 'subtrees'}
+                or not isinstance(spec.get('only', False), bool)):
             raise ValueError('Invalid path matching options')
+        if 'subtrees' in spec:
+            if not spec.get('only') or 'admitted' in spec or not isinstance(spec['subtrees'], list):
+                raise ValueError('Choose a single format for the matched path filter')
+            boundaries = set()
+            for entry in spec['subtrees']:
+                if (not isinstance(entry, dict) or set(entry) != {'from', 'keep'}
+                        or not isinstance(entry['keep'], bool)):
+                    raise ValueError('Each matched subtree needs a path and a boolean keep value')
+                path = path_key(entry['from'])
+                if path in boundaries:
+                    raise ValueError('Duplicate matched subtree')
+                boundaries.add(path)
         rules = spec.get('rules', [])
         admitted = spec.get('admitted', [])
         if not isinstance(rules, list) or not isinstance(admitted, list):
@@ -38,14 +57,11 @@ def validate_matching(config, datasets, unit):
                 raise ValueError('Each match needs a recorded and a shared path')
             if 'promoteTo' in rule and rule['to'] is not None:
                 raise ValueError('Only a skipped span can specify a parent for its children')
-            for field, path in rule.items():
-                if field == 'to' and path is None:
-                    continue
-                minimum = 1 if field == 'promoteTo' else 2
-                if (not isinstance(path, list) or len(path) < minimum or path[0] != unit or
-                        not all(isinstance(s, str) and s.strip() for s in path)):
-                    raise ValueError('Each path must start at the report unit and end at a span')
-            source = tuple(rule['from'])
+            if rule['to'] is not None:
+                path_key(rule['to'])
+            if 'promoteTo' in rule:
+                path_key(rule['promoteTo'], 1)
+            source = path_key(rule['from'])
             if source in seen:
                 raise ValueError('A recorded path has two destinations')
             seen.add(source)

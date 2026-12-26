@@ -44,6 +44,33 @@ function malloc() {
     [0, -1, 0, 130000, 0, 1, 0, 0, 100000, 0, 2, 1, 10000, 10000, 0, 3, 0, 100000, 30000, 0, 2, 3, 100000, 20000, 0],
   );
 }
+test('a staged index shares unchanged clocks and totals but owns its new IDs',()=>{
+  const {X}=fixture();
+  const names=['Compile','Read','Parse','Loop','Later'];
+  const trees=[
+    {rows:[0,-1,0,20,0,1,0,0,20,0]},
+    {rows:[0,-1,0,20,0,2,0,0,17,0,3,1,1,4,0,3,1,6,2,0,1,0,19,0,0]},
+    {rows:[0,-1,0,20,0,4,0,1,8,1]},
+    {rows:[0,-1,0,20,0,1,0,8,5,0]},
+  ];
+  const prior=X.traceIndex(trees.length);
+  trees.forEach((tree,i)=>prior.add(i,tree,names));
+  prior.finish();
+  const current=X.traceIndex(trees.length), copy=current.reuseFrom(prior);
+  const fresh=X.traceIndex(trees.length);
+  trees[0]={rows:[0,-1,0,20,0,4,0,5,7,0,4,1,6,2,0]};
+  trees.forEach((tree,i)=>{
+    const labels=i===3 ? ['Compile','Renamed'] : names;
+    const reused=copy(i,tree,labels);
+    assert.equal(reused,i===1);
+    if (!reused) current.add(i,tree,labels);
+    fresh.add(i,tree,labels);
+  });
+  current.finish();fresh.finish();
+  for (const key of ['paths','routes','units','routesByName']) assert.deepEqual(current[key],fresh[key]);
+  assert.notDeepEqual(current.units[1].ids,prior.units[1].ids);
+  for (const key of ['cnt','dur','self','mainUs']) assert.equal(current.units[1][key],prior.units[1][key]);
+});
 test('layout edits never change recorded unit fields', () => {
   const {T,X}=fixture();
   const unit=X.data.units[0];

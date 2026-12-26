@@ -63,11 +63,16 @@
     if (model===graph) return;
     model=graph;choose=onChoose;
     items=graph.items;
-    const names=review.members.map(s=>[...s].map(X.groupName).join(', '));
+    // The groups on the two sides can come from the same input dataset.
+    // Show the actual fill names here and the rule's input in the editor.
+    const visible=X.unitsInView(true).groups;
+    const sides=['left','right'].map(side=>X.data.groups.filter(g=>visible.has(g.id) && X.S.side[g.id]===side));
+    const names=sides.map(groups=>groups.map(g=>X.groupName(g.id)).join(', '));
+    const titles=sides.map((groups,i)=>groups.length===1 ? names[i] : presence[i+1]);
     const legend=[];
     for (let side=0;side<2;side++) if (names[side]) {
       const count=review.counts[side+1];
-      const label=review.members[side].size===1 ? names[side] : presence[side+1];
+      const label=titles[side];
       legend.push('<span data-fill="'+(side+1)+'" title="'+esc(presence[side+1]+' · '+names[side])+'"><b>'+esc(label)+'</b>'+
         (review.paired?' only':'')+' <strong>'+X.fmtInt(count)+'</strong></span>');
     }
@@ -78,7 +83,7 @@
     $('setup-title').textContent=review.paired?'Match span paths':'Edit span paths';
     $('setup-paths').parentElement.dataset.sides=names[0] ? names[1] ? 'both' : 'left' : 'right';
     $('setup-columns').innerHTML='<span>Paths <span id="setup-count"></span> · Total duration ↓</span>'+
-      names.map((name,i)=>'<span title="'+esc(name)+'">'+esc(name ? review.members[i].size===1 ? name : presence[i+1] : '–')+'</span>').join('');
+      names.map((name,i)=>'<span title="'+esc(name)+'">'+esc(name ? titles[i] : '–')+'</span>').join('');
     $('setup-filters').hidden=!review.paired;
     unmatched.textContent='Unmatched '+X.fmtInt(review.unmatched);
     all.textContent='All paths '+X.fmtInt(items.length);

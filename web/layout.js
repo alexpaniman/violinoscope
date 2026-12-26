@@ -1,10 +1,11 @@
-(function install(history) {
+(function install(history,previous) {
   'use strict';
   const X = window.TX,
     data = X.data,
     meta = X.meta;
   const V = window.ViolinTree;
   const index = history?.index || X.traceIndex(X.NU);
+  let reuse=previous && index.reuseFrom(previous);
   const {paths, routes, units, patterns, variants, routesByName, derivedRoutes, observed} = index;
   const preview = X.selectorPreview(index);
   let indexed = history?.index ? X.NU : 0, ready = false, resumed = false, starting;
@@ -18,14 +19,15 @@
     let deadline = typeof performance!=='undefined' && performance.now() + 12;
     for (let i = first; i < last; i++) {
       if (units[i]) continue;
-      index.add(i,chunk.trees[i-first],chunk.names);
+      const tree=chunk.trees[i-first];
+      if (!reuse?.(i,tree,chunk.names)) index.add(i,tree,chunk.names);
       indexed++;
       if (deadline && performance.now() >= deadline) {
         await X.yieldTask();
         deadline = performance.now() + 12;
       }
     }
-    if (indexed===X.NU) index.finish();
+    if (indexed===X.NU) {reuse=null;index.finish();}
     if (!history && indexed===X.NU && !ready) {
       starting ||= X.tasks.prepare(start());
       try { await starting; } finally { starting=null; }
@@ -272,19 +274,21 @@
     return impactCache.get(ms);
   }
   const familyOf = id => families.get(isRest(id) ? id.slice(6) : id);
-  function apply() {
-    X.tasks.finish(recompute());
+  // Phase preparation touches only this layout's private state. A staged
+  // recording can yield here without leaking its new columns to any view.
+  function* prepare() {
+    yield* recompute();
     const {cols,N1} = displayColumns();
-    data.columns = cols;
     families = X.phaseFamilies([...tree.state.main.children,...tree.state.projections],impact);
     for (const c of cols) c.family = familyOf(c.id);
-    data.partition = [...cols.slice(0,N1).map(c => c.label), 'Under no violin'];
-    data.measuredColumns = cols.map(c=>nodeData(c.id));
+    const partition = [...cols.slice(0,N1).map(c => c.label), 'Under no violin'];
+    const measuredColumns = cols.map(c=>nodeData(c.id));
     const at = new Map(cols.map((c,k)=>[c.id,k]));
     visibleRouteOwners = new Int32Array(routes.length).fill(-1);
     visiblePathOwners = new Int32Array(paths.length).fill(-1);
     const main = plans.get(rootKey());
     for (const r of routes) {
+      if ((r.id&16383)===0) yield;
       let id = main.owners[r.id];
       while (id && !at.has(id)) id = modelParent(id);
       const k = at.get(id) ?? -1;
@@ -297,6 +301,10 @@
       return at.get(id) ?? -1;
     }
     colors=X.phaseColors({units,routes,patterns,mainId:rootKey(),analyses:analysisCache,visible:visibleOwner});
+    return {columns:cols,partition,measuredColumns};
+  }
+  function apply(prepared=X.tasks.finish(prepare())) {
+    Object.assign(data,prepared);
     version++;
     // A previous picker scope closes over its measurements, including all
     // assigned intervals. An edit invalidates it even if no picker reopens.
@@ -326,36 +334,38 @@
   let recovery = '';
   function* start() {
     if (!meta.unit) X.UNIT = paths[0].name;
-    let own = null;
+    let own = null, prepared;
     try {
       own = JSON.parse(localStorage.getItem(storeKey()) || 'null');
     } catch (_) {}
     resumed = !meta.report && !!own?.layout && own.base === (saved()?.saved || null);
     if (resumed) {
-      try { load(own.layout); yield* recompute(); }
+      try { load(own.layout); prepared=yield* prepare(); }
       catch (_) { resumed = false; }
     }
     if (!resumed) try {
       load(saved()?.layout);
-      yield* recompute();
+      prepared=yield* prepare();
     } catch (error) {
       // A structurally valid saved layout can still conflict on this recording.
       // Keep that preset intact and open a separate, usable empty layout.
       resumed = false;
       recovery = error.message;
       fresh();
+      prepared=yield* prepare();
     }
     ready = true;
-    apply();
+    apply(prepared);
   }
   async function commit(publish) {
     if (!history || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
     // Users may continue editing during preparation. Recheck the revision
     // before publishing, so a late edit or undo cannot be overwritten.
+    let prepared;
     for (;;) {
       const current=X.layout.version;
       tree=new V.Tree(rootKey(),paths,X.layout.state());
-      await X.tasks.prepare(recompute());
+      prepared=await X.tasks.prepare(prepare());
       if (X.layout.version===current) break;
     }
     version = X.layout.version;
@@ -363,7 +373,7 @@
     publish();
     ready = true;
     X.layout = layout;
-    apply();
+    apply(prepared);
   }
   const {past, future} = history || {past:[], future:[]};
   // Factor changes participate in the same undo sequence, but do not
@@ -487,7 +497,7 @@
   const layout = {
     indexChunk, includesDerived, partitionOf,
     rebuild(aliases) {
-      if (!aliases) return install({past,future});
+      if (!aliases) return install({past,future},index);
       const renamed=index.relabel(aliases);
       return renamed && install({past,future,index:renamed});
     },

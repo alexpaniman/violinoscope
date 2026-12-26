@@ -39,7 +39,7 @@
   function* previewSteps() {
     const review=yield* X.alignment.review.steps(draft,X.S.side,X.S.range);
     yield;
-    return {review,graph:M.graph(review)};
+    return {review,graph:yield* M.graph(review,!X.S.range)};
   }
   // The iterator identifies the exact draft, range and dataset selection.
   // Leaving Setup or changing any of them invalidates its remaining work.
@@ -101,7 +101,9 @@
     note('Updating all report views…');
     try {
       await X.alignment.apply(draft,note);
-      saved=draft;dirty=false;delta=committed=listed=null;note('Rules applied. Timeline keeps the original calls.');
+      saved=draft;dirty=false;delta=listed=null;
+      committed=review && {shared:review.shared,unmatched:review.unmatched};
+      note('Rules applied. Timeline keeps the original calls.');
       return true;
     } catch (e) {note(e.message);return false;}
     finally {busy=false;status();if (X.S.view==='setup') render();}
@@ -178,8 +180,10 @@
     $('setup-datasets').hidden=!!n || review.paired || (!canChoose && graph.chart.rects.length>0);
     $('setup-datasets').textContent=filteredSide?'Clear time range':'Choose datasets…';
     if (n) {
+      const grouped=n.datasets.some(X.alignment.isGrouped);
+      const applied=(grouped?'Applies to all groups in ':'Applies to ')+n.datasets.map(X.groupName).join(', ');
       selected.innerHTML='<span class="setup-full" title="'+esc(display(n.path))+'">'+esc(caption(n.path.slice(0,-1)))+' / <strong>'+esc(n.name)+'</strong></span>'+
-        '<span class="setup-sources">Applies to '+esc([...n.datasets].map(X.groupName).join(', '))+'</span>';
+        '<span class="setup-sources">'+esc(applied)+'</span>';
       const names=selected.firstElementChild;
       names.scrollTop=names.scrollHeight;
       help.textContent=extend ? 'Select an ancestor or descendant in the chart to move the end of the chain.' :
@@ -191,17 +195,17 @@
           (Object.keys(draft).length ? 'No child spans remain in this preview. Review the rules below to restore paths.' :
             'Only the unit itself was recorded. There are no child paths to edit.') :
         review.paired ?
-        (review.unmatched ? 'Unmatched paths appear on one side. Merge paths that describe the same work, or skip a wrapper to compare its children. Other paths can stay unmatched.' :
+        (review.unmatched ? 'Unmatched paths appear on one side. Select a bar or row to merge equivalent paths or skip a wrapper. Matching is optional.' :
           'Every path is shared. Select a path to rename it or skip a wrapper on both sides.') :
         graph.chart.rects.length ? 'Select a path to rename it, change its location or skip a wrapper.' :
         X.S.range ? 'The current duration filter hides all paths.' : 'No dataset is assigned to the left or right side.';
       help.textContent=!graph.items.length || filteredSide ? '' : review.paired ?
-        (matchMedia('(pointer:coarse)').matches ? 'Use Merge into to pick a destination.' :
-          'You can also drag to a different color. Shift-click to select a chain.') :
+        (matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
+          'Drag a bar onto another color to merge. Shift-click to select a chain.') :
         canChoose ? 'Choose a left and a right dataset to compare paths.' : '';
     }
     const match=$('setup-match'), start=$('setup-review');
-    const suggestions=!X.S.range && review.counts[1] && review.counts[2] ? M.possiblePairs(graph,review.counts) : null;
+    const suggestions=graph.suggestions;
     const sources=suggestions?.sources, count=sources?.length || 0;
     start.hidden=!!n || !count;
     start.disabled=busy;
@@ -209,7 +213,7 @@
     const target=selection.length===1 && !extend && suggestions?.pairs.get(n);
     match.hidden=!target;
     if (target) {
-      match.querySelector('p').textContent='Same name in '+[...target.datasets].map(X.groupName).join(', ')+'. Check that the work is the same.';
+      match.querySelector('p').textContent='Same name on the '+(target.mask===1?'left':'right')+'. Check that the work is the same.';
       match.querySelector('strong').textContent=caption(target.path);
       match.title=display(target.path);
       $('setup-next').hidden=count<2;
@@ -244,6 +248,9 @@
   }
   function render() {
     $('setup').style.top=X.contentTop()+'px';
+    // Publishing the new recording emits a layout update. The same turn
+    // finishes Apply and refreshes the editor with its committed counts.
+    if (busy && X.alignment.spec!==saved) return;
     if (!model()) return;
     const restore=restoring;
     if (restore) {
@@ -402,13 +409,13 @@
       if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
       else $('comparison-presets').click();
     };
-    $('setup-review').onclick=()=>reviewPair(graph.suggestions.sources[0]);
+    $('setup-review').onclick=()=>reviewPair(graph.suggestions.sources.at(0));
     $('setup-use-match').onclick=()=>translate(graph.suggestions.pairs.get(leaf()).path);
     $('setup-reverse').onclick=()=>reviewPair(graph.suggestions.pairs.get(leaf()));
     $('setup-next').onclick=()=>{
       const {pairs,sources}=graph.suggestions;
       const source=leaf().mask===2 ? leaf() : pairs.get(leaf());
-      reviewPair(sources[(sources.indexOf(source)+1)%sources.length]);
+      reviewPair(sources.at((sources.indexOf(source)+1)%sources.length));
     };
     $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
     $('setup-rename').onclick=rename;
@@ -442,7 +449,8 @@
     };
     $('setup-limits').onchange=e=>{
       const el=e.target;if (!el.matches('input') || busy) return;
-      stage(M.strict(draft,el.dataset.id,el.checked,X.S.side),null,'Path filter changed.');
+      const all=el.checked && X.S.range ? X.alignment.review(draft,X.S.side) : review;
+      stage(M.strict(draft,el.dataset.id,el.checked,all),null,'Path filter changed.');
     };
   }
   X.setup={init,render,status,model,setWindow,window:()=>win,drawMini,key:keydown,apply,

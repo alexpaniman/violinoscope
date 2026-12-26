@@ -2,28 +2,76 @@
 (function () {
   'use strict';
   function trie() { return {children:new Map(),target:null}; }
-  function compile(spec,unit) {
-    if (!spec || (!spec.only && !spec.rules?.length)) return null;
+  // Both the draft and the applied projection walk this trie. Explicit
+  // translations take precedence over the inherited subtree filter.
+  const excluded={keep:false};
+  const omit=rule=>rule?.skip || (rule?.keep===false && !rule.target);
+  function match(parent,name) {
+    return parent?.children?.get(name) ?? (parent?.keep===false ? excluded : undefined);
+  }
+  function rulesFor(spec,unit) {
+    if (!spec) return null;
+    if (spec.subtrees!==undefined && (!spec.only || spec.admitted!==undefined || !Array.isArray(spec.subtrees)))
+      throw Error('Choose a single format for the matched path filter.');
+    if (!spec.only && !spec.rules?.length) return null;
     const root=trie();
-    let changesPaths=false;
-    const rules=[...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])];
-    for (const {from,to,promoteTo} of rules) {
-      const valid=(p,min=2)=>Array.isArray(p) && p.length>=min && p[0]===unit &&
-        p.every(name=>typeof name==='string' && name.trim());
-      if (!valid(from) || (to!==null && !valid(to))) throw Error('Each path must start at the unit and end at a span.');
-      if (promoteTo!==undefined && (to!==null || !valid(promoteTo,1))) throw Error('Only a skipped span can specify a parent for its children.');
+    const valid=(p,min=2)=>Array.isArray(p) && p.length>=min && p[0]===unit &&
+      p.every(name=>typeof name==='string' && name.trim());
+    const nodes=[root];
+    function source(from) {
+      if (!valid(from)) throw Error('Each path must start at the unit and end at a span.');
       let n=root;
       for (const name of from) {
-        if (!n.children.has(name)) n.children.set(name,trie());
+        if (!n.children.has(name)) {
+          const child=trie();
+          n.children.set(name,child);
+          nodes.push(child);
+        }
         n=n.children.get(name);
       }
-      if (n.target || n.skip) throw Error('A recorded path has two destinations.');
+      return n;
+    }
+    // An explicit admission list starts closed. An inherited filter starts
+    // open at the unit and changes only at the given recorded paths.
+    const branches=spec.only && spec.subtrees;
+    root.keep=!spec.only || !!branches;
+    for (const {from,keep} of branches || []) {
+      const n=source(from);
+      if (typeof keep!=='boolean' || n.keep!==undefined) throw Error('Invalid matched subtree.');
+      n.keep=keep;
+    }
+    let changesPaths=!root.keep || !!branches?.length;
+    const rules=[...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])];
+    for (const rule of rules) {
+      const {from,to,promoteTo}=rule, n=source(from);
+      if (to!==null && !valid(to)) throw Error('Each path must start at the unit and end at a span.');
+      if (promoteTo!==undefined && (to!==null || !valid(promoteTo,1))) throw Error('Only a skipped span can specify a parent for its children.');
+      if (n.rule) throw Error('A recorded path has two destinations.');
+      n.rule=rule;
       n.target=to;
       n.skip=to===null;
       n.promoteTo=promoteTo;
       changesPaths ||= to===null || from.length!==to.length || from.some((s,i)=>s!==to[i]);
     }
-    return changesPaths || spec.only ? {root,only:!!spec.only} : null;
+    for (const n of nodes) for (const c of n.children.values()) c.keep ??= n.keep;
+    // Whether the target introduces a different parent depends only on
+    // this exact recorded path. Resolve it once, including ancestor skips
+    // and renames. A moved ancestor also forces the occurrence slow path.
+    for (const n of nodes) if (n.rule && (n.target || n.promoteTo)) {
+      const {from}=n.rule, target=n.target || n.promoteTo;
+      let ancestor=root, j=0;
+      for (let k=0;k<from.length-1;k++) {
+        ancestor=ancestor.children.get(from[k]);
+        if (k && omit(ancestor)) continue;
+        if ((ancestor.target?.at(-1) ?? from[k])!==target[j++]) {n.moved=true;break;}
+      }
+      if (j!==target.length-(n.skip ? 0 : 1)) n.moved=true;
+    }
+    return {root,changesPaths};
+  }
+  function compile(spec,unit) {
+    const plan=rulesFor(spec,unit);
+    return plan?.changesPaths ? plan : null;
   }
   // Link endpoints must survive in their own right. Only after resolving
   // links can we map hidden rows to an ancestor for Timeline coloring.
@@ -36,18 +84,17 @@
     for (let r=1;r<rawIndex.length;r++) if (rawIndex[r]<0) rawIndex[r]=rawIndex[tree.rows[5*r+1]];
     return {rows,links,rawIndex,derived,tracks};
   }
-  const omit=(rule,only)=>rule?.skip || (only && !rule?.target);
 
   // With no new ancestors, the retained rows stay in recording order.
   // A skipped flow boundary passes to its first retained descendants.
-  function promote(tree,names,intern,matches,only,removed) {
+  function promote(tree,names,intern,matches,removed) {
     const f=tree.rows, n=matches.length, rows=new Array(5*(n-removed));
     const rawIndex=new Int32Array(n), boundary=new Uint32Array(n), tracks=[];
     for (let k=0;k<5;k++) rows[k]=f[k];
     let j=5;
     for (let r=1;r<n;r++) {
       const i=5*r, rule=matches[r], p=f[i+1], flow=f[i+4]&1 ? r : boundary[p];
-      if (omit(rule,only)) {
+      if (omit(rule)) {
         // A negative entry encodes the surviving parent until links have
         // been remapped. It also distinguishes a skip from row zero.
         rawIndex[r]=rawIndex[p]<0 ? rawIndex[p] : ~rawIndex[p];
@@ -56,7 +103,8 @@
       }
       const id=rawIndex[r]=j/5;
       if (flow) tracks[id]=names[f[5*flow]];
-      rows[j++]=rule?.target ? intern(rule.target.at(-1)) : f[i];
+      const name=rule?.target?.at(-1);
+      rows[j++]=name && name!==names[f[i]] ? intern(name) : f[i];
       rows[j++]=rawIndex[p]<0 ? ~rawIndex[p] : rawIndex[p];
       rows[j++]=f[i+2];
       rows[j++]=f[i+3];
@@ -71,29 +119,14 @@
     let matched=false, sameParents=true, removed=0;
     for (let r=0;r<n;r++) {
       const p=f[5*r+1];
-      matches[r]=(p<0 ? plan.root : matches[p])?.children.get(names[f[5*r]]);
-      const rule=matches[r];
-      if (r && omit(rule,plan.only)) removed++;
-      if (!rule?.target && !rule?.skip) continue;
-      matched=true;
-      // Check the projected ancestors, including earlier skips and renames.
-      // Only a move outside this chain can require a virtual ancestor.
-      const target=rule.target || rule.promoteTo;
-      if (sameParents && target) {
-        let j=target.length-(rule.skip ? 1 : 2);
-        for (let q=p;q>=0;q=f[5*q+1]) {
-          if (q && omit(matches[q],plan.only)) continue;
-          if ((matches[q]?.target?.at(-1) ?? names[f[5*q]])!==target[j--]) {
-            sameParents=false;
-            break;
-          }
-        }
-        if (j!==-1) sameParents=false;
-      }
+      const hit=matches[r]=match(p<0 ? plan.root : matches[p],names[f[5*r]]);
+      if (r && omit(hit)) removed++;
+      if (hit?.rule) matched=true;
+      if (hit?.moved) sameParents=false;
     }
-    if (!matched && !plan.only) return tree;
+    if (!matched && !removed) return tree;
     if (sameParents) {
-      if (removed) return promote(tree,names,intern,matches,plan.only,removed);
+      if (removed) return promote(tree,names,intern,matches,removed);
       // Occurrence-specific renames keep row IDs, links and flow geometry.
       // Track indices still use the recorded name of an async flow root.
       let rows,tracks;
@@ -106,12 +139,12 @@
       }
       return rows ? {rows,links:tree.links,tracks,timingSource:tree} : tree;
     }
-    return relocate(tree,names,intern,plan,matches);
+    return relocate(tree,names,intern,matches);
   }
 
   // Moves can create ancestors that have no occurrence in the recording.
   // Build them separately for each flow and each actual parent occurrence.
-  function relocate(tree,names,intern,plan,matches) {
+  function relocate(tree,names,intern,matches) {
     const f=tree.rows, n=matches.length;
     const retained=new Array(n), flows=new Int32Array(n), virtual=[];
     const root={name:names[f[0]],raw:0,depth:0,start:f[2],end:f[2]+f[3],kids:[],flow:0};
@@ -144,7 +177,7 @@
         }
         name=target.at(-1);
       }
-      if (omit(rule,plan.only)) {retained[r]=parent;changed=true;continue;}
+      if (omit(rule)) {retained[r]=parent;changed=true;continue;}
       const start=f[5*r+2];
       retained[r]=child(parent,name,r,flow,start,Math.round((start+f[5*r+3])*1000)/1000);
       changed ||= parent!==retained[p] || name!==names[f[5*r]];
@@ -193,5 +226,5 @@
     }
     return finish(tree,rows,rawIndex,tracks,derived);
   }
-  window.ViolinMatching={compile,project};
+  window.ViolinMatching={compile,project,rulesFor,match,omit};
 })();

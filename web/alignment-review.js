@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   const X=window.TX;
+  const {rulesFor,match,omit}=window.ViolinMatching;
   const noDatasets=Object.freeze([]);
   class Path {
     constructor(parent,name) {
@@ -99,6 +100,28 @@
       this.targets=new Array(recording.nodes.length);
       this.skipped=null;
       this.renamed=[];
+    }
+    // Both formats describe the same set of recorded paths. Compare the
+    // number of path components before materializing any name arrays. A
+    // short list of matches can be cheaper than thousands of exclusions.
+    matchedFilter() {
+      const {recording,targets,skipped,rules}=this, boundaries=[];
+      const shared=i=>!skipped?.[i] && targets[i]?.mask===3;
+      let explicit=0, inherited=0;
+      for (const n of recording.nodes) {
+        if (!n.depth) continue;
+        const keep=shared(n.index);
+        if (keep && !rules.has(n)) explicit+=n.depth+targets[n.index].depth+2;
+        if (keep!==shared(n.parent.index)) {
+          inherited+=n.depth+1;
+          boundaries.push(n);
+        }
+      }
+      if (inherited<=explicit) return {subtrees:boundaries.map(n=>({from:n.path,keep:shared(n.index)}))};
+      const admitted=[];
+      for (const n of recording.nodes) if (n.depth && shared(n.index) && !rules.has(n))
+        admitted.push({from:n.path,to:targets[n.index].path});
+      return {admitted};
     }
     *values(selected) {
       const {recording,targets,skipped,rules,root}=this;
@@ -270,25 +293,23 @@
     for (const [id,recording] of recordings.paths) {
       single.set(id,[id]);
       const spec=Object.hasOwn(config,id) ? config[id] : {};
-      const rules=new Map();
-      for (const rule of [...(spec.rules || []),...(spec.only ? spec.admitted || [] : [])]) {
-        const node=recording.find(rule.from);
-        if (node) rules.set(node,rule);
-      }
+      const rules=new Map(), plan=rulesFor(spec,X.UNIT);
       const mapping=new Mapping(recording,rules,root), samples=groups?.get(recording);
       const {targets,renamed}=mapping;
-      const changed=rules.size ? new Uint8Array(targets.length) : null;
-      if (rules.size) virtual=true;
+      const matches=plan && new Array(targets.length), changed=plan && new Uint8Array(targets.length);
+      if (spec.rules?.length || spec.only && spec.admitted?.length) virtual=true;
       // The source index always interns a parent before its children. A
       // skipped span hands its children the translated parent, or promoteTo.
       for (const node of recording.nodes) {
         if ((node.index&8191)===8191) yield;
         if (samples && !samples.seen[node.index]) continue;
         const prev=node.parent.index;
-        const parent=targets[prev] || root, rule=changed && rules.get(node);
-        const dest=rule ? rule.to && resolve(rule.to,true) :
-          spec.only && parent!==root ? null : child(parent,node.name);
-        if (changed && (rule || changed[prev])) changed[node.index]=1;
+        const parent=targets[prev] || root;
+        const hit=plan && (matches[node.index]=match(prev<0 ? plan.root : matches[prev],node.name));
+        const rule=hit?.rule;
+        if (rule) rules.set(node,rule);
+        const dest=node.depth>0 && omit(hit) ? null : rule ? resolve(rule.to,true) : child(parent,node.name);
+        if (changed && (rule || !dest || changed[prev])) changed[node.index]=1;
         if (!dest) {
           mapping.skipped ||= new Uint8Array(targets.length);
           mapping.skipped[node.index]=1;
