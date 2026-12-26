@@ -318,6 +318,8 @@ async def grouped_cases(browser, folder, errors):
     assert not await p.evaluate('TX.setup.dirty')
     await p.fill('#setup-find','Request / Common')
     assert await p.inner_text('.setup-sources')=='Applies to all groups in Build'
+    assert await p.locator('#setup-selected .setup-side').all_text_contents()==[
+        'Left 500 µs (25%)','Right 500 µs (25%)']
     await p.click('#setup-limits summary')
     await p.check('#setup-limits input')
     await p.click('#setup-apply')
@@ -332,6 +334,7 @@ async def grouped_cases(browser, folder, errors):
     await p.click('#open-setup')
     assert 'Every path is shared' in await p.inner_text('#setup-selected')
     assert await p.is_hidden('#setup-help')
+    assert await p.is_hidden('#setup-longest')
     await p.locator('.setup-path-row').first.click()
     assert await p.is_hidden('#setup-destination')
     assert await p.is_hidden('#setup-extend')
@@ -405,6 +408,16 @@ async def scale_cases(browser, folder, errors):
     assert 0 < await p.locator('.setup-frame').count() < 60
     assert 0 < await p.locator('.setup-path-row').count() < 30
     assert await p.locator('#setup-review').is_hidden()
+    # Equal, subpixel paths use the same tie break as the duration list.
+    # Inspecting one must leave the saved report and draft unchanged.
+    assert await p.inner_text('#setup-longest')=='Inspect longest unmatched path · 1 µs (<0.1%)'
+    first=await p.locator('.setup-path-row').first.get_attribute('title')
+    await p.press('#setup-longest','Enter')
+    assert first.startswith(await p.get_attribute('.setup-full','title')+' · ')
+    assert await p.evaluate("!TX.setup.dirty && document.activeElement.id==='setup-deselect'")
+    assert await p.is_hidden('#setup-longest')
+    await p.press('#setup-deselect','Enter')
+    await p.click('#setup-fit')
     assert await p.locator('#setup-apply').evaluate('el=>el.getBoundingClientRect().bottom<=innerHeight')
     ruler=await p.locator('#setup-axis').bounding_box()
     await p.hover('#setup-chart-scroll')
@@ -602,11 +615,14 @@ async def run():
             # Inspect both possible matches. Switching direction and moving
             # between pairs never modifies the draft or saved report.
             assert await p.inner_text('#setup-review')=='Review 2 possible matches'
+            assert await p.locator('#setup-longest').is_hidden()
             await p.click('#setup-review')
             assert await p.evaluate("document.activeElement.id==='setup-use-match'")
             assert await p.get_attribute('.setup-full','title')==sql
             assert await p.inner_text('#setup-match strong')==inner
             assert await p.inner_text('#setup-match .setup-side')=='Possible match in A'
+            assert await p.inner_text('#setup-selected .setup-side')=='Right 30 µs (30%)'
+            assert await p.inner_text('#setup-match .setup-side + span')=='30 µs (30%)'
             await p.click('#setup-reverse')
             assert await p.evaluate("document.activeElement.id==='setup-reverse'")
             assert await p.get_attribute('.setup-full','title')==inner

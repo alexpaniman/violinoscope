@@ -194,17 +194,22 @@
     input.blur();
     translate([...leaf().path.slice(0,-1),name]);
   }
-  function reviewPair(source) {
+  function inspectPath(source) {
     if (busy || !source) return;
-    const entering=!$('setup-match').contains(document.activeElement);
+    const match=$('setup-match'), entering=!match.contains(document.activeElement);
     X.setupPaths.reveal(source);
     browse(source,false,false);
-    if (entering) $('setup-use-match').focus({preventScroll:true});
+    if (entering) $(match.hidden?'setup-deselect':'setup-use-match').focus({preventScroll:true});
+  }
+  const timingHint='Times include child calls. Percentages use the total duration of visible units on that side. Overlapping calls can exceed 100%.';
+  function duration(n,side=n.mask) {
+    const key=side===1 ? 'left' : 'right', total=graph.root[key];
+    return X.fmtUs(n[key]/1000)+(total>0 ? ' ('+X.fmtPct(n[key]/total)+')' : '');
   }
   function pathStats(n) {
-    const metric=(side,us)=>'<span class="setup-side" data-fill="'+side+'">'+
-      (review.paired ? M.presence[side] : 'Total')+' '+X.fmtUs(us/1000)+'</span>';
-    return (n.mask&1 ? metric(1,n.left) : '')+(n.mask&2 ? metric(2,n.right) : '');
+    const metric=side=>'<span class="setup-side" data-fill="'+side+'" title="'+timingHint+'">'+
+      (review.paired ? M.presence[side] : 'Total')+' '+esc(duration(n,side))+'</span>';
+    return (n.mask&1 ? metric(1) : '')+(n.mask&2 ? metric(2) : '');
   }
   function renameStatus() {
     const n=leaf(), value=$('setup-name').value.trim(), button=$('setup-rename');
@@ -230,13 +235,20 @@
       matchMedia('(pointer:coarse)').matches ? 'Tap “Merge into…” to choose the destination.' :
         'Drag a bar onto another color to merge. Shift-click to select a chain.'];
   }
-  function showHighlight() {
-    const highlight=$('setup-highlight');
+  function shortcuts() {
+    const highlight=$('setup-highlight'), inspect=$('setup-longest'), path=graph.longest;
     highlight.hidden=!!leaf() || !X.S.name || !graph.items.length;
     highlight.disabled=busy;
     if (!highlight.hidden) {
       highlight.textContent='Find “'+X.S.name+'”';
       highlight.title='Find the highlighted span in these paths';
+    }
+    inspect.hidden=!!leaf() || !path || !!graph.suggestions?.sources.length || !highlight.hidden;
+    inspect.disabled=busy;
+    if (!inspect.hidden) {
+      inspect.dataset.fill=path.mask;
+      inspect.textContent='Inspect longest unmatched path · '+duration(path);
+      inspect.title=path.name+' · '+M.presence[path.mask]+'. '+timingHint;
     }
   }
   function controls() {
@@ -269,7 +281,7 @@
           ' missing from the preview. Select a path to rename it using a layout name.';
       }
     }
-    showHighlight();
+    shortcuts();
     $('setup-actions').hidden=!n;
     const match=$('setup-match'), start=$('setup-review');
     const suggestions=graph.suggestions;
@@ -284,7 +296,8 @@
       side.dataset.fill=target.mask;
       side.textContent='Possible match in '+target.datasets.map(X.groupName).join(', ');
       side.title=side.textContent;
-      side.nextElementSibling.textContent=X.fmtUs((target.left+target.right)/1000);
+      side.nextElementSibling.textContent=duration(target);
+      side.nextElementSibling.title=timingHint;
       path.textContent=caption(target.path);
       path.title=display(target.path);
       path.scrollTop=path.scrollHeight;
@@ -445,7 +458,7 @@
     setWindow(0,1);$('setup-chart-scroll').scrollTop=0;
   }
   function init() {
-    X.on('name',()=>{if (graph && X.S.view==='setup') showHighlight();});
+    X.on('name',()=>{if (graph && X.S.view==='setup') shortcuts();});
     retry.onclick=()=>{showLoading(false);render();X.nav.draw();};
     const box=$('setup-frames');
     window.addEventListener('blur',cancelDrag);
@@ -524,14 +537,15 @@
       if (X.S.range && scope.paired && !review.paired && graph.chart.rects.length) X.setRange(null);
       else $('comparison-presets').click();
     };
-    $('setup-review').onclick=()=>reviewPair(graph.suggestions.sources.at(0));
+    $('setup-review').onclick=()=>inspectPath(graph.suggestions.sources.at(0));
+    $('setup-longest').onclick=()=>inspectPath(graph.longest);
     $('setup-highlight').onclick=()=>findName(X.S.name);
     $('setup-use-match').onclick=()=>translate(graph.suggestions.pairs.get(leaf()).path);
-    $('setup-reverse').onclick=()=>reviewPair(graph.suggestions.pairs.get(leaf()));
+    $('setup-reverse').onclick=()=>inspectPath(graph.suggestions.pairs.get(leaf()));
     $('setup-next').onclick=()=>{
       const {pairs,sources}=graph.suggestions;
       const source=leaf().mask===2 ? leaf() : pairs.get(leaf());
-      reviewPair(sources.at((sources.indexOf(source)+1)%sources.length));
+      inspectPath(sources.at((sources.indexOf(source)+1)%sources.length));
     };
     $('setup-name').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
     $('setup-name').oninput=renameStatus;

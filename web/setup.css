@@ -92,8 +92,9 @@
 #setup-selected .setup-full { max-height:5.8em; overflow:auto; display:block; }
 #setup p#setup-help { margin-top:8px; font-size:12px; }
 #setup p#setup-combine { margin-bottom:8px; color:var(--ink); line-height:1.45; }
-#setup-datasets,#setup-clear,#setup-review,#setup-highlight { border:1px solid var(--line); color:var(--ink); }
-#setup-datasets,#setup-review,#setup-highlight { margin-top:8px; }
+#setup-datasets,#setup-clear,#setup-review,#setup-highlight,#setup-longest { border:1px solid var(--line); color:var(--ink); }
+#setup-datasets,#setup-review,#setup-highlight,#setup-longest { margin-top:8px; }
+#setup-longest { max-width:100%; white-space:normal; text-wrap:balance; padding-block:4px; }
 #setup-highlight { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .setup-buttons { flex-wrap:wrap; gap:5px; }
 #setup .text-btn { min-height:27px; }

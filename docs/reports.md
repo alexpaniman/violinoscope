@@ -170,6 +170,8 @@ For example, move `Request / SQL` onto `Request / Wrapper / Middle / SQL` to add
 
 **Review possible matches** appears when a name occurs on exactly one path on each side and has no shared path. Review is available with the time filter cleared. Compare the selected path with the proposed destination. **Swap** reverses the direction and **Next** skips a suggestion. If the calls measure the same work, choose **Preview merge**. Check how the unmatched count changes beside **Review changes**. Only **Apply rules** updates the report.
 
+With no suggestion or highlighted span, **Inspect longest unmatched path** jumps to the longest one-sided path in the current comparison. The percentage beside a duration compares the path's inclusive time with the sum of visible unit durations on that side. A zero denominator hides the percentage. Nested and concurrent calls can overlap, so avoid adding these percentages together.
+
 Double-click a frame to zoom, drag in the overview to select a range, or use **Fit** to see the full graph. On small screens **Find** and **Rules** jump to the path list and rule editor. **Esc** cancels a drag. Use **F2** to rename a selected frame.
 
 ### Keep only matched paths

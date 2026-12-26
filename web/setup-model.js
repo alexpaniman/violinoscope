@@ -135,13 +135,18 @@
   }
   function* graph(review,suggest) {
     const {nodes,find,counts}=review,items=[];
+    let longest=null;
     // Keep an entry for a zero-duration observation. Ignore paths that
     // belong only to inactive groups, including their virtual ancestors.
     for (const n of nodes) {
       if ((n.index&16383)===16383) yield;
       n.weight=n.mask ? Math.max(.001,n.left+n.right) : 0;
       n.bar=null;
-      if (n.depth>0 && n.mask) items.push(n);
+      if (n.depth<=0 || !n.mask) continue;
+      items.push(n);
+      // Use the table's default ranking, independent of searches and
+      // sort changes. Inclusive times of nested paths are not additive.
+      if (review.paired && n.mask!==3 && (!longest || byDuration(n,longest)<0)) longest=n;
     }
     const root=nodes[0];
     let total=0;
@@ -154,7 +159,7 @@
       bar.node.bar=bar;
     }
     const suggestions=suggest && counts[1] && counts[2] ? yield* possiblePairs(items,counts) : null;
-    return {nodes,find,chart,items,suggestions,aliases:review.aliases,totalMs:(root.left+root.right)/1000};
+    return {nodes,root,find,chart,items,longest,suggestions,aliases:review.aliases,totalMs:(root.left+root.right)/1000};
   }
   // Suggest only one exact name on each side, with no shared or recursive
   // alternatives. The smaller side bounds the scratch space for the join.
