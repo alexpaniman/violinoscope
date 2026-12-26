@@ -395,20 +395,28 @@
         }
       }
     }
-    let work=0;
+    let work=0, dictionary, present;
     for (const i of other) {
-      const raw = X.rawSpans(i), nameId = raw.names.indexOf(name);
+      const raw=X.rawSpans(i);
       if ((work+=raw.flat.length)>=40960) {work=0;yield;}
-      if (nameId < 0) continue;
       const {flat:f,flow,names} = raw, rows = f.length/5;
-      const mix=attribution(i,raw), at=new Uint32Array(rows);
+      // The dictionary is shared by a whole part. A name can have more
+      // than one ID, and need not occur in every unit in that part.
+      if (dictionary!==names) {
+        dictionary=names;
+        present=names.includes(name);
+      }
+      if (!present) continue;
+      let mix, at;
       const parent = r=>f[r*5+1], nm = r=>names[f[r*5]], part = r=>X.layout.partOfRow(i,r);
       for (let r = 0; r < rows; r++) {
         if (r && !(r&8191)) yield;
-        if (f[r*5] !== nameId) continue;
+        if (nm(r)!==name) continue;
         let inner = false;
-        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r] && !inner; p = parent(p)) inner = f[p*5] === nameId;
+        for (let p = parent(r); p >= 0 && flow.root[p] === flow.root[r] && !inner; p = parent(p)) inner = nm(p)===name;
         if (inner) continue;
+        mix ||= attribution(i,raw);
+        at ||= new Uint32Array(rows);
         const dur = f[r*5+3]/1000, async = flow.root[r] > 0;
         callers.part = callees.part = part(r);
         const parts=mix(r);
