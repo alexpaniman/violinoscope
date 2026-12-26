@@ -75,6 +75,15 @@ for (const sparse of [false,true]) for (const imported of [false,true]) {
     for (const role of ['left','right','off']) {
       roles.a=role;
       const seen=review(config,roles,range), expected=new Map(), totals=new Map();
+      // The selected path lookup must find the same source entries and
+      // explicit exceptions as a complete scan of the original recording.
+      for (const mapping of seen.paths.values()) {
+        const all=[...mapping.values()];
+        for (const n of seen.nodes) if (n.depth>0 && n.mask) {
+          const entries=all.filter(row=>row.dest===n || row.rule);
+          assert.deepEqual([...mapping.values(n)].map(row=>row.from),entries.map(row=>row.from));
+        }
+      }
       if (range) {
         // A temporary view can hide one side or even all results. The
         // set saved by the filter must be identical to the full report.

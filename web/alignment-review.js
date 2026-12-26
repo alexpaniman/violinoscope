@@ -131,6 +131,14 @@
     }
     *values(selected) {
       const {recording,targets,skipped,rules,root}=this;
+      // Without translations or omissions, each destination has one
+      // original path in this dataset. A rename needs only that entry.
+      if (selected && !skipped && !rules.size) {
+        const source=recording.find(selected.path);
+        if (source && targets[source.index]===selected)
+          yield new Entry(source,targets[source.parent.index] || root,selected);
+        return;
+      }
       for (let i=0;i<targets.length;i++) {
         if (!targets[i]) continue;
         const dest=skipped?.[i] ? null : targets[i], source=recording.nodes[i];
