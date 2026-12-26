@@ -1,9 +1,10 @@
 // A pattern identifies the active calls over one slice of time. A nested
-// stack needs just its leaf. Overlapping flows keep the explicit priority
-// order and any missing ancestors. Consumers query both forms identically.
+// stack needs just its leaf. Overlapping flows keep the priority order
+// either explicitly or as ranges. Consumers query all forms identically.
 (function () {
   'use strict';
-  window.TX.patternIndex=function ({routes,routesByName,patterns,variants}) {
+  window.TX.patternIndex=function ({routes,routesByName,patterns,variants,overlaps}) {
+    const guarded=()=>variants.length>0 || overlaps.guarded;
     const occurrenceRoute = entry => entry < 0 ? variants[-entry-1].route : entry;
     function selects(plan, entry) {
       const r = occurrenceRoute(entry);
@@ -18,19 +19,71 @@
       if (typeof active==='number') {
         if (plan.complete) return active;
         for (let r=active;r>=0;r=routes[r].parent) if (plan.selected[r]) return r;
-      } else {
+      } else if (Array.isArray(active)) {
         for (const e of active) if (selects(plan,e)) return occurrenceRoute(e);
-      }
+      } else return active.resolve(plan,p);
       return -1;
     }
     function find(p,test) {
       const active=patterns[p];
       if (typeof active==='number') {
         for (let r=active;r>=0;r=routes[r].parent) if (test(r)) return r;
-      } else {
+      } else if (Array.isArray(active)) {
         for (const e of active) if (test(occurrenceRoute(e))) return occurrenceRoute(e);
       }
       return -1;
+    }
+    function includes(p,r) {
+      const active=patterns[p];
+      if (typeof active==='number' || Array.isArray(active)) return find(p,id=>id===r)>=0;
+      return overlaps.contains(r,p);
+    }
+    function intersects(p,ids) {
+      const active=patterns[p];
+      if (typeof active==='number' || Array.isArray(active)) return find(p,r=>ids.has(r))>=0;
+      for (const id of ids) if (overlaps.contains(id,p)) return true;
+      return false;
+    }
+    function details(plan,owned,visit) {
+      for (let p=0;p<patterns.length;) {
+        const active=patterns[p];
+        if (typeof active==='number' || Array.isArray(active)) {
+          const owner=plan.all[owned[p]].id;
+          visit(p,find(p,r=>!routes[r].independent && plan.owners[r]===owner));
+          p++;
+        } else {
+          for (const r of active.details(plan,owned,routes)) visit(p++,r);
+        }
+      }
+    }
+
+    // One new terminal selector can win only before the first configured
+    // selection. Nested patterns have at most one terminal, their top.
+    function leafTotals(plan,metrics) {
+      const totals=metrics.map(()=>new Float64Array(routes.length));
+      let seen;
+      function add(r,p) {
+        for (let m=0;m<metrics.length;m++) totals[m][r]+=metrics[m](p);
+      }
+      for (let p=0;p<patterns.length;p++) {
+        const active=patterns[p];
+        if (typeof active==='number') {
+          if (!plan.selected[active]) add(active,p);
+        } else if (Array.isArray(active)) {
+          seen ||= new Uint32Array(routes.length);
+          for (const e of active) {
+            const r=occurrenceRoute(e);
+            if (plan.selected[r]) break;
+            if (seen[r]===p+1) continue;
+            seen[r]=p+1;
+            add(r,p);
+          }
+        } else {
+          active.leafTotals(plan,routes,metrics,totals);
+          p+=active.n-1;
+        }
+      }
+      return totals;
     }
 
     // A chain contributes once to every caller. Sum the leaf weights and
@@ -53,7 +106,7 @@
       let seen;
       for (let p=0;p<patterns.length;p++) {
         const active=patterns[p], w=weights[p];
-        if (!w || typeof active==='number') continue;
+        if (!w || !Array.isArray(active)) continue;
         seen ||= new Int32Array(routes.length);
         for (const e of active) seen[occurrenceRoute(e)]=p+1;
         for (const e of active) {
@@ -63,6 +116,7 @@
           if (!anchor || Math.abs(seen[anchor[r]])===p+1) totals[r]+=w;
         }
       }
+      overlaps.accumulate(weights,anchor,false,(r,w)=>{totals[r]+=w;});
       return totals;
     }
     function byName(weights) {
@@ -78,11 +132,12 @@
       const names=new Set();
       for (let p=0;p<patterns.length;p++) {
         const active=patterns[p], w=weights[p];
-        if (!w || typeof active==='number') continue;
+        if (!w || !Array.isArray(active)) continue;
         names.clear();
         for (const e of active) names.add(routes[occurrenceRoute(e)].name);
         for (const name of names) sums.set(name,(sums.get(name)||0)+w);
       }
+      overlaps.accumulate(weights,null,true,(name,w)=>sums.set(name,(sums.get(name)||0)+w));
       return sums;
     }
 
@@ -113,12 +168,13 @@
       for (let p=0;p<patterns.length;p++) {
         const active=patterns[p];
         if (typeof active==='number') nested[start[active]]=p;
-        else for (const e of active) offsets[occurrenceRoute(e)+1]++;
+        else if (Array.isArray(active)) for (const e of active) offsets[occurrenceRoute(e)+1]++;
       }
       for (let i=1;i<=n;i++) offsets[i]+=offsets[i-1];
       const ids=new Uint32Array(offsets[n]), at=offsets.slice();
-      for (let p=0;p<patterns.length;p++) if (typeof patterns[p]!=='number')
+      for (let p=0;p<patterns.length;p++) if (Array.isArray(patterns[p]))
         for (const e of patterns[p]) ids[at[occurrenceRoute(e)]++]=p;
+      const ranges=overlaps.ranges();
       function namedRoutes(names) {
         const roots=[];
         for (const name of names) for (const r of routesByName.get(name) || []) roots.push(r);
@@ -153,7 +209,7 @@
       function* affected(names) {
         let cursor=0;
         for (const r of namedRoutes(names)) {
-          if (!variants.length) {yield routes[r];continue;}
+          if (!guarded()) {yield routes[r];continue;}
           // A descendant can run past a missing guard. In that case the
           // affected patterns include slices with no active caller.
           cursor=Math.max(cursor,start[r]);
@@ -169,12 +225,15 @@
           if (seen[p]!==stamp) {seen[p]=stamp;out.push(p);}
         }
         let from=-1,until=-1;
+        const spans=ranges && [];
         for (const {id} of selected) {
+          if (ranges?.has(id)) for (const span of ranges.get(id)) spans.push(span);
           for (let j=offsets[id];j<offsets[id+1];j++) add(ids[j]);
           if (start[id]>=from && start[id]<until) continue;
           from=start[id];until=end[id];
           for (let j=from;j<until;j++) if (nested[j]>=0) add(nested[j]);
         }
+        if (spans) for (const [a,b] of overlaps.merge(spans)) for (let p=a;p<b;p++) add(p);
         // Keep deterministic summation order for every preview.
         if (out.length<patterns.length/16) return out.sort((a,b)=>a-b);
         out.length=0;
@@ -183,6 +242,7 @@
       }
       function forRoute(r,visit) {
         for (let j=start[r];j<end[r];j++) if (nested[j]>=0) visit(nested[j]);
+        if (ranges?.has(r)) for (const [a,b] of ranges.get(r)) for (let p=a;p<b;p++) visit(p);
         // Two simultaneous instances of a route still contribute only
         // once to the recorded call-path column.
         let last=-1;
@@ -196,6 +256,6 @@
 
 
     return {get length(){return patterns.length;},keys:()=>patterns.keys(),pickerIndex,
-      resolve,find,byRoute,byName};
+      resolve,includes,intersects,details,leafTotals,byRoute,byName,get guarded(){return guarded();}};
   };
 })();

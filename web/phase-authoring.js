@@ -231,7 +231,7 @@
         const previous = beforeId(p),
           next = ownerOf(p);
         const kept =
-          !remove && next !== id && next && patterns.find(p,r=>presentSet.has(r))>=0;
+          !remove && next !== id && next && patterns.intersects(p,presentSet);
         if ((!remove && next===id) || (remove && affected.has(previous))) selectedPatterns.push(p);
         if (parentMs && !remove) {
           const delta=Number(inParent(trial,next))-Number(inParent(tree,previous));

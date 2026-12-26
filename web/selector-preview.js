@@ -4,7 +4,7 @@
   'use strict';
   const X = window.TX, V = window.ViolinTree, ROOT2 = X.ROOT2;
   X.selectorPreview = function (index) {
-    const {paths, routes, units, patterns, variants, routesByName, pickerIndex, eachDuration} = index;
+    const {paths, routes, units, patterns, routesByName, pickerIndex, eachDuration} = index;
     // A trace and its weights outlive any number of edits. Only the result
     // for a particular allocation depends on the configured tree.
     const previewWeights = new Map(), previewSums = new Map(), previews = new WeakMap();
@@ -65,7 +65,7 @@
       // their addition cannot reassign descendants or change another base.
       // Many such selectors can be evaluated against the same plan.
       const topGroup=tree.get(parent)?.group!==undefined && tree.parents.get(parent)===tree.unit;
-      let direct=!simple && main && !variants.length && (parent===tree.unit || topGroup);
+      let direct=!simple && main && !patterns.guarded && (parent===tree.unit || topGroup);
       let bases;
       if (direct && topGroup) {
         bases=[...tree.bases(parent)];
@@ -74,6 +74,7 @@
         direct=bases.length===captured.size && bases.every(name=>captured.has(name));
       }
       const configured=direct && new Set(current.all.flatMap(n=>n.span ? n.sources || [n.span] : []));
+      let scores;
       function terminal(name) {
         const ids=routesByName.get(name);
         if (ids.length!==1 || configured.has(name)) return;
@@ -82,16 +83,13 @@
         // A new group base can enter from outside the group. A descendant
         // of a base must already be inside it. All existing bases are stable.
         const enters=!topGroup || inParent(current.owners[r.id]) || !bases.some(base=>tree.contains.has(base,name));
-        let sum=0,total=baseTotal,counted=false;
-        if (enters) for (const p of pickerIndex().matching([r])) {
-          if (!weights[p]) continue;
-          if (patterns.find(p,id=>id===r.id || current.selected[id])!==r.id) continue;
-          const previous=baseOwners[p];
-          sum+=weights[p];
-          if (!inParent(previous)) total+=weights[p];
-          if (previous && !remainingOwners.has(previous)) counted=true;
-        }
-        return {sum,total,counted};
+        if (!enters) return {sum:0,total:baseTotal,counted:false};
+        scores ||= patterns.leafTotals(current,[
+          p=>weights[p],
+          p=>inParent(baseOwners[p]) ? 0 : weights[p],
+          p=>weights[p] && baseOwners[p] && !remainingOwners.has(baseOwners[p]) ? 1 : 0,
+        ]);
+        return {sum:scores[0][r.id],total:baseTotal+scores[1][r.id],counted:!!scores[2][r.id]};
       }
       let previewId;
       for (const name of reachableNames) {

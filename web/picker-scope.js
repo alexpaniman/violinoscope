@@ -8,7 +8,7 @@
   const label=name=>name===V.GAP ? 'Not covered by spans' : name;
 
   X.pickerScope=function ({tree,index,parent,plan,seen,preview}) {
-    const {routes,patterns,pathKey,pickerIndex}=index;
+    const {routes,patterns,comparePaths,pickerIndex}=index;
     const projection=parent===X.ROOT2, owner=tree.get(parent);
     const group=owner?.group!==undefined, main=tree.analysis.get(parent)===tree.unit;
     const anchors=new Set(plan?.present.get(parent) || []);
@@ -72,13 +72,13 @@
     function eachPattern(r,visit) {
       // Main-flow slices are already clipped. Only a scoped projection
       // with missing ancestors needs an explicit intersection.
-      if (main || projection || !index.variants.length) {
+      if (main || projection || !patterns.guarded) {
         pickerIndex().forRoute(r,visit);
         return;
       }
       pickerIndex().forRoute(r,p=>{
         if (!seen[0].duration[p] && !seen[1].duration[p]) return;
-        if (patterns.find(p,id=>id===anchor[r])>=0) visit(p);
+        if (patterns.includes(p,anchor[r])) visit(p);
       });
     }
     function scopePatterns() {
@@ -111,7 +111,7 @@
       const weight=r=>side==null ? left[r]+right[r] : side===0 ? left[r] : right[r];
       const canPick=r=>!!allowed[r] && !conflict(r);
       const order=(a,b)=>weight(b)-weight(a) || compare(label(routes[a].name),label(routes[b].name)) ||
-        compare(pathKey(routes[a].path),pathKey(routes[b].path)) ||
+        comparePaths(routes[a].path,routes[b].path) ||
         Number(routes[a].independent)-Number(routes[b].independent);
       function row(r) {
         const name=routes[r].name;

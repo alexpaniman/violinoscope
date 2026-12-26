@@ -241,6 +241,69 @@ test('repeated overlapping calls retain counts without duplicating interval owne
   near(p.total[1],2*n/1000);
   T.check();
 });
+test('distinct overlapping calls share a timeline of priority ranges across edits and previews',()=>{
+  const n=12000, mid=n/2, rows=[0,-1,0,2*n,0], names=['Compile'];
+  for (let i=0;i<n;i++) rows.push(names.push('call'+i)-1,0,i,n,0);
+  const {T,add,ms}=simple(names,rows);
+  const main=add('call'+mid);
+  near(ms(main),n/1000);
+  const previews=new Map(T.candidates('Compile').map(r=>[r.label,r]));
+  near(previews.get('call'+(mid-1)).share,1/(2*n));
+  near(previews.get('call'+(mid+1)).share,.5);
+  assert.equal(previews.get('call'+(mid-1)).counted,false);
+  assert.equal(previews.get('call'+(mid+1)).counted,true);
+  near(T.project(new Map([[main,.5]])).total[0],1.5*n/1000);
+  near([...T.breakdown().rows[0].values()].reduce((v,x)=>v+x,0),1);
+  const later=add('call'+(mid+1)),gap=add('@uncovered');
+  near(ms(main),.001);
+  near(ms(later),n/1000);
+  near(ms(gap),.001);
+  const copy=add('call'+mid,'~two');
+  near(ms(copy),n/1000);
+  T.check();
+});
+test('dense clocks preserve scope across a missing caller, independent tails and repeated calls',()=>{
+  const n=500, rows=[0,-1,0,2000,0], names=['Compile','A','B','C'];
+  for (let i=0;i<n;i++) rows.push(names.push('job'+i)-1,0,i-100,2000,1);
+  const first=rows.length/5;
+  rows.push(1,0,600,200,0, 2,first,700,600,0, 1,0,1000,200,0,
+    3,0,1000,400,0, 3,0,1100,100,0, 3,0,1150,600,0);
+  const {T,X,add,ms}=simple(names,rows);
+  const a=add('A',X.ROOT2), b=add('B',a), all=add('B',X.ROOT2);
+  near(ms(a),.4);
+  near(ms(b),.1);
+  near(ms(all),.6);
+  near(ms(add('C',X.ROOT2)),.75);
+  near(ms(add('job499',X.ROOT2)),2);
+  near(ms(add('@uncovered')),0);
+  near(ms(add('B')),.1);
+  const index=X.traceIndex(1);
+  index.add(0,{rows},names);
+  index.finish();
+  const r=name=>index.routesByName.get(name)[0];
+  const weights=new Float64Array(index.patterns.length);
+  index.eachDuration(index.units[0],false,(p,w)=>{weights[p]+=w;});
+  const anchor=new Int32Array(index.routes.length).fill(r('A'));
+  // Recorded path intersections count either active A. The scoped
+  // projection above can only count the actual caller of B.
+  near(index.patterns.byRoute(weights,anchor)[r('B')],300);
+  near(index.patterns.byName(weights).get('C'),750);
+  let visible=0;
+  index.pickerIndex().forRoute(r('B'),p=>{
+    if (index.patterns.includes(p,r('A'))) visible+=weights[p];
+  });
+  near(visible,300);
+  T.check();
+});
+test('binary path order distinguishes a literal separator from a caller boundary',()=>{
+  const {X}=fixture();
+  const index=X.traceIndex(1);
+  index.add(0,{rows:[0,-1,0,5,0, 1,0,0,4,0, 2,1,0,4,0, 3,0,0,4,0, 4,3,0,4,0]},
+    ['Compile','A','B\u0001C','A\u0001B','C']);
+  const compare=index.comparePaths;
+  assert.ok(compare(2,4)<0 && compare(4,2)>0);
+  assert.ok(compare(1,2)<0 && compare(4,3)>0 && compare(1,1)===0);
+});
 test('ending a same-name winner restores the next eligible call and the correct interleaved owner',()=>{
   const {T}=fixture({names:['Compile','A','B'],rows:[
     0,-1,0,100,0, 1,0,0,100,0, 2,0,20,60,0, 1,0,30,20,0,

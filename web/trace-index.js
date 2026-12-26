@@ -4,24 +4,31 @@
 // Patterns encode the active routes in priority order, independent of any layout.
 (function () {
   'use strict';
-  const X = window.TX, V = window.ViolinTree, SEP = '\u0001', noChildren=Object.freeze([]);
+  const X = window.TX, V = window.ViolinTree, noChildren=Object.freeze([]);
   const spanEnd = (rows, r) => Math.round((rows[5*r+2] + rows[5*r+3]) * 1000) / 1000;
 
   X.traceIndex = function (count, shared = {}) {
     const {units = new Array(count), paths = [], routes = [], patterns = [],
       routesByName = new Map(), aliases = new Map()} = shared;
     const variants = [], derivedRoutes = new Map();
+    const overlaps=X.overlapIndex(patterns,routes);
     const roots={kids:noChildren,depth:-1}, branches=[], positions=[];
     const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
-    const pathText = new Map(), nestedPatterns = [];
+    const nestedPatterns = [];
 
-    function pathKey(id) {
-      if (!pathText.has(id)) {
-        const names = [];
-        for (let p=id; p>=0; p=paths[p].parent) names.push(paths[p].name);
-        pathText.set(id, names.reverse().join(SEP));
+    // Interned siblings have distinct names. Compare the first differing
+    // components without allocating or escaping full path strings.
+    function comparePaths(a,b) {
+      if (a===b || a<0 || b<0) return a-b;
+      const depth=paths[a].depth-paths[b].depth;
+      while (paths[a].depth>paths[b].depth) a=paths[a].parent;
+      while (paths[b].depth>paths[a].depth) b=paths[b].parent;
+      if (a===b) return depth;
+      while (paths[a].parent!==paths[b].parent) {
+        a=paths[a].parent;
+        b=paths[b].parent;
       }
-      return pathText.get(id);
+      return paths[a].name<paths[b].name ? -1 : 1;
     }
     function intern(name, parent) {
       // Sampled call stacks often have just one continuation. Resolve that
@@ -142,12 +149,12 @@
         const order = paths[path(b)].depth - paths[path(a)].depth ||
           rows[5*b+2] - rows[5*a+2] || rows[5*a+3] - rows[5*b+3];
         if (order) return order;
-        const x = pathKey(path(a)), y = pathKey(path(b));
-        return x<y ? -1 : x>y ? 1 : a-b;
+        return comparePaths(path(a),path(b)) || a-b;
       }
       const chain=(r,a,b)=>r>=0 && flow.main[r] && flow.lo[r]<=a && flow.hi[r]>=b &&
         paths[path(r)].depth+1===winners.size;
       let at = events[0]?.[0], end, lastMain, lastProjection, top=-1;
+      let remaining=Math.max(4096,4*rowRoute.length);
       for (const [t,event] of events) {
         if (t > at && winners.size) {
           // A single irregular call must not expand every ordinary stack
@@ -156,6 +163,12 @@
           // accounts for all winners exactly when their counts agree.
           let p,q,ordered;
           if (!chain(top,at,t)) {
+            // Bound the total number of explicit route entries per unit.
+            // A dense fan-out gets one range per call for the suffix.
+            if (winners.size>16 && (remaining-=winners.size)<0) {
+              overlaps.slices({at,events,rows,rowRoute,flow,gap,priority,sameFlows,main,projection});
+              break;
+            }
             ordered=[...winners.values()].sort(priority);
             top=ordered[0];
           }
@@ -467,9 +480,9 @@
       return X.traceIndex(count,{units,patterns,paths:nextPaths,routes:nextRoutes,
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
-    const active=X.patternIndex({routes,routesByName,patterns,variants});
+    const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
     return {add, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
-      patterns:active, variants, routesByName, derivedRoutes, pathKey, preparePresence, observed,
+      patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       eachRoute, eachDuration, eachJointDuration};
   };
 })();

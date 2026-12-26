@@ -121,11 +121,10 @@
         return parent;
       }
       const patternOwn = new Uint32Array(patterns.length);
-      for (let p=0; p<patterns.length; p++) {
+      patterns.details(main,ownedPatterns,(p,r)=>{
         const owner = main.all[ownedPatterns[p]].id;
-        const r=patterns.find(p,r=>!routes[r].independent && main.owners[r]===owner);
         patternOwn[p]=r<0 ? positions.get(owner) : recorded(r);
-      }
+      });
       const none = add(null, 'Outside the included spans', -1);
       return {nodes, children, tops:[0], none, patternOwn};
     }

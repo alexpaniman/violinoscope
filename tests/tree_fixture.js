@@ -49,6 +49,7 @@ function fixture(extra = {}) {
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/definition-model.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/tree-model.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/patterns.js`, 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/overlap.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/trace-index.js`, 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/phase-colors.js`, 'utf8'), context);
   X.rawSpans = i => ({flat:trees[i].rows,flow:X.traceFlows(trees[i])});
