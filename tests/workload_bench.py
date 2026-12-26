@@ -42,7 +42,7 @@ probe.stream=label=>{
   const span=w=>w[1]-w[0];
   const read={
     zoomPhases:()=>box.width, panPhases:()=>box.x, scrollWide:()=>box.x,
-    zoomTimeline:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
+    zoomTimeline:()=>span(TX.nav.win()), zoomSelected:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
     zoomComparison:()=>span(TX.flame.heavyWindow()), panComparison:()=>TX.flame.heavyWindow()[0],
     zoomSetup:()=>span(TX.setup.window()),
     scrollSetupPaths:()=>document.querySelector('#setup-paths').scrollTop,
@@ -198,8 +198,11 @@ async def exercise(page, args):
         await click('suggestLayout', '#v-start-main')
         assert await page.locator('#v-start').is_hidden()
 
-    points = await page.evaluate(DOTS, args.steps)
-    assert len(points) >= 2, 'Use a populated layout with at least two visible dots'
+    # A sampled process can be one very large thread. Measure a single
+    # selection there, and still require switching units on multi-unit reports.
+    single = await page.evaluate('TX.NU===1')
+    points = await page.evaluate(DOTS, 1 if single else args.steps)
+    assert len(points) >= (1 if single else 2), 'Use a populated layout with selectable dots'
     selected = set()
     for x, y in points:
         await perform('hoverDot', 'pointermove', page.mouse.move, x, y)
@@ -208,7 +211,7 @@ async def exercise(page, args):
         unit = await page.evaluate('TX.S.sel')
         assert unit is not None and unit==hovered, f'Expected dot {hovered} at {(x,y)}, selected {unit}'
         selected.add(unit)
-    assert None not in selected and len(selected) > 1, selected
+    assert len(selected) >= (1 if single else 2), selected
     await page.evaluate("probe.mark('clearSelection')")
     await page.keyboard.press('Escape')
     await page.wait_for_function('TX.S.sel===null')
@@ -278,6 +281,20 @@ async def exercise(page, args):
     assert zoomed[1]-zoomed[0] < original[1]-original[0]
     await wheel('panTimeline', 18, 0)
     assert await page.evaluate('TX.nav.win()') != zoomed
+    if single:
+        # Exercise a tiny call inside the selected thread as well. This
+        # must not allocate a flow endpoint for every recorded occurrence.
+        point = await page.evaluate("""()=>{
+          const c=document.querySelector('#flame-canvas').getBoundingClientRect();
+          const d=Math.min(5,TX.mainDepthOf(0));
+          return [c.left+c.width/2,c.top+TX.contentTop()+TX.flamePaint.axisHeight+6+(d+.5)*TX.flamePaint.rowHeight];
+        }""")
+        await perform('selectTimeline', 'pointerup', page.mouse.click, *point)
+        assert await page.evaluate('TX.S.sel===0 && TX.S.name!==null')
+        await wheel('zoomSelected', 0, -30, True)
+        await click('clearTimelineName', '#name-clear')
+        await click('clearTimelineUnit', 'button[data-clear][aria-label="Clear the selection"]')
+        assert await page.evaluate('TX.S.sel===null && TX.S.name===null')
     await click('openWaterfall', '[data-tl=waterfall]')
     await page.mouse.move(880, 400)
     before = await page.evaluate("document.querySelector('#timeline').scrollTop")

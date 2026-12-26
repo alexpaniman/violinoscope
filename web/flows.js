@@ -78,7 +78,7 @@
       lo[r]=main[r] && p>=0 ? Math.max(a,lo[p]) : a;
       hi[r]=main[r] && p>=0 ? Math.min(b,hi[p]) : b;
     }
-    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,selfUs:selfTimes(f,ordered,Time)};
+    const result={root,depth,start,dependency,main,lo,hi,extent,mainDepth,asyncRows,ordered,selfUs:selfTimes(f,ordered,Time)};
     cache.set(tree,result);
     return result;
   };

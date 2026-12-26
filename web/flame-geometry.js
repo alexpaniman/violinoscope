@@ -30,15 +30,17 @@
     };
   }
 
-  // A narrow compilation can represent thousands of spans in one pixel.
-  // Store row numbers by depth only for units that benefit from sampling.
-  // If siblings overlap or arrive out of order, use the general painter.
-  function sampleIndex(flat,flow) {
+  // Both timeline painters need the same chronological row numbers per depth.
+  // The input is parent-first and is usually already ordered by time.
+  function timeIndex(flat,flow) {
     const {root,depth,mainDepth}=flow;
     const offsets=new Uint32Array(mainDepth+2), ends=new Float64Array(mainDepth+1).fill(-Infinity);
+    const widths=new Float64Array(mainDepth+1);
+    let disjoint=true;
     for (let r=0;r<root.length;r++) if (!root[r]) {
       const d=depth[r], a=flat[r*5+2];
-      if (a<ends[d]) return null;
+      if (a<ends[d]) disjoint=false;
+      widths[d]=Math.max(widths[d],flat[r*5+3]);
       ends[d]=a+flat[r*5+3];
       offsets[d]++;
     }
@@ -46,7 +48,75 @@
     const Rows=root.length<=65536 ? Uint16Array : Uint32Array;
     const rows=new Rows(offsets.at(-1));
     for (let r=root.length-1;r>=0;r--) if (!root[r]) rows[--offsets[depth[r]]]=r;
-    return {rows,offsets};
+    if (!disjoint && !flow.ordered) {
+      for (let d=0;d<=mainDepth;d++) rows.subarray(offsets[d],offsets[d+1]).sort(
+        (a,b)=>flat[a*5+2]-flat[b*5+2] || a-b);
+    }
+    return {rows,offsets,disjoint,widths};
+  }
+
+  // Only a wide or selected unit needs prefix ends. Overlapping siblings
+  // may start offscreen and still reach the visible clock range.
+  function prefixEnds({rows,offsets},flat,Time) {
+    const reach=new Time(rows.length);
+    for (let d=0;d+1<offsets.length;d++) {
+      let end=-Infinity;
+      for (let k=offsets[d];k<offsets[d+1];k++) {
+        const j=rows[k]*5;
+        reach[k]=end=Math.max(end,flat[j+2]+flat[j+3]);
+      }
+    }
+    return reach;
+  }
+  function firstReaching(reach,lo,hi,t) {
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if (reach[mid]<t) lo=mid+1; else hi=mid;
+    }
+    return lo;
+  }
+  // Bracket the next column locally before bisecting. Compare in exactly
+  // the same pixel coordinates as the painter. Inverting the transform
+  // can drop an event that starts on a fractional device-pixel boundary.
+  function nextPixel(reach,k,end,a,scale,density,offset,boundary) {
+    let lo=k+1, hi=k+4, step=4;
+    while (hi<end && (a+reach[hi]*scale/1000)*density+offset<boundary) {
+      lo=hi+1;
+      step*=4;
+      hi+=step;
+    }
+    if (lo===k+1) return lo;
+    hi=Math.min(hi,end);
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if ((a+reach[mid]*scale/1000)*density+offset<boundary) lo=mid+1; else hi=mid;
+    }
+    return lo;
+  }
+  function* visibleRows(sp,a,scale,first,last,left,right,density,offset) {
+    const {flat,flow}=sp, index=sp.index ||= timeIndex(flat,flow);
+    const {rows,offsets}=index;
+    const reach=index.reach ||= prefixEnds(index,flat,flow.lo.constructor);
+    const lo=(left-a)*1000/scale, hi=(right-a)*1000/scale;
+    for (let d=first;d<last && d+1<offsets.length;d++) {
+      const end=offsets[d+1];
+      let lastPixel;
+      for (let k=firstReaching(reach,offsets[d],end,lo);k<end;k++) {
+        const r=rows[k], j=r*5, start=flat[j+2], width=flat[j+3];
+        if (start>hi) break;
+        if (start+width<lo) continue;
+        if (width*scale*density<1000) {
+          const pixel=Math.floor((a+start*scale/1000)*density+offset);
+          // Keep the first tick in this pixel. Skip only a run entirely
+          // inside it, so even an overlapping wider frame still paints.
+          k=nextPixel(reach,k,end,a,scale,density,offset,pixel+1)-1;
+          if (pixel===lastPixel) continue;
+          lastPixel=pixel;
+        }
+        yield r;
+      }
+    }
+    yield* flow.asyncRows;
   }
   // Match the full scan exactly. A span covering a pixel center wins.
   // Otherwise the first small event whose midpoint falls there is a tick.
@@ -238,5 +308,5 @@
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,sampleIndex,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,visitStrip};
 })();

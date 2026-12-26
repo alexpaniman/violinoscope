@@ -204,7 +204,7 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
 
 // Keep hit targets as well as color samples identical to a full raster scan.
 {
-  const {sampleRows,sampleIndex}=X.flameGeometry;
+  const {sampleRows,timeIndex}=X.flameGeometry;
   const flat=[], flow={root:[],depth:[],mainDepth:6};
   let seed=757;
   const next=()=>seed=seed*16807%2147483647;
@@ -218,7 +218,7 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
       start+=duration;
     }
   }
-  const index=sampleIndex(flat,flow), all=Array.from(flow.root.keys()).filter(r=>!flow.root[r]);
+  const index=timeIndex(flat,flow), all=Array.from(flow.root.keys()).filter(r=>!flow.root[r]);
   function pixels(rows,origin,scale,first,last,start,stop) {
     const result=new Array(7*stop);
     for (const r of rows) {
@@ -239,6 +239,54 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
     assert.deepEqual(pixels(sampleRows(index,flat,...args),...args),pixels(all,...args));
   }
   const overlap={root:[0,0],depth:[0,0],mainDepth:0};
-  assert.equal(sampleIndex([0,-1,0,9,0,0,0,2,2,0],overlap),null);
+  assert.equal(timeIndex([0,-1,0,9,0,0,0,2,2,0],overlap).disjoint,false);
 }
 console.log('Indexed timeline samples match 1000 full raster scans');
+
+// Compare with an exhaustive chronological scan at each visible depth.
+// Include unordered, overlapping, asynchronous and zero-duration calls.
+// Only the first subpixel tick in a column survives. A wider frame starting
+// in the same column must still be painted.
+{
+  const {visibleRows}=X.flameGeometry;
+  let seed=3412;
+  const next=()=>seed=seed*16807%2147483647;
+  for (const ordered of [true,false]) {
+    const flat=[], flow={root:[],depth:[],asyncRows:[],lo:new Float64Array(),ordered,mainDepth:5};
+    let clock=-100;
+    for (let r=0;r<3200;r++) {
+      const other=next()%11===0;
+      if (other) flow.asyncRows.push(r);
+      flow.root.push(other?1:0);
+      flow.depth.push(next()%6);
+      clock+=next()%5;
+      const start=ordered ? clock : (next()%6000)-40;
+      flat.push(0,0,start,next()%51 ? next()%5 : next()%250,0);
+    }
+    const sp={flat,flow};
+    const lines=Array.from({length:6},(_,d)=>Array.from(flow.depth.keys())
+      .filter(r=>!flow.root[r] && flow.depth[r]===d).sort((a,b)=>flat[5*a+2]-flat[5*b+2] || a-b));
+    for (let i=0;i<500;i++) {
+      const scale=[.25,1,2.5,10,40,120,250,1e3][next()%8], density=[1,1.25,1.5,2][next()%4];
+      const first=next()%4,last=3+next()%6,a=(next()%200-100)/4,offset=(next()%5)/4;
+      const left=10,right=150, lo=(left-a)*1000/scale, hi=(right-a)*1000/scale;
+      const expected=[];
+      for (const rows of lines.slice(first,last)) {
+        let pixel;
+        for (const r of rows) {
+          const start=flat[r*5+2], width=flat[r*5+3];
+          if (start>hi || start+width<lo) continue;
+          if (width*scale*density<1000) {
+            const x=Math.floor((a+start*scale/1000)*density+offset);
+            if (pixel===x) continue;
+            pixel=x;
+          }
+          expected.push(r);
+        }
+      }
+      assert.deepEqual([...visibleRows(sp,a,scale,first,last,left,right,density,offset)],
+        expected.concat(flow.asyncRows),JSON.stringify({ordered,scale,a,density,first,last,offset}));
+    }
+  }
+  console.log('Indexed timeline ticks and overlapping frames match 1000 exhaustive scans');
+}

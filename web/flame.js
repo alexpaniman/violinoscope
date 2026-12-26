@@ -9,7 +9,7 @@
   'use strict';
   const X = window.TX, S = X.S, data = X.data;
   const { $, clamp } = X;
-  const { chartSteps, phaseStrip, sampleIndex, sampleRows } = X.flameGeometry;
+  const { chartSteps, phaseStrip, timeIndex, sampleRows, visibleRows } = X.flameGeometry;
   X.flameWindow = {
     zoom(d0, d1, fraction, factor, extent) {
       const span = d1 - d0, at = d0 + fraction * span, size = X.clamp(span * factor, 1e-6, extent * 1.2);
@@ -87,57 +87,6 @@
     return timeline={nav,lines,lineOf,trackDepths,heading,height};
   }
 
-  const chartCache = new Map();
-  let chartRows = 0;
-  function chartSpans(i) {
-    if (chartCache.has(i)) {
-      const cached=chartCache.get(i);
-      chartCache.delete(i); chartCache.set(i,cached); return cached;
-    }
-    const raw = X.recordedSpans(i);
-    if (!raw) return null;
-    const {flat:f,flow} = raw, levels = [];
-    for (let r=0; r<f.length/5; r++) {
-      if (!flow.root[r]) (levels[flow.depth[r]] ||= []).push(r);
-    }
-    const index = levels.map(rows => {
-      rows.sort((a,b)=>f[a*5+2]-f[b*5+2] || a-b);
-      const reach = new Float64Array(rows.length);
-      rows.forEach((r,k)=>{reach[k]=Math.max(k ? reach[k-1] : -Infinity,f[r*5+2]+f[r*5+3]);});
-      return {rows:Int32Array.from(rows),reach};
-    });
-    const value = {...raw, levels:index, asyncRows:flow.asyncRows, maxDepth:flow.mainDepth, links:raw.tree.links || []};
-    const n=flow.root.length;
-    while (chartRows+n>100000 && chartCache.size) {
-      const first=chartCache.keys().next().value;
-      chartRows-=chartCache.get(first).flow.root.length;
-      chartCache.delete(first);
-    }
-    chartRows+=n; chartCache.set(i,value); return value;
-  }
-  function* visibleRows(sp, a, scale, first, last, links, density, offset) {
-    const f = sp.flat, lo = (LEFT-a)/scale*1000, hi = (W-RIGHT-a)/scale*1000;
-    for (let depth=first; depth<Math.min(sp.levels.length,last); depth++) {
-      const line = sp.levels[depth];
-      if (!line) continue;
-      let left=0, right=line.rows.length;
-      while (left<right) { const mid=(left+right)>>>1; if (line.reach[mid]<lo) left=mid+1; else right=mid; }
-      let lastPixel;
-      for (let k=left; k<line.rows.length; k++) {
-        const r=line.rows[k];
-        if (f[r*5+2]>hi) break;
-        // A second subpixel span at the same depth and pixel has no separate hit target.
-        // Keep all linked rows in the selected compilation for flow endpoints.
-        if (!links && f[r*5+3]*scale*density < 1000) {
-          const pixel=Math.floor((a+f[r*5+2]/1000*scale)*density+offset);
-          if (pixel===lastPixel) continue;
-          lastPixel=pixel;
-        }
-        yield r;
-      }
-    }
-    yield* sp.asyncRows;
-  }
   const profileUnit=()=>S.prof!=='compare' && S.sel!==null && X.unitVisible(data.units[S.sel]) && X.hasSpans(S.sel)
     ? S.sel : null;
   // Every profile uses the same layout for its synchronous tree and
@@ -325,7 +274,7 @@
       let L = layout(top);
       if (pendingFocus) {
         const {unit, row} = pendingFocus;
-        const line=timeline.lines[timeline.lineOf[unit]-1], sp=line && chartSpans(unit);
+        const line=timeline.lines[timeline.lineOf[unit]-1], sp=line && X.recordedSpans(unit);
         if (sp && row < sp.flat.length / 5) {
           const fr = sp.flow.root[row];
           let y = L.origin+line.offset+sp.flow.depth[row]*ROWH;
@@ -460,7 +409,7 @@
     ctx.lineWidth = 1.2;
     for (let k = 0; k < links.length; k += 3) {
       if (!links[k + 2]) continue;
-      const a = pos.get(links[k]), b = pos.get(links[k + 1]);
+      const a = pos(links[k]), b = pos(links[k + 1]);
       if (!a || !b) continue;
       const x1 = b.x1, y1 = b.y, x2 = links[k + 2] === 2 ? a.x0 : a.x1, y2 = a.y;
       arrow(x1, y1, x2, y2);
@@ -501,24 +450,25 @@
   // Zero is transparent. The next two slots are the root and unowned paint.
   const ROOT_FILL=1, NEUTRAL_FILL=2, FIRST_PHASE=3;
   function paintStrip(strip,T,root) {
-    const {width,height,pixels,density,offset,y0}=strip;
-    const alpha=ctx.globalAlpha;
-    let previous=0;
+    const {width,height,pixels,units,density,offset,y0}=strip, selected=S.sel;
+    let previous=0, opacity=1;
     // Runs are already disjoint and aligned to device pixels. Building a
     // Path2D with tens of thousands of rectangles can cost more than the
     // entire sample scan, especially on deep stacks with frequent changes.
     for (let d=0;d<height;d++) {
       const row=d*width;
       for (let x=0;x<width;) {
-        const sample=pixels[row+x], start=x++;
-        while (x<width && pixels[row+x]===sample) x++;
+        const sample=pixels[row+x], start=x++, fade=selected!==null && units[row+start]!==selected;
+        if (selected===null || !sample) while (x<width && pixels[row+x]===sample) x++;
+        else while (x<width && pixels[row+x]===sample && (units[row+x]!==selected)===fade) x++;
         if (!sample) continue;
         if (sample!==previous) {
           const color=Math.abs(sample);
           ctx.fillStyle=color===ROOT_FILL ? root : color===NEUTRAL_FILL ? T.unowned : T.cols[color-FIRST_PHASE];
-          ctx.globalAlpha=sample<0 ? alpha*.3 : alpha;
           previous=sample;
         }
+        const alpha=(fade ? .4 : 1)*(sample<0 ? .3 : 1);
+        if (opacity!==alpha) ctx.globalAlpha=opacity=alpha;
         ctx.fillRect((start-offset)/density,y0+d*ROWH,(x-start)/density,ROWH-1);
       }
     }
@@ -538,8 +488,8 @@
     // name is selected, even if another event fills the same pixel.
     let rows;
     if (S.name===null && flow.root.length>Math.max(96,4*(last-first)*(stop-start))) {
-      if (sp.index===undefined) sp.index=sampleIndex(flat,flow);
-      if (sp.index) rows=sampleRows(sp.index,flat,origin,pxPerUs,first,last,start,stop);
+      sp.index ||= timeIndex(flat,flow);
+      if (sp.index.disjoint) rows=sampleRows(sp.index,flat,origin,pxPerUs,first,last,start,stop);
     }
     for (let j=0,n=rows ? rows.length : flow.root.length;j<n;j++) {
       const r=rows ? rows[j] : j;
@@ -582,6 +532,32 @@
     }
   }
 
+  // A directed link can end at a span hidden behind another event in
+  // the same pixel. Resolve those endpoints directly from the recording.
+  function framePosition(out,sp,r,l,lanes,a,scale,xL,xR,top) {
+    const {flat,flow,names}=sp;
+    const sx=a+flat[5*r+2]*scale/1000, bw=flat[5*r+3]*scale/1000, ex=sx+bw;
+    if (ex<xL || sx>xR) return false;
+    const fr=flow.root[r], depth=flow.depth[r];
+    if (fr) {
+      const lane=flat[fr*5+4]>>>10, track=X.trackIndex.get(names[flat[fr*5]]);
+      const tr=lanes?.tracks[track];
+      if (!tr || tr.offsets[lane]===undefined) return false;
+      const flowRow=tr.offsets[lane]+depth;
+      out.row=1+l.depth+tr.base+flowRow;
+      out.y=tr.y0+flowRow*lanes.h;
+      out.h=lanes.h-(lanes.h>=6 ? 1 : 0);
+    } else {
+      out.row=1+depth;
+      out.y=l.y0+depth*ROWH;
+      out.h=ROWH-1;
+    }
+    out.async=!!fr;
+    out.depth=depth+Number(!!fr);
+    out.sx=sx; out.ex=ex; out.bw=bw;
+    return out.y+out.h>=top && out.y<=H;
+  }
+
   function paintLine(l, lanes, X_, scale, T, xL, xR, top) {
     const line = l.line;
     const firstDepth=Math.max(0,Math.floor((top-l.y0)/ROWH)), lastDepth=Math.ceil((H-l.y0)/ROWH);
@@ -590,9 +566,15 @@
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
     const root = T.flameRoot;
     const dim = S.name !== null, through = S.slabColors.timeline === 'through';
-    const laneH = lanes ? lanes.h : 0, gapY = laneH >= 6 ? 1 : 0;
     const edges=P.frameEdges(ctx), {density,offset,pixel,css,snap}=edges;
     let strip, asyncTicks;
+    function ensureStrip() {
+      if (!strip) {
+        strip=prepareStrip(l,firstDepth,Math.min(l.depth,lastDepth),density,offset);
+        hot.strips.push(strip);
+      }
+      return strip;
+    }
     function flushTicks() {
       if (!asyncTicks) return;
       ctx.globalAlpha=S.sel===null ? 1 : .4;
@@ -616,17 +598,13 @@
         if (isolated) hot.ticks.push({i,r:0,x0:px,x1:px+1,y0:l.y0,y1:l.y0+ROWH-1});
       }
       if (compact && stop<=start && !isolated) continue;
-      const sp = compact ? (line.raw[j] ||= X.recordedSpans(i)) : chartSpans(i);
+      const sp = line.raw[j] ||= X.recordedSpans(i);
       if (compact) {
         // An event narrower than one device pixel can still stand alone in that pixel.
         const left=stop>start ? start : Math.floor(spanStart*density+offset);
         const right=stop>start ? stop : left+1;
         if (left>=0 && right<=canvas.width && firstDepth<lastDepth && lastDepth>0 && firstDepth<l.depth) {
-          if (!strip) {
-            strip=prepareStrip(l,firstDepth,Math.min(l.depth,lastDepth),density,offset);
-            hot.strips.push(strip);
-          }
-          sampleUnit(strip,sp,i,left,right,a,scale,edges);
+          sampleUnit(ensureStrip(),sp,i,left,right,a,scale,edges);
         }
         if (!sp.flow.asyncRows.length || !lanes || lanes.head>=H) continue;
       }
@@ -635,27 +613,39 @@
       if (sel) {
         ctx.fillStyle = T.sel;
         ctx.globalAlpha = 0.07;
-        ctx.fillRect(a - 2, l.y0 - 2, w + 4, (sp ? sp.maxDepth + 1 : ROWS) * ROWH + 3);
+        ctx.fillRect(a - 2, l.y0 - 2, w + 4, (sp ? sp.flow.mainDepth + 1 : ROWS) * ROWH + 3);
         ctx.globalAlpha = 1;
       }
       if (sp) {
-        // Its links, once it is wide enough for them to read.
-        if (sel && w > 60) flows = { pos: new Map(), links: sp.links };
-        const s = {}, {flat:f,flow,names} = sp;
-        for (const r of (compact ? sp.flow.asyncRows : visibleRows(sp,a,scale,firstDepth,lastDepth,sel && flows,density,offset))) {
-          const sx=a+f[r*5+2]*scale/1000, bw=f[r*5+3]*scale/1000, ex=sx+bw;
-          if (ex<xL || sx>xR) continue;
-          const fr=flow.root[r];
+        const s={}, {flat:f,names,flow}=sp;
+        const ticks=!compact && line.disjoint[j];
+        if (sel && w>60 && sp.tree.links?.length) {
+          flows={links:sp.tree.links, pos(r) {
+            if (framePosition(s,sp,r,l,lanes,a,scale,xL,xR,top))
+              return {x0:s.sx,x1:s.ex,y:s.y+s.h/2};
+          }};
+        }
+        const rows=compact ? sp.flow.asyncRows : visibleRows(sp,a,scale,firstDepth,lastDepth,xL,xR,density,offset);
+        for (const r of rows) {
+          // A single wide thread may still contain millions of tiny calls.
+          // On an entirely subpixel level no wider sibling can cover a
+          // tick or carry text. Keep one color and hit ID per device pixel.
+          if (ticks && !flow.root[r] && flow.depth[r] && sp.index.widths[flow.depth[r]]*scale*density<1000) {
+            const x=Math.floor((a+f[r*5+2]*scale/1000)*density+offset);
+            if (x<0 || x>=canvas.width) continue;
+            ensureStrip();
+            const pos=(flow.depth[r]-firstDepth)*strip.width+x;
+            const part=through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
+            const match=dim && names[f[r*5]]===S.name;
+            if (match || (spanHi?.unit===i && spanHi.row===r))
+              (strip.outlines ||= []).push(css(x)+.75,l.y0+flow.depth[r]*ROWH+.75,1);
+            strip.pixels[pos]=(dim && !match ? -1 : 1)*(part<0 ? NEUTRAL_FILL : FIRST_PHASE+part);
+            strip.units[pos]=i; strip.rows[pos]=r;
+            continue;
+          }
+          if (!framePosition(s,sp,r,l,lanes,a,scale,xL,xR,top)) continue;
+          const {sx,ex,bw,async,row,y,h}=s;
           s.dur=f[r*5+3]/1000; s.name=names[f[r*5]];
-          s.flowDepth=flow.depth[r]; s.depth=flow.depth[r]+Number(fr>0);
-          s.lane=fr>0?f[fr*5+4]>>>10:-1; s.track=fr>0?X.trackIndex.get(names[f[fr*5]]):-1;
-          const async = s.lane >= 0, tr = async && lanes ? lanes.tracks[s.track] : null;
-          if (async && (!tr || tr.offsets[s.lane] === undefined)) continue;
-          const flowRow = async ? tr.offsets[s.lane] + s.flowDepth : 0;
-          const row = async ? 1 + l.depth + tr.base + flowRow : 1 + s.depth;
-          const y = async ? tr.y0 + flowRow * laneH : l.y0 + s.depth * ROWH, h = async ? laneH - gapY : ROWH - 1;
-          if (y+h<top || y>H) continue;
-          if (sel && flows) flows.pos.set(r, { x0: sx, x1: ex, y: y + h / 2 });
           if (bw*density < 1) { const px = Math.floor(sx*density+offset); if (px === lastPx[row]) continue; lastPx[row] = px; }
           if (through && compact && !dim && async && bw*density<1) {
             const x=(Math.floor(sx*density+offset)-offset)/density;
@@ -718,7 +708,8 @@
         }
       } else {
         // A unit's root is known from the summary before any phases exist.
-        X.loadChunk(data.units[i].k).catch(() => {});
+        // Prefetch owns sequential loading. Selecting one of these roots
+        // promotes its chunk without starting a transfer for every bar.
         ctx.globalAlpha = fade;
         ctx.fillStyle = root;
         edges.add(0,pixel(a),pixel(b),l.y0,ROWH-1);
@@ -729,11 +720,7 @@
       if (sel) { ctx.strokeStyle = T.sel; ctx.lineWidth = 2; ctx.strokeRect(a - 1, l.y0 - 1, w + 2, ROWH + 1); }
     }
     flushTicks();
-    if (strip) {
-      ctx.globalAlpha = S.sel !== null ? 0.4 : 1;
-      paintStrip(strip,T,root);
-      ctx.globalAlpha=1;
-    }
+    if (strip) paintStrip(strip,T,root);
     edges.draw(T.bg);
   }
 
