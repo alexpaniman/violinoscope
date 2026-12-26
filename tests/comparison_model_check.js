@@ -10,15 +10,18 @@ const trees=[
   {rows:[0,-1,0,100000,0, 1,0,0,20000,0, 2,0,70000,30000,0]},
   {rows:[0,-1,0,100000,0, 1,0,0,5000,0, 1,0,10000,10000,1]},
 ];
-for (const matched of [true,false]) {
-  const {X,T}=fixture({names,trees});
+function compare(X) {
   X.S.sel=null;
-  for (const u of X.data.units) u.match=matched ? 'common' : null;
   Object.assign(X,{on(){},unitsInView:()=>({left:[0,1],right:[2,3]}),viewKey:()=>'',sideNames:k=>k});
   for (const file of ['profile','comparison']) vm.runInNewContext(
     fs.readFileSync(`${__dirname}/../web/${file}.js`,'utf8'),{window:{TX:X}});
+  return X.comparison.paths();
+}
+for (const matched of [true,false]) {
+  const {X,T}=fixture({names,trees});
+  for (const u of X.data.units) u.match=matched ? 'common' : null;
   assert.ok(T.pathsOf(0).nestedFlow && !T.pathsOf(1).nestedFlow);
-  const {nodes,roots}=X.comparison.paths();
+  const {nodes,roots}=compare(X);
   assert.equal(roots.length,1);
   const work=nodes.filter(n=>n.name==='Work');
   assert.equal(work.length,2);
@@ -35,5 +38,27 @@ for (const matched of [true,false]) {
   assert.equal(optional.weight,7.5);
   X.S.sel=0;
   assert.equal(X.comparison.paths().roots.length,matched?1:0);
+}
+// In independent recordings the width includes every run, while the
+// mean includes runs where the path occurred, even for zero time.
+for (const repeat of [false,true]) {
+  const {X,T}=fixture({names,trees:[
+    trees[0], {rows:[0,-1,0,100000,0, 1,0,0,0,0]},
+    {rows:[0,-1,0,100000,0, 1,0,0,30000,0]}, {rows:[0,-1,0,100000,0]},
+  ]});
+  for (let i=0;i<4;i++) {
+    assert.ok(T.pathsOf(i).nestedFlow);
+    if (repeat && i<2) X.data.units[i].match='same';
+  }
+  const {nodes}=compare(X);
+  const work=nodes.find(n=>n.name==='Work'), optional=nodes.find(n=>n.name==='Optional');
+  assert.equal(work.weight,22.5);
+  assert.equal(work.value.left,30);
+  assert.equal(work.value.right,30);
+  assert.equal(work.value.leftCount,repeat?1:2);
+  assert.equal(work.value.rightCount,1);
+  assert.equal(work.value.speed,1);
+  assert.equal(optional.value.left,0);
+  assert.ok(Number.isNaN(optional.value.right) && Number.isNaN(optional.value.speed));
 }
 console.log('Comparison means and widths for repeated, absent, asynchronous and zero-duration paths passed');

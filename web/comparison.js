@@ -94,13 +94,73 @@
     return row.derived ? 'Includes a derived interval' : row.independent ? 'Independent queries · '+row.leftCount+' left, '+row.rightCount+' right' :
       row.count+' matched queries';
   }
-  // The graph consumes these indexed nodes directly. Only the current
-  // query needs temporary sums, even if a recording has millions of paths.
+  // Independent runs need counts and sums only. Width is already
+  // known before painting. Finish statistics just for calls that reach
+  // a pixel or a tooltip, after every run has contributed.
+  class IndependentCall {
+    constructor(parent,name) {
+      this.name=name;this.depth=parent.depth+1;this.async=false;this.kids=null;
+      this.weight=0;this.left=0;this.right=0;
+      this.count=0;this.leftCount=0;this.rightCount=0;
+      this.summary=null;
+    }
+    get value() {return this.summary ||= result(this,true);}
+  }
+
+  // With one independent, nested run per query, the recording already
+  // supplies one total per path and run. Sum by ID in cohort order before
+  // building the tree. Preserve first-seen order and observed zeroes.
+  function* independentSteps(groups,counts,nodes) {
+    const n=X.layout.pathCount, ids=new Uint32Array(n), weight=new Float64Array(n);
+    const left=new Float64Array(n), right=new Float64Array(n);
+    const leftCount=new Uint32Array(n), rightCount=new Uint32Array(n);
+    let used=0, work=0;
+    for (const pair of groups) {
+      const side=pair[0].length ? 0 : 1, u=X.layout.pathsOf(pair[side][0]);
+      const sum=side ? right : left, hits=side ? rightCount : leftCount;
+      const divisor=2*counts[side];
+      if ((work+=u.ids.length)>=65536) {work=0;yield;}
+      for (let j=0;j<u.ids.length;j++) {
+        if (j && !(j&65535)) yield;
+        const id=u.ids[j], time=u.dur[j]/1000;
+        if (!leftCount[id] && !rightCount[id]) ids[used++]=id;
+        sum[id]+=time;
+        hits[id]++;
+        weight[id]+=time/divisor;
+      }
+    }
+    const {recorded}=X.profile.callIndex(nodes,(parent,name)=>new IndependentCall(nodes[parent],name));
+    for (let j=0;j<used;j++) {
+      if (j && !(j&8191)) yield;
+      const id=ids[j], node=nodes[recorded(id)];
+      node.weight=weight[id];
+      node.left=left[id];node.right=right[id];
+      node.leftCount=leftCount[id];node.rightCount=rightCount[id];
+    }
+    return {nodes,roots:[]};
+  }
+
   function* pathSteps() {
     const c=selection();
     if (pathCache) return pathCache;
     const root=async=>({depth:-1,async,kids:new Map(),part:-1});
-    const nodes=[root(false)], tracks=new Map();
+    const nodes=[root(false)], counts=[0,0], groups=c.independent ? c.groups : c.pairs;
+    let independentRuns=c.independent;
+    for (let i=0;i<groups.length;i++) {
+      if (i && !(i&16383)) yield;
+      const [left,right]=groups[i];
+      if (left.length) counts[0]++;
+      if (right.length) counts[1]++;
+      if (independentRuns) {
+        independentRuns=left.length+right.length===1 && !!X.layout.pathsOf(left[0]??right[0])?.nestedFlow;
+      }
+    }
+    if (independentRuns) {
+      pathCache=yield* independentSteps(groups,counts,nodes);
+      return pathCache;
+    }
+
+    const tracks=new Map();
     const {calls,recorded}=X.profile.callIndex(nodes,(parent,name)=>({
       name,depth:nodes[parent].depth+1,async:nodes[parent].async,part:-1,
       weight:0,value:accumulator(),slot:-1,derived:false
@@ -113,8 +173,8 @@
       return tracks.get(name);
     }
 
-    const groups=c.independent ? c.groups : c.pairs;
-    const counts=[0,1].map(side=>groups.filter(pair=>pair[side].length).length);
+    // Paired queries, repeated runs and overlapping calls need per-query
+    // means. Reuse these temporary sums when advancing to the next query.
     const pending=[];
     let used=0;
     function observe(k,time,right,single) {
