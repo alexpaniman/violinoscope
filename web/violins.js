@@ -413,13 +413,21 @@
 
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
-    const deferDots = G && G.layoutVersion !== X.layout.version;
-    G = { W, H, header, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:[], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
-    const job=pendingDots=drawDots();
-    if (deferDots) {
-      $('v-dots').hidden = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
-    } else finishDots();
+    // Statistics, selection and what-if strokes can change while every
+    // measured point stays fixed. Reuse pixels and hit targets together.
+    // Column identity already includes samples, units, scale and measure.
+    const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
+      G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
+      G.layoutVersion===X.layout.version && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
+    const deferDots=G && (!!pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
+    G = { W, H, header, theme:T, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:reuse ? G.pts : [], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    if (!reuse) {
+      const job=pendingDots=drawDots();
+      if (deferDots) {
+        $('v-dots').hidden = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
+      } else finishDots();
+    }
     placeLayers();
     drawHeat();
     drawHover();

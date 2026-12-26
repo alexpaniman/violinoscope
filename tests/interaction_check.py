@@ -50,6 +50,32 @@ async def preset(page, index):
     await page.locator('[data-preset-close]').click()
 
 
+async def point_layers(page):
+    results = await page.evaluate("""async () => {
+      const {S,violins}=TX;
+      const initial=violins.G.pts;
+      S.stat='mean';TX.render();
+      const reused=initial===violins.G.pts;
+      S.stat='median';S.range=[100,110];TX.render();
+      const stale=violins.G;
+      const disabled=!stale.pts.length && document.querySelector('#v-dots').hidden;
+      // Supersede the first request before a frame, then finish the second
+      // synchronously, as exporting the plot does.
+      S.range=[10,50];TX.render();
+      violins.finishDots();
+      const durations=()=>Array.from(violins.G.pts[1].unit,i=>TX.data.units[i].ms);
+      const atExport=durations();
+      const frame=()=>new Promise(requestAnimationFrame);
+      await frame();await frame();await frame();
+      const after=durations();
+      S.range=null;TX.render();
+      for (let i=0;i<60 && document.querySelector('#v-dots').hidden;i++) await frame();
+      return {reused,disabled,atExport,after,stale:stale.pts.length,all:durations().sort((a,b)=>a-b)};
+    }""")
+    assert results == dict(reused=True, disabled=True, atExport=[10, 30, 50], after=[10, 30, 50],
+                           stale=0, all=[10, 30, 50, 100, 160]), results
+
+
 async def transitions(page):
     # Selecting dots and opening a merged profile must not build the
     # Timeline's clock or lane geometry. Keep both jumps for later.
@@ -178,6 +204,7 @@ async def main():
             page.on('pageerror', lambda e: errors.append(str(e)))
             await page.goto(url)
             await page.wait_for_function('window.TX?.violins?.G && TX.layout.ready')
+            await point_layers(page)
             await transitions(page)
             for seed in range(6):
                 await random_workflow(page, seed)

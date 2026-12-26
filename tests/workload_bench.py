@@ -150,6 +150,7 @@ async def exercise(page, args):
     streams = []
     chosen = []
     settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
+              'filterDuration': 'dots', 'clearDuration': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
               'applyFilter': 'setup', 'openProfile': 'profile', 'openComparison': 'profile',
               'openSpans': 'profile', 'openDuration': 'duration'}
