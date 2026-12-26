@@ -142,7 +142,7 @@
             append(d.iv[i] ||= [],slices[j],slices[j+1]);
           }
         }
-        index.eachRoute(u,(r,count)=>{
+        yield* index.routeSteps(u,(r,count)=>{
           for (let k=byRoute.head[r];k;k=byRoute.next[k]) byRoute.columns[k].details[0].count[i]+=count;
         });
       }
@@ -201,7 +201,7 @@
   }
   function* measure(index,analysis,main,before,after) {
     const {plan,positions,ownedPatterns,countOwners}=after;
-    const {units,eachRoute}=index, n=units.length;
+    const {units,routeSteps}=index, n=units.length;
     const dirty=yield* changes(before,after);
     const children=plan.all.map(node=>node.children.map(c=>positions.get(c.id)));
     const columns=set=>plan.all.map(node=>set.has(node.id));
@@ -280,7 +280,7 @@
         d.iv[i]=iv;
         d.ms[i]=lengthOf(iv)/1000;
       }
-      if (dirty.count.size) eachRoute(u,(r,occurrences)=>{
+      if (dirty.count.size) yield* routeSteps(u,(r,occurrences)=>{
         const k=countOwners[r];
         if (k>=0 && count[k]) details[k].count[i]+=occurrences;
       });

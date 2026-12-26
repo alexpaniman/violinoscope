@@ -405,16 +405,20 @@
     // With no separate flows each path has a single route, even when
     // calls overlap. Counts and presence can use the path summary.
     let mainRoutes=shared.mainRoutes, selfPatterns=shared.selfPatterns;
-    function eachRoute(unit, visit) {
-      if (!unit.flows) {
-        for (let j=0; j<unit.ids.length; j++) visit(mainRoutes[unit.ids[j]],unit.cnt[j]);
-      } else if (unit.routeTotals) {
-        const {ids,cnt}=unit.routeTotals;
-        for (let j=0;j<ids.length;j++) visit(ids[j],cnt[j]);
-      } else if (unit.derived) {
-        for (let j=0;j<unit.rowRoute.length;j++) visit(unit.rowRoute[j],unit.derived[j] ? 0 : 1);
+    function* routeSteps(unit, visit) {
+      const byPath=!unit.flows, totals=byPath ? unit : unit.routeTotals;
+      if (totals) {
+        const {ids,cnt}=totals;
+        for (let j=0;j<ids.length;j++) {
+          if (j && !(j&65535)) yield;
+          visit(byPath ? mainRoutes[ids[j]] : ids[j],cnt[j]);
+        }
       } else {
-        for (const r of unit.rowRoute) visit(r,1);
+        const {rowRoute,derived}=unit;
+        for (let j=0;j<rowRoute.length;j++) {
+          if (j && !(j&65535)) yield;
+          visit(rowRoute[j],derived?.[j] ? 0 : 1);
+        }
       }
     }
     // Direct self time equals pattern duration only for plain stacks.
@@ -484,26 +488,26 @@
     let {offsets,members}=shared;
     function* preparePresence() {
       if (offsets) return;
-      const ends=new Uint32Array(routes.length+1), last=new Uint32Array(routes.length);
+      const ends=new Uint32Array(routes.length+1);
       const Units=count<=65536 ? Uint16Array : Uint32Array;
-      let ids=null;
+      let ids=null, last;
       // Count first, then fill the same buckets backwards so the final
-      // offsets point to their starts. Nested unit summaries are unique
-      // by construction. Other flows may repeat a route many times.
+      // offsets point to their starts. Only raw rows can repeat a route.
       for (let pass=0;pass<2;pass++) {
-        last.fill(0);
+        last?.fill(0);
         for (let j=0;j<count;j++) {
           const i=pass ? count-j-1 : j, u=units[i];
-          if (!u.flows) {
-            for (const p of u.ids) {
-              const r=mainRoutes[p];
-              if (ids) ids[--ends[r]]=i; else ends[r]++;
-            }
-          } else {
-            for (const r of u.routeTotals?.ids || u.rowRoute) if (last[r]!==i+1) {
+          const byPath=!u.flows, totals=byPath ? u : u.routeTotals;
+          const hits=totals?.ids || u.rowRoute;
+          if (!totals) last ||= new Uint32Array(routes.length);
+          for (let k=0;k<hits.length;k++) {
+            if (k && !(k&65535)) yield;
+            const r=byPath ? mainRoutes[hits[k]] : hits[k];
+            if (!totals) {
+              if (last[r]===i+1) continue;
               last[r]=i+1;
-              if (ids) ids[--ends[r]]=i; else ends[r]++;
             }
+            if (ids) ids[--ends[r]]=i; else ends[r]++;
           }
           if ((j&127)===127) yield;
         }
@@ -573,6 +577,6 @@
     return {addSteps, finish, relabel, reuseFrom, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       containment:X.nameContainment(paths,nameIndex),
-      eachRoute, eachDuration, durationSteps, jointSteps};
+      routeSteps, eachDuration, durationSteps, jointSteps};
   };
 })();

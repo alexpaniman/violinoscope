@@ -7,7 +7,7 @@
 
   // These observations depend on the recording and the compared units.
   // They never depend on which selector currently owns an interval.
-  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,eachRoute}) {
+  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,routeSteps}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -44,7 +44,7 @@
             duration[p]+=us*weight/1000;
             if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
           });
-          eachRoute(u,mark);
+          yield* routeSteps(u,mark);
           total+=u.L*weight/1000;
           if ((work+=u.ids.length)>=32768) {work=0;yield;}
         }
@@ -432,7 +432,12 @@
     }
     function* preparePicker(parent,showValues) {
       const prepared=yield* scopeSteps(parent);
-      if (showValues) yield* samples.durationSteps(tree.analysis.get(parent)===root);
+      if (showValues) {
+        // A root-only layout hasn't needed a presence index yet. Build it
+        // here so the first visible timing cell never has to block on it.
+        yield* index.preparePresence();
+        yield* samples.durationSteps(tree.analysis.get(parent)===root);
+      }
       return prepared;
     }
     return {selectedSteps,preparePicker,

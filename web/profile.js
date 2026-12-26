@@ -39,16 +39,15 @@
     for (const i of units) {
       const u=layout.pathsOf(i);
       if ((work+=u.ids.length)>=65536) {work=0;yield;}
+      if (u.flows) flows ||= new Uint32Array(size);
       for (let j=0;j<u.ids.length;j++) {
+        if (j && !(j&65535)) yield;
         const id=u.ids[j];
         if (!seen[id]++) ids.push(id);
         cnt[id]+=u.cnt[j];
         dur[id]+=u.dur[j];
         self[id]+=u.self[j];
-      }
-      if (u.flows) {
-        flows ||= new Uint32Array(size);
-        for (let j=0;j<u.ids.length;j++) flows[u.ids[j]]+=u.flows[j];
+        if (u.flows) flows[id]+=u.flows[j];
       }
     }
     return summary={layout,units,ids,cnt,seen,dur,self,flows};

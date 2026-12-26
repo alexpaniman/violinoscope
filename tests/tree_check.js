@@ -134,6 +134,26 @@ test('a concurrent selection cannot reuse the scratch slots of a suspended long 
     assert.equal(time,n);
   }
 });
+test('one very wide unit can yield while counting calls and indexing presence',()=>{
+  const {X}=fixture(), index=X.traceIndex(1), n=65538, names=['Compile'], rows=[0,-1,0,n,0];
+  for (let r=1;r<=n;r++) {
+    names.push('call '+r);
+    rows.push(r,0,r-1,1,r===n ? 1 : 0);
+  }
+  X.tasks.finish(index.addSteps(0,{rows},names));
+  index.finish();
+  const unit=index.units[0], last=unit.rowRoute[n];
+  let calls=0;
+  const counts=index.routeSteps(unit,(_,count)=>{calls+=count;});
+  assert.equal(counts.next().done,false);
+  assert.equal(calls,65536);
+  X.tasks.finish(counts);
+  assert.equal(calls,n+1);
+  const steps=index.preparePresence();
+  assert.equal(steps.next().done,false);
+  X.tasks.finish(steps);
+  assert.deepEqual([...index.observed([last])],[1]);
+});
 test('layout edits never change recorded unit fields', () => {
   const {T,X}=fixture();
   const unit=X.data.units[0];
