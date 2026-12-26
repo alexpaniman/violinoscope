@@ -51,7 +51,7 @@ For a trace split across exports, give all fragments of the same recording the s
 python3 violinoscope.py run=frontend.jsonl run=backend.jsonl --unit "Handle request" -o run.html
 ```
 
-You can also set the resource attribute `dataset.name` consistently across files. With no dataset name, pass the files as one directory or one quoted glob so they share a fallback name.
+You can also set the resource attribute `dataset.name` consistently across files. With no dataset name, pass the files as one directory or one quoted glob so they share a fallback name. If only some services supply the attribute, an unlabelled span inherits the one dataset name for its trace ID in that input. If several names use the same trace ID, the converter warns and keeps unlabelled spans separate. Use explicit `name=path` inputs to resolve ambiguous exports.
 
 In a cluster, run this pipeline in a Collector sidecar, agent or gateway with a writable mounted directory. Bind the receiver to a pod-reachable interface and use your deployment's normal TLS/authentication configuration. You can add the file exporter to an existing trace pipeline while keeping its backend exporter. Copy the resulting JSON files locally and pass them together to the converter. Collector pipelines explicitly list both receivers and exporters; see [Collector configuration](https://opentelemetry.io/docs/collector/configuration/).
 

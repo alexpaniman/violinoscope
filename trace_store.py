@@ -36,38 +36,51 @@ class BlockStore:
         return json.loads(self.file.read(length))
 
 
-def grouped_traces(stream, batch_size=50000):
+def grouped_traces(stream, batch_size=50000, resolve=None):
     """Group (recording and trace key, span) pairs without retaining all spans.
 
     Preserve the position of the first observation of each span and the value
     of the last, including duplicates on opposite sides of a batch boundary.
+
+    A recording label may arrive after an unlabelled service in the same
+    trace. Resolve provisional keys once all labels are known. Split a
+    fragment whenever its key changes within a trace, so even alternately
+    labelled duplicates retain their input order after resolution.
     """
-    fragments = defaultdict(list)
-    batch = defaultdict(list)
+    fragments, batch, current = [], [], {}
 
     def flush(store):
-        for trace, spans in batch.items():
-            fragments[trace].append(store.append(spans))
+        for key, spans in batch:
+            fragments.append((key, store.append(spans)))
         batch.clear()
+        current.clear()
 
     with BlockStore() as store:
         for n, (key, span) in enumerate(stream, 1):
             if span['end'] < span['start']:
                 raise ValueError(f"Span {span['id']} ends before it starts")
-            batch[key].append(span)
+            trace = span['trace']
+            part = current.get(trace)
+            if part is None or part[0] != key:
+                current[trace] = part = (key, [])
+                batch.append(part)
+            part[1].append(span)
             if n % batch_size == 0:
                 flush(store)
-        if not fragments:
-            for trace in list(batch):
-                spans = batch.pop(trace)
-                yield trace, {s['id']: s for s in spans}, len(spans)
-            return
-        flush(store)
-        for trace, offsets in fragments.items():
+        spilled = bool(fragments)
+        if spilled:
+            flush(store)
+        groups = defaultdict(list)
+        for key, fragment in fragments or batch:
+            groups[resolve(key) if resolve else key].append(fragment)
+        fragments.clear()
+        batch.clear()
+        current.clear()
+        for trace in list(groups):
             by_id = {}
             count = 0
-            for offset in offsets:
-                spans = store.read(offset)
+            for block in groups.pop(trace):
+                spans = store.read(block) if spilled else block
                 count += len(spans)
                 for s in spans:
                     by_id[s['id']] = s

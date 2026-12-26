@@ -344,7 +344,7 @@ def sampled_units(args, root, rows):
     yield root, rec, [root]
 
 
-def input_spans(args, sources):
+def input_spans(args, sources, labels):
     """Join fragments by recording, even when separate arguments name it.
 
     A service name labels an otherwise unnamed unit. It cannot partition a
@@ -357,9 +357,16 @@ def input_spans(args, sources):
             stream = (s for path in paths for s in read_file(path, args.link_relation_attr))
         for span in stream:
             recording = span.pop('recording', None)
+            trace = span['trace']
             if explicit:
                 span['dataset'] = recording = fallback
-            yield (recording or fallback, span['trace']), span
+            elif recording:
+                # Only infer a missing label when the source has exactly
+                # one recording with this trace ID. Ambiguity is permanent.
+                key = (fallback, trace)
+                if labels.setdefault(key, recording) != recording:
+                    labels[key] = None
+            yield (fallback, recording, trace), span
 
 
 def input_traces(args, sources):
@@ -379,7 +386,29 @@ def input_traces(args, sources):
                         yield fallback, len(rows), sampled_units(args, root, rows)
                         del rows
         return
-    for (recording, _), spans, count in grouped_traces(input_spans(args, sources)):
+    labels, inferred, warned = {}, set(), set()
+
+    def resolve(key):
+        fallback, recording, trace = key
+        if not recording and (fallback, trace) in labels:
+            recording = labels[fallback, trace]
+            if recording is None:
+                # The fallback filename can itself match one of the labels.
+                # Keep the unknown spans separate even in that case.
+                if fallback not in warned:
+                    print(f'warning: {fallback}: multiple dataset names for the same trace ID, '
+                          'keeping unlabelled spans separate', file=sys.stderr)
+                    warned.add(fallback)
+                return fallback, trace, True
+            inferred.add((recording, trace, False))
+        return recording or fallback, trace, False
+
+    for key, spans, count in grouped_traces(input_spans(args, sources, labels), resolve=resolve):
+        recording, _, _ = key
+        if key in inferred:
+            # The root itself may have supplied only a service name.
+            for span in spans.values():
+                span['dataset'] = recording
         yield recording, count, trace_units(args, spans)
 
 

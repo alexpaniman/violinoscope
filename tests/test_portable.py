@@ -136,6 +136,49 @@ class Portable(unittest.TestCase):
         self.assertEqual([u['ds'] for u in summary['units']], ['web'])
         self.assertEqual(chunks[0]['names'], ['Request','Child'])
 
+    def test_partial_recording_labels_remain_trace_local_and_unambiguous(self):
+        def fragment(span, name=None):
+            tags = [{'key':'service.name','value':{'stringValue':'web'}}]
+            if name:
+                tags.append({'key':'dataset.name','value':{'stringValue':name}})
+            return json.dumps({'resourceSpans':[{'resource':{'attributes':tags},
+                                                 'scopeSpans':[{'spans':[span]}]}]})
+
+        child = dict(self.root, name='Child', spanId='2222222222222222', parentSpanId=self.root['spanId'])
+        other = dict(self.root, traceId='22222222222222222222222222222222')
+        path = self.folder/'services.jsonl'
+        for root, nested in [(fragment(self.root,'Run'),fragment(child)),
+                             (fragment(self.root),fragment(child,'Run'))]:
+            for first,last in [(root,nested),(nested,root)]:
+                path.write_text('\n'.join([first,fragment(other),last]))
+                result = self.run_cli(path.name,'--unit','Request')
+                self.assertEqual(result.returncode,0,result.stderr)
+                chunks = []
+                summary,_ = read_report(self.folder/'violinoscope.html',chunks.append)
+                self.assertEqual([u['ds'] for u in summary['units']], ['Run','web'])
+                self.assertEqual([len(t['rows']) for t in chunks[0]['trees']],[10,5])
+
+        # A service with no label cannot resolve a trace shared by two runs.
+        path = self.folder/'Left.jsonl'
+        path.write_text('\n'.join([fragment(self.root,'Left'),fragment(child),fragment(self.root,'Right')]))
+        result = self.run_cli(path.name,'--unit','Request')
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('keeping unlabelled spans separate',result.stderr)
+        chunks = []
+        summary,_ = read_report(self.folder/'violinoscope.html',chunks.append)
+        self.assertEqual([u['ds'] for u in summary['units']], ['Left','Right'])
+        self.assertEqual([len(t['rows']) for t in chunks[0]['trees']],[5,5])
+
+    def test_resolved_fragments_preserve_duplicate_order_across_disk_batches(self):
+        def items():
+            for i,(name,ident) in enumerate([(None,'a'),('Run','b'),('Run','a'),(None,'c'),(None,'a')]):
+                yield name,dict(trace='t', id=ident, start=i, end=i+1)
+
+        for size in (1,2,3,5,50):
+            result = list(grouped_traces(items(), batch_size=size, resolve=lambda key:key or 'Run'))
+            [(name,spans,count)] = result
+            self.assertEqual((name,list(spans),count,spans['a']['start']),('Run',['a','b','c'],5,4))
+
     def test_reject_wrong_unit_and_corrupt_lines(self):
         (self.folder/'spans.json').write_text(json.dumps(self.doc))
         (self.folder/'wrong.json').write_text(json.dumps({'unit':'Other','layout':{'v':4}}))
