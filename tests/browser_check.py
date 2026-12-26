@@ -61,6 +61,33 @@ async def tree_point(page, id, branch=None):
     }''', [id, branch])
 
 
+async def precise_selection(page):
+    """Two dots in one CSS pixel near the top edge must remain selectable."""
+    x,y,top=await page.evaluate("""()=>{
+        const g=TX.violins.G, c=g.p.cols.findIndex(col=>!col.root && !col.independent && !TX.layout.isRest(col.id));
+        const {left,top}=document.querySelector('#stage').getBoundingClientRect();
+        const x=Math.floor(left+g.xOf(c)), y=Math.floor(top+g.V.y0+9);
+        const points=g.pts[c];
+        window.restoreDots=()=>{g.pts[c]=points; TX.select(null);};
+        const exact=(v)=>Float32Array.of(v+.2,v+.8);
+        g.pts[c]={x:exact(x-left),y:exact(y-top),unit:[0,1],indexOf:id=>[0,1].indexOf(id)};
+        return [x,y,top+g.V.y0];
+    }""")
+    for unit,offset in [(1,.8),(0,.2)]:
+        await page.mouse.move(x+offset,y+offset)
+        assert await page.evaluate('TX.S.hover')==unit
+        await page.mouse.click(x+offset,y+offset)
+        assert await page.evaluate('TX.S.sel')==unit
+    pill=page.locator('#v-whatif')
+    bounds=await pill.bounding_box()
+    assert bounds['y']+bounds['height']<top
+    await page.mouse.move(x,bounds['y']+bounds['height']/2,steps=15)
+    await page.mouse.click(x,bounds['y']+bounds['height']/2)
+    assert await page.locator('#v-factor-menu').is_visible()
+    await page.keyboard.press('Escape')
+    await page.evaluate('restoreDots()')
+
+
 async def main():
     from pathlib import Path
     ap=argparse.ArgumentParser(description='Tree edits, drag, history and view regression checks')
@@ -83,6 +110,7 @@ async def main():
         await page.locator('#v-add [data-id]').nth(1).check()
         await page.click('#v-add [data-do="add"]')
         await page.wait_for_timeout(100)
+        await precise_selection(page)
         # Broad column bodies reorder siblings without changing their measurements.
         before=await page.evaluate('JSON.stringify(TX.layout.state())')
         children=await page.evaluate('TX.layout.configuredChildren(TX.layout.rootKey())')

@@ -144,7 +144,7 @@
   function render(opts) {
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
-    const header=X.contentTop(), TOP=header+(H-header<490 ? 26 : 43);
+    const header=X.contentTop(), TOP=header+(H-header<490 ? FACTOR_SPACE : 43);
     if (!X.layout.ready) { loading(W, H, TOP); return; }
     const p = X.prepare(S.mode, S.linear);
     const key = `${p.key}|${S.stat}|${W}x${H}|${T.scheme}|${TOP}|${[...X.picked].join(',')}`;
@@ -404,7 +404,7 @@
     under.innerHTML = u.join('');
     over.innerHTML = o.join('');
     const deferDots = G && G.layoutVersion !== X.layout.version;
-    G = { W, H, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:[], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
+    G = { W, H, header, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:[], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
     pendingDots = drawDots;
     if (deferDots) {
       $('v-dots').hidden = true;
@@ -547,12 +547,12 @@
     if (c === null) return null;
     const pp = G.pts[c];
     if (!pp) return null;
-    let best = null, bd = Math.max((DOT_R + 1) * mark(), 7 / Z.z) ** 2;
+    let best = -1, bd = Math.max((DOT_R + 1) * mark(), 7 / Z.z) ** 2;
     for (let k = 0; k < pp.unit.length; k++) {
       const dx = pp.x[k] - px, dy = pp.y[k] - py, d = dx * dx + dy * dy;
-      if (d <= bd) { bd = d; best = { unit: pp.unit[k], c }; }
+      if (d <= bd) { bd = d; best = k; }
     }
-    return best;
+    return best<0 ? null : {unit:pp.unit[best],c};
   }
 
   // Two lines: the compilation, its group and compile time; the part, with what the axis shows first.
@@ -648,7 +648,11 @@
       if (delta) lines.push(delta);
       phaseTip(G.p.cols[lit],lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);
     } else {cancelDetails();X.hideTip();}
-    showPill(col !== null ? col : lx >= AX && lx < G.END && ly >= G.V.y0 - 6 && ly <= G.V.y1 + 6 ? colOfX(lx) : null);
+    // Keep the control visible while crossing the gap above the dot layer.
+    // A zoomed plot may extend under the pinned control. Never put it on
+    // the dot the user is about to select.
+    const overPlot=lx>=AX && lx<G.END && ly>=G.V.y0-FACTOR_SPACE && ly<=G.V.y1+6;
+    showPill(col ?? (overPlot && !(hit && py<pillTop()+20) ? colOfX(lx) : null));
     const along = col !== null ? col : colAt(lx, ly);
     const treeButton = e.target.closest?.('[data-open],[data-add],[data-unhide],[data-clear-children]');
     X.edit.showHide(!treeButton && along !== null && !G.p.cols[along].root ? Object.assign({ id: G.p.cols[along].id, label: G.p.cols[along].label }, tipOf(along)) : null);
@@ -671,9 +675,10 @@
   // pointer while it is ×1. A click puts the factors in a row there, which stays put until a click elsewhere or Esc.
 
   let menuId = null;
+  const FACTOR_SPACE=26;
   const factorOf = (id) => (S.factors.has(id) ? S.factors.get(id) : 1);
   const pillX = (c) => Z.x + G.xOf(c) * Z.z;
-  const pillTop = () => Math.max(Z.y + (G.V.y0 - 4) * Z.z, X.contentTop() - 4);
+  const pillTop = () => Math.max(Z.y + G.V.y0*Z.z - FACTOR_SPACE, G.header);
   const pillTitle = (col) => `What if ${col.label} took longer or shorter`;
 
   function showPill(c) {
@@ -742,8 +747,14 @@
     return true;
   }
 
-  let cardSoon = 0;
+  let cardSoon = 0, press = null;
   function click(e, px, py) {
+    // A click can truncate fractional pointer coordinates. In dense clouds
+    // even a fraction of a CSS pixel can change which dot was under the tip.
+    if (press && e.detail && Math.abs(px-press.px)<1 && Math.abs(py-press.py)<1) {
+      ({px,py}=press);
+    }
+    press=null;
     if (dragged) { dragged = false; return; }
     const pillEl = e.target.closest && e.target.closest('[data-pill]');
     if (pillEl) { openMenu(Number(pillEl.dataset.pill)); return; }
@@ -761,7 +772,8 @@
     const add = e.target.closest && e.target.closest('[data-add]');
     if (add) { X.edit.openAdd(add.dataset.add, add.getBoundingClientRect()); return; }
     const colEl = e.target.closest && e.target.closest('[data-col]');
-    const [lx0, ly0] = toLayer(px, py), along = colEl ? Number(colEl.dataset.col) : nearestDot(lx0, ly0) ? null : colAt(lx0, ly0);
+    const [lx, ly] = toLayer(px, py), hit=colEl ? null : nearestDot(lx, ly);
+    const along = colEl ? Number(colEl.dataset.col) : hit ? null : colAt(lx, ly);
     // Picked violins: Shift and a click along another picks it too; any other click lets them go.
     if (e.shiftKey && along !== null && !G.p.cols[along].root) { X.edit.pick(G.p.cols[along].id); return; }
     if (X.picked.size) { X.edit.clearPicked(); return; }
@@ -774,8 +786,6 @@
       cardSoon = setTimeout(() => X.openCard(col.id, rect), 220);
       return;
     }
-    const [lx, ly] = toLayer(px, py);
-    const hit = nearestDot(lx, ly);
     if (hit) { X.select(hit.unit); return; }
     // Anywhere else along a violin's column, its card; outside the columns, the selection goes.
     const c = colAt(lx, ly);
@@ -895,6 +905,8 @@
   function down(e, px, py) {
     cancelDetails();
     cancelAnimationFrame(fitFrame);
+    clearTimeout(cardSoon);
+    press={px,py};
     dragged = false;
     const name = e.target.closest && e.target.closest('[data-col]');
     const button = e.target.closest?.('.hit:not([data-col]), [data-pill], #v-factor-menu');
