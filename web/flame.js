@@ -160,6 +160,7 @@
       yield* phaseStripSteps(profile.sync,profile);
       for (const track of profile.tracks) yield* phaseStripSteps(track,profile);
     }
+    yield* X.nav.miniSteps(profile.sync,profile.extent);
     return profile;
   }
   function profileModel() {

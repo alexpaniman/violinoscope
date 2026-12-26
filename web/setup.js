@@ -53,7 +53,9 @@
     // A missing phase can require checking the last recorded path.
     // Complete that scan before mounting the graph, list and minimap.
     yield* X.setupRules.impactSteps(review,dirty);
-    return {review,graph:yield* M.graph(review,!X.S.range)};
+    const graph=yield* M.graph(review,!X.S.range);
+    yield* X.nav.miniSteps(graph.chart,1);
+    return {review,graph};
   }
   // The iterator identifies the exact draft, range and dataset selection.
   // Leaving Setup or changing any of them invalidates its remaining work.

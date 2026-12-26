@@ -34,6 +34,9 @@
   const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
   const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
   X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
+  // The controls have the same gutters as the overview and remain
+  // measurable while the strip is hidden during a cold view build.
+  X.nav.miniSteps=(chart,extent)=>X.flameGeometry.miniSteps(chart,extent,$('controls').clientWidth,stripHeight());
 
   // The compilations in view, run by run in the order they ran, and where each starts in display time (start[i]).
   // A new set starts on all of it, or on the selected compilation.

@@ -215,9 +215,38 @@
         stack.push(children[j]);scales.push(inner);
       }
     }
+    // Pack large rows while this build can yield. Deferring the copy
+    // until the first draw blocks input on graphs with many siblings.
+    for (let d=1;d<levels.length;d++) {
+      if (!(d&16383)) yield;
+      if (levels[d]?.length>=8192) yield* packSteps(levels[d]);
+    }
     return {rects,levels,maxDepth:levels.length-1,width};
   }
   const chartTree=(...args)=>window.TX.tasks.finish(chartSteps(...args));
+
+  // The widest contributor to each overview pixel depends on the full
+  // chart bounds, never the active zoom or tint. A deep chain can draw
+  // every pixel on every level, so bound the work by covered width too.
+  function* miniSteps(chart,extent,w,h) {
+    const stored=chart.overview;
+    if (stored && stored.extent===extent && stored.w===w && stored.h===h) return stored;
+    const rh=(h-6)/Math.max(1,chart.maxDepth+1);
+    const width=Math.max(1,Math.ceil(w)), height=Math.max(1,Math.ceil(h-6));
+    const pixels=new Int32Array(width*height).fill(-1), weights=new Float32Array(pixels.length);
+    let budget=65536;
+    for (let k=0;k<chart.rects.length;k++) {
+      const {x0,x1,depth}=chart.rects[k];
+      const y=Math.min(height-1,Math.floor(depth*rh)), a=Math.max(0,Math.floor(x0/extent*width));
+      const b=Math.min(width,Math.max(a+1,Math.ceil(x1/extent*width))), weight=x1-x0;
+      if ((budget-=b-a+7)<0) {yield;budget=65536;}
+      for (let x=a;x<b;x++) {
+        const p=y*width+x;
+        if (weight>weights[p]) {weights[p]=weight;pixels[p]=k;}
+      }
+    }
+    return chart.overview={extent,w,h,rh,width,height,pixels};
+  }
 
   // Siblings never overlap in a merged graph. The original geometry stays
   // available for hit testing, including frames smaller than one pixel.
@@ -237,16 +266,18 @@
   // A center sample covers a tick. If no frame covers the center, the first
   // collapsed frame wins. Wider frames retain their labels and separators.
   const coordinates=new WeakMap();
-  function pixelRow(line,first,d0,d1,xL,scale,density,offset,pixels) {
-    let bounds=coordinates.get(line);
-    if (!bounds) {
-      bounds=new Float64Array(2*line.length);
-      for (let k=0;k<line.length;k++) {
-        bounds[2*k]=line[k].x0;
-        bounds[2*k+1]=line[k].x1;
-      }
-      coordinates.set(line,bounds);
+  function* packSteps(line) {
+    const bounds=new Float64Array(2*line.length);
+    for (let k=0;k<line.length;k++) {
+      if (k && !(k&8191)) yield;
+      bounds[2*k]=line[k].x0;
+      bounds[2*k+1]=line[k].x1;
     }
+    coordinates.set(line,bounds);
+    return bounds;
+  }
+  function pixelRow(line,first,d0,d1,xL,scale,density,offset,pixels) {
+    const bounds=coordinates.get(line) || window.TX.tasks.finish(packSteps(line));
     pixels.fill(0);
     const wide=[];
     for (let k=first;k<line.length && bounds[2*k]<=d1;k++) {
@@ -327,5 +358,5 @@
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,miniSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
 })();

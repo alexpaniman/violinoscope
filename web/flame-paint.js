@@ -42,15 +42,7 @@
   }
 
   function mini(c,w,h,chart,ext,color,T,strip=null) {
-    const rh=(h-6)/Math.max(1,chart.maxDepth+1);
-    const width=Math.max(1,Math.ceil(w)), height=Math.max(1,Math.ceil(h-6));
-    const pixels = new Int32Array(width * height).fill(-1), weights = new Float32Array(pixels.length);
-    // Many call paths occupy the same minimap pixel. Paint its widest contributor once.
-    chart.rects.forEach((rc, k) => {
-      const y = Math.min(height - 1, Math.floor(rc.depth * rh)), a = Math.max(0, Math.floor(rc.x0 / ext * width));
-      const b = Math.min(width, Math.max(a + 1, Math.ceil(rc.x1 / ext * width))), weight = rc.x1 - rc.x0;
-      for (let x = a; x < b; x++) { const p = y * width + x; if (weight > weights[p]) { weights[p] = weight; pixels[p] = k; } }
-    });
+    const {rh,width,height,pixels}=X.tasks.finish(X.flameGeometry.miniSteps(chart,ext,w,h));
     for (let y = 0; y < height; y++) for (let x = 0; x < width;) {
       const k = pixels[y * width + x];
       let end = x + 1;
