@@ -24,7 +24,7 @@
     $('picture').addEventListener('click', e => { picture(e.shiftKey).catch(() => X.toast('Couldn’t draw the picture')); });
     const ready = () => {
       btn.disabled=saving || !X.layout.ready;
-      $('picture').disabled=$('range-picture').disabled=!X.layout.ready;
+      $('picture').disabled=!X.layout.ready;
     };
     X.on('layout', ready);
     ready();

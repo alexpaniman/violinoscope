@@ -18,10 +18,48 @@ async def main():
         browser = await p.chromium.launch(args=ARGS)
         page = await opened(browser, (Path(args.out).resolve() / 'index.html').as_uri(), errors)
         before = await page.evaluate('JSON.stringify(TX.layout.state())')
+        # Pause a cold build. The filter remains usable, exports wait for
+        # the complete chart, and an obsolete calculation cannot publish.
+        assert await page.evaluate('''async()=>{
+          const batch=TX.tasks.batch, schedule=TX.yieldTask, waiting=[];
+          const roles={...TX.S.side}, chip=document.querySelector('#range-chip');
+          const svg=document.querySelector('#range-svg'), save=document.querySelector('#range-picture');
+          try {
+            TX.tasks.batch=steps=>steps.next();
+            TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
+            chip.click();
+            if (!TX.range.preparing || !save.disabled || !svg.querySelector('path') || !document.querySelector('#range-hi').value)
+              return false;
+            for (const id of Object.keys(roles)) TX.S.side[id]='marker';
+            TX.render();
+            if (TX.range.preparing || !svg.textContent.includes('Choose a dataset')) return false;
+            waiting.shift()();
+            await schedule();
+            if (svg.querySelector('.band-label')) return false;
+            Object.assign(TX.S.side,roles);
+            TX.render();
+            if (!TX.range.preparing) return false;
+            chip.click();
+            waiting.shift()();
+            await schedule();
+            return !TX.range.preparing && document.querySelector('#rangecard').hidden;
+          } finally {
+            TX.tasks.batch=batch; TX.yieldTask=schedule;
+            Object.assign(TX.S.side,roles);
+            TX.range.close();TX.range.invalidate();TX.render();
+          }
+        }''')
         await page.evaluate('''() => {
-          const f=TX.coarsenParts; TX.coarsenParts=(...args)=>{window.partsProbe={args,parts:f(...args)};return partsProbe.parts};
+          const partition=TX.partitionSteps;
+          TX.partitionSteps=function*(...args){
+            const parts=yield* partition(...args);
+            window.partsProbe={args,parts};
+            return parts;
+          };
         }''')
         await page.click('#range-chip')
+        await page.locator('#range-svg .band-label').first.wait_for()
+        assert await page.is_enabled('#range-picture')
         assert before == await page.evaluate('JSON.stringify(TX.layout.state())')
         labels = await page.locator('.band-label').all_text_contents()
         assert labels and not any(label.startswith('Rest of ') for label in labels)
@@ -65,6 +103,7 @@ async def main():
         assert await page.locator('#card-cross').is_hidden()
         # Display changes do not alter the automatic selection or measurements.
         await page.evaluate('''() => {const c=TX.data.columns.find(c=>!c.second&&TX.layout.open(c.id));if(c)TX.layout.collapse(c.id);}''')
+        await page.wait_for_function('!TX.range.preparing')
         assert labels == await page.locator('.band-label').all_text_contents()
         # Fresh reports start at the root; configure a phase for factor checks.
         await page.evaluate('''()=>{const L=TX.layout;if(!TX.data.columns.some(c=>!c.second&&!c.async))L.add([L.candidates(L.rootKey())[0].id],L.rootKey());}''')

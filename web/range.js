@@ -53,6 +53,7 @@
     $('range-chip').setAttribute('aria-expanded', String(open));
     if (open) { placeCard(); renderCard(); placeCard(); }
     else {
+      if (RC) {RC.pending=null;RC.error=null;}
       drag=null;
       $('card-cross').hidden=true;
       X.hideTip();
@@ -60,9 +61,61 @@
   }
 
   const cardSize={width:null, extraHeight:0};
+  // Filtering needs only the histogram. Compute the explanatory bands in
+  // batches and keep the handles live even on a cold, high-cardinality view.
+  function* bands(rc,limit) {
+    rc.source ||= yield* bucketShares(rc);
+    rc.dom=yield* coarsen(rc.source,limit);
+    rc.limit=limit;
+    rc.domSvg=null;
+    rc.cum=null;
+  }
+  async function resume(rc,steps,first) {
+    const cancelled=()=>RC!==rc || rc.pending!==steps;
+    try { await X.tasks.prepare(steps,cancelled,first); }
+    catch (error) { if (!cancelled()) rc.error=error; }
+    if (cancelled()) return;
+    rc.pending=null;
+    renderCard();
+  }
+  function prepare(rc,limit) {
+    if (rc.pending || rc.error || rc.limit===limit) return;
+    const steps=bands(rc,limit);
+    try {
+      const first=X.tasks.batch(steps);
+      if (!first.done) {
+        rc.pending=steps;
+        resume(rc,steps,first);
+      }
+    } catch (error) { rc.error=error; }
+  }
+  // The rug is visual context. Keep at most one mark at each position
+  // resolvable by the 3× export. All units still contribute to the bins.
+  function rug(rc,w,xOfUnit,y0,y1,T) {
+    if (rc.rug?.width===w) return rc.rug.svg;
+    const ticks=new Map(), markers=new Map();
+    for (const i of rc.all.right) {
+      const x=xOfUnit(i);
+      ticks.set(Math.round(x*3),x);
+    }
+    for (const units of rc.all.markers.values()) for (const i of units) {
+      const x=xOfUnit(i), slot=Math.round(x*3);
+      markers.delete(slot);
+      markers.set(slot,i);
+    }
+    const path=Array.from(ticks.values(),x=>`M${x} ${y0}V${y1}`).join('');
+    let svg=path ? `<path d="${path}" stroke="${T.right}" stroke-opacity="0.8"/>` : '';
+    for (const i of markers.values()) {
+      const color=T[X.sideKey(data.units[i].g)];
+      svg+=`<circle cx="${xOfUnit(i)}" cy="${(y0+y1)/2}" r="3" fill="${T.surface}" stroke="${color}" stroke-width="1.5"/>`;
+    }
+    rc.rug={width:w,svg};
+    return svg;
+  }
   function renderCard() {
     const rc = rangeDomain(), card = $('rangecard'), svg = $('range-svg'), T = X.T;
-    if (!X.layout.ready) { svg.innerHTML = ''; return; }
+    const picture=$('range-picture');
+    if (!X.layout.ready) { picture.disabled=true;svg.innerHTML = ''; return; }
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
     const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
@@ -70,13 +123,9 @@
     const room=Math.max(72,innerHeight-svg.getBoundingClientRect().top-DOM0-17-30);
     const DOMH=clamp(184+(W-400)*.15+cardSize.extraHeight,72,room);
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
-    const scenario=X.scenarioKey();
-    if (!rc.source || rc.scenario!==scenario) {
-      rc.source=bucketShares(rc);rc.scenario=scenario;rc.dom=null;
-    }
-    if (!rc.dom || rc.limit!==limit) {
-      rc.dom=coarsen(rc.source,limit);rc.limit=limit;rc.domSvg=null;
-    }
+    const empty=!rc.all.left.length && !rc.all.right.length;
+    if (!empty) prepare(rc,limit);
+    picture.disabled=!!rc.pending || !!rc.error;
     const AXY = DOM0 + DOMH + 13, Ht = AXY + 4;
     const out = [];
     const r = drag ? drag.range : S.range;
@@ -104,17 +153,19 @@
       }
       out.push(`<path d="${d}V${HIST}" fill="none" stroke="${T.m3}" stroke-width="1.5" stroke-linejoin="round"><title>${esc(X.UNIT)} times if the what-if held</title></path>`);
     }
-    let rug = '';
     const xOfUnit=i=>n1(xOfL(rc.log(data.units[i].ms)));
-    for (const i of rc.all.right) rug += `M${xOfUnit(i)} ${RUG0}V${RUG1}`;
-    if (rug) out.push(`<path d="${rug}" stroke="${T.right}" stroke-opacity="0.8"/>`);
-    for (const [g, units] of rc.all.markers) for (const i of units) {
-      out.push(`<circle cx="${xOfUnit(i)}" cy="${(RUG0 + RUG1) / 2}" r="3" fill="${T.surface}" stroke="${T[X.sideKey(g)]}" stroke-width="1.5"/>`);
-    }
+    out.push(rug(rc,w,xOfUnit,RUG0,RUG1,T));
     if (S.sel !== null) out.push(`<path d="M${xOfUnit(S.sel)} 0V${RUG1}" stroke="${T.sel}" stroke-width="2"/>`);
-    const domKey = `${W}|${DOMH}|${T.scheme}`;
-    if (!rc.domSvg || rc.domSvg.key !== domKey) rc.domSvg = { key: domKey, svg: dominanceSvg(rc, xOfL, DOM0, DOMH, W).join('') };
-    out.push(rc.domSvg.svg);
+    svg.setAttribute('aria-busy',String(!!rc.pending));
+    if (rc.dom) {
+      const domKey = `${W}|${DOMH}|${T.scheme}`;
+      if (!rc.domSvg || rc.domSvg.key !== domKey) rc.domSvg = { key: domKey, svg: dominanceSvg(rc, xOfL, DOM0, DOMH, W).join('') };
+      out.push(rc.domSvg.svg);
+    } else {
+      const status=empty ? 'Choose a dataset for the left or right.' :
+        rc.error ? 'Breakdown failed. Reopen to retry.' : 'Calculating breakdown…';
+      out.push(X.txt(W/2,DOM0+DOMH/2,status,{anchor:'middle',fill:T.muted,size:12}));
+    }
     let edge=-Infinity;
     function tick(e,label) {
       const x=xOfL(e), half=X.textWidth(label,10.5,400)/2;
@@ -150,8 +201,8 @@
   // compilations joins the next until together they have FEW, so no curve runs through one compilation's mix; such
   // joined stretches, and empty ones between buckets, are veiled.
   const FEW = 5;
-  function bucketShares(rc) {
-    const breakdown = X.layout.breakdown(), P = breakdown.nodes.length, NB = rc.NB;
+  function* bucketShares(rc) {
+    const breakdown = yield* X.layout.breakdownSteps(), P = breakdown.nodes.length, NB = rc.NB;
     const at=rc.bin;
     const n = new Float64Array(NB), logs = new Float64Array(NB);
     const lows = new Float64Array(NB).fill(Infinity), highs = new Float64Array(NB);
@@ -184,12 +235,14 @@
     groups.forEach((g, k) => { for (let b = g.b0; b <= g.b1; b++) groupOf[b] = k; });
     // Accumulate straight into the final groups. A path seen in just one
     // unit needs one map entry, even for reports with millions of names.
+    let work=0;
     for (const i of units) {
       const group = groups[groupOf[bins[i]]], row = breakdown.rows[i];
       let total = 0;
       for (const value of row.values()) total += value;
       if (total > 0) for (const [p,value] of row)
         group.sum.set(p,(group.sum.get(p) || 0) + value / total / group.n);
+      if ((work+=1+row.size)>=8192) { work=0; yield; }
     }
     // Each group at the middle of its compilations' times.
     const xs = groups.map((g) => g.logs / g.n);
@@ -201,11 +254,13 @@
       const edge = x < xs[0] ? groups[0] : x > xs[xs.length - 1] ? groups[groups.length - 1] : null;
       support.push(g ? {lo:g.lo, hi:g.hi, n:g.n} : edge ? {lo:edge.lo, hi:edge.hi, n:edge.n, edge:true} : null);
     }
+    yield;
     const mean = X.partSeries(xs, groups.map(g => g.sum), grid, P);
+    yield;
     return { grid, mean, wide, support, breakdown };
   }
   // Label each band in its own branch of the layout. Keep the full partition for hover details.
-  function coarsen(dom,limit) {
+  function* coarsen(dom,limit) {
     const {nodes, children, tops, none}=dom.breakdown,T=X.T;
     function under(root) {
       if (!children[root].length) return root;
@@ -230,7 +285,7 @@
           details.push(!children[k].length ? k : {label:nodes[k].label,ks:under(k)});
       }
     }
-    const shown=X.coarsenParts(dom.mean,children,tops,none,limit).filter(p=>!p.silent);
+    const shown=(yield* X.partitionSteps(dom.mean,children,tops,none,limit)).filter(p=>!p.silent);
     const parts = shown.map((part) => {
       const hue=part.other ? null : X.layout.familyOf(nodes[part.node].id);
       const color=T.phasePalette[hue] || T.unowned;
@@ -393,7 +448,7 @@
       if (!at) return;
       svg.style.cursor = at.x >= RC.PAD && at.x <= RC.PAD + RC.w ? 'ew-resize' : 'default';
       if (!drag) {
-        if (RC && (at.x >= RC.PAD && at.x <= RC.PAD + RC.w || e.target.closest('.band-label')) && at.y >= RC.DOM0 && at.y <= RC.DOM0 + RC.DOMH) {
+        if (RC?.cum && (at.x >= RC.PAD && at.x <= RC.PAD + RC.w || e.target.closest('.band-label')) && at.y >= RC.DOM0 && at.y <= RC.DOM0 + RC.DOMH) {
           const b = svg.getBoundingClientRect(), c = $('rangecard').getBoundingClientRect();
           cross.hidden = at.x < RC.PAD || at.x > RC.PAD + RC.w;
           cross.style.transform = `translateX(${Math.round(b.left - c.left + at.px)}px)`;
@@ -459,6 +514,7 @@
   X.setRange = setRange;
 
   X.range = {
+    get preparing() { return !!RC?.pending; },
     init(update) { commit=update; wireCard(); },
     renderChip,
     render() {

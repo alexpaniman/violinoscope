@@ -55,7 +55,8 @@ probe.arm=([type,settleOn,label])=>{
           if (settleOn==='profile' && TX.profileLoader?.busy && !document.querySelector('#profile-loading button').hidden) {
             reject(Error(document.querySelector('#profile-loading').innerText));return;
           }
-          const waiting=settleOn==='profile' ? TX.profileLoader?.busy :
+          const waiting=settleOn==='duration' ? TX.range.preparing :
+            settleOn==='profile' ? TX.profileLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
             !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
@@ -110,7 +111,7 @@ async def exercise(page, args):
     settle = {'suggestLayout': 'dots', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
               'applyFilter': 'setup', 'openProfile': 'profile', 'openComparison': 'profile',
-              'openSpans': 'profile'}
+              'openSpans': 'profile', 'openDuration': 'duration'}
 
     async def perform(label, event, action, *params):
         await page.evaluate('args=>probe.arm(args)', [event, settle.get(label), label])
@@ -197,6 +198,7 @@ async def exercise(page, args):
         await perform('undoWhatIf', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('!TX.scenarioOn()')
         await click('openDuration', '#range-chip')
+        assert await page.locator('#range-svg .band-label').count() > 0
         cutoff = await page.evaluate("""()=>{
           const times=TX.allInView().map(i=>TX.data.units[i].ms).sort((a,b)=>a-b);
           return String(times[Math.floor(times.length/2)]);

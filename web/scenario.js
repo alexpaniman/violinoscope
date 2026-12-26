@@ -89,7 +89,7 @@
 
     // Composition bands can show unconfigured descendants of an owner.
     // Their structure is independent of factors and the selected time range.
-    function composition() {
+    function* composition() {
       const {plan:main, ownedPatterns} = analyses.get(tree.unit);
       const nodes = [], children = [], positions = new Map(), leaf=Object.freeze([]);
       const add = (id, text, parent) => {
@@ -124,21 +124,24 @@
         return parent;
       }
       const patternOwn = new Uint32Array(patterns.length);
-      patterns.details(main,ownedPatterns,(p,r)=>{
+      let p=0;
+      for (const r of patterns.details(main,ownedPatterns)) {
         const owner = main.all[ownedPatterns[p]].id;
-        patternOwn[p]=r<0 ? positions.get(owner) : recorded(r);
-      });
+        patternOwn[p++]=r<0 ? positions.get(owner) : recorded(r);
+        if ((p&8191)===0) yield;
+      }
       const none = add(null, 'Outside the included spans', -1);
       return {nodes, children, tops:[0], none, patternOwn};
     }
 
     let structure, breakdownCache;
-    function breakdown(fs) {
+    function* breakdownSteps(fs) {
       const key = scenarioKey(fs);
       if (breakdownCache?.key === key) return breakdownCache;
-      structure ||= composition();
+      structure ||= yield* composition();
       const {patternOwn} = structure, scenario = key ? project(fs) : null;
-      const rows = units.map(u => {
+      const rows = [];
+      for (const u of units) {
         const row = new Map();
         eachJointDuration(u, (p,q,us) => {
           if (p < 0) return;
@@ -146,10 +149,11 @@
           const duration = scenario ? us * scenario.weight(p,q) : us;
           row.set(at, (row.get(at) || 0) + duration / u.L);
         });
-        return row;
-      });
+        rows.push(row);
+        if ((rows.length&255)===0) yield;
+      }
       return (breakdownCache = {key, ...structure, rows});
     }
-    return {project, scenarioKey, breakdown};
+    return {project, scenarioKey, breakdownSteps};
   };
 })();

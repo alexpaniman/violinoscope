@@ -58,7 +58,9 @@
       m.fill(0);
       first=size;
       last=0;
-      for (const k of ks) {
+      const length=ks ? ks.length : count;
+      for (let i=0;i<length;i++) {
+        const k=ks ? ks[i] : i;
         const lo=offsets[k], hi=offsets[k+1];
         for (let at=lo; at<hi; at++) {
           const knot=bins[at];
@@ -76,10 +78,11 @@
     }
     const sample=j=>a[j]*y[left[j]]+b[j]*m[left[j]]+c[j]*y[right[j]]+d[j]*m[right[j]];
     const total=new Float64Array(size);
-    collect(offsets.subarray(0,count).keys());
+    collect(null);
     for (let j=first; j<last; j++) total[j]=sample(j);
     const share=j=>total[j]>0 ? Math.max(0,sample(j))/total[j] : 0;
     function score(ks) {
+      if (ks.length===1 && offsets[ks[0]]===offsets[ks[0]+1]) return 0;
       collect(ks);
       let sum=0, peak=0;
       for (let j=first; j<last; j++) {
@@ -122,7 +125,7 @@
 
   // Score only branches that can appear at this size. Keep their split offers
   // while the user drags the corner. All sizes use the same sequence of splits.
-  function partitions(mean, children, tops, none) {
+  function* partitions(mean, children, tops, none) {
     const offers = new Map();
     const roots = [...tops, none];
     // Each branch occupies one contiguous range. Use explicit exit markers
@@ -136,6 +139,7 @@
       if (k<0) { end[~k]=length; continue; }
       start[k]=length;
       order[length++]=k;
+      if ((length&16383)===0) yield;
       const kids=children[k];
       if (!kids?.length) { end[k]=length; continue; }
       stack.push(~k);
@@ -158,7 +162,7 @@
       for (const item of items) for (const k of item.ks) ks.push(k);
       return {...piece(parent,'remainder',ks),components:items,other:parent === null};
     }
-    function split(band) {
+    function* split(band) {
       let p = band;
       const zeros = [];
       while (true) {
@@ -173,7 +177,11 @@
             p={kind:'whole',node:kids[0]};
             continue;
           }
-          items = [own, ...kids.map(branch)];
+          items = [own];
+          for (const k of kids) {
+            items.push(branch(k));
+            if ((items.length&2047)===0) yield;
+          }
         }
         const live = [];
         for (const item of items) (item.score > 0 ? live : zeros).push(item);
@@ -189,29 +197,30 @@
 
     const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
     const first = liveRoots.length ? remainder(null,liveRoots) : null;
-    return function cut(limit) {
+    return function* cut(limit) {
       const silent = rootParts.filter(p => !p.score), bands = first ? [first] : [];
       while (bands.length < limit) {
         let index = -1, best = null;
         for (const [i,band] of bands.entries()) {
-          if (!offers.has(band)) offers.set(band,split(band));
+          if (!offers.has(band)) offers.set(band,yield* split(band));
           const offer = offers.get(band);
           if (offer && (!best || offer.score > best.score)) { best = offer; index = i; }
         }
         if (!best || best.score < .15/limit) break;
         for (const item of best.zeros) silent.push(item);
         bands.splice(index,1,...best.pieces);
+        yield;
       }
       return [...bands,...silent.map(p => ({...p,silent:true}))];
     };
   }
   const cuts = new WeakMap();
-  X.coarsenParts = (mean, children, tops, none, limit=14) => {
+  X.partitionSteps = function* (mean, children, tops, none, limit=14) {
     let entry = cuts.get(mean);
     if (!entry || entry.children !== children || entry.tops !== tops || entry.none !== none) {
-      entry = {children,tops,none,cut:partitions(mean,children,tops,none)};
+      entry = {children,tops,none,cut:yield* partitions(mean,children,tops,none)};
       cuts.set(mean,entry);
     }
-    return entry.cut(limit);
+    return yield* entry.cut(limit);
   };
 })();

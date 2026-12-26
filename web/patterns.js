@@ -44,15 +44,15 @@
       for (const id of ids) if (overlaps.contains(id,p)) return true;
       return false;
     }
-    function details(plan,owned,visit) {
+    function* details(plan,owned) {
       for (let p=0;p<patterns.length;) {
         const active=patterns[p];
         if (typeof active==='number' || Array.isArray(active)) {
           const owner=plan.all[owned[p]].id;
-          visit(p,find(p,r=>!routes[r].independent && plan.owners[r]===owner));
+          yield find(p,r=>!routes[r].independent && plan.owners[r]===owner);
           p++;
         } else {
-          for (const r of active.details(plan,owned,routes)) visit(p++,r);
+          for (const r of active.details(plan,owned,routes)) {yield r;p++;}
         }
       }
     }
