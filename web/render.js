@@ -235,9 +235,13 @@
       for (const h of model.cols[c].series) {
         if (!h.count) continue;
         const color=rgb[h.key], alpha=hidden ? 0 : opacity(h);
+        // Constant values have a median tick and no density curve. Spread
+        // them in recording order along that tick, on their own side.
+        // Never jitter the measured value or move a centered marker.
+        const spacing=Math.min(dot,.8*half/(h.count+1));
         for (let i=0; i<h.count; i++) {
           const room=h.density ? h.w[i]*half : 0;
-          const offset=room>dot ? dot/2+h.q[i]*(room-dot) : room/2;
+          const offset=!h.density ? (i+1)*spacing : room>dot ? dot/2+h.q[i]*(room-dot) : room/2;
           const x=center+h.side*offset, y=hidden ? bottom : yOfU(Math.min(scale.hi,Math.max(scale.lo,h.u[i])));
           pos[2*k]=x; pos[2*k+1]=y;
           rgba[4*k]=color[0]; rgba[4*k+1]=color[1]; rgba[4*k+2]=color[2]; rgba[4*k+3]=alpha;

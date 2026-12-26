@@ -54,6 +54,13 @@ const R=window.ExplorerRender;
   values.delete(4); values.set(6,2);
   assert.equal(R.sameSamples(model,R.prepareViolins(spec)),false);
   assert.equal(R.prepareViolins({...spec,points:false}).cols[0].halves.left.w,undefined);
+  const flat=R.prepareViolins({...spec,left:[0,2,4,6],value:()=>1});
+  const dots=R.dotCloud(flat,options).pts[1];
+  assert.equal(new Set(dots.x).size,8);
+  assert.ok(dots.y.every(y=>y===160));
+  assert.ok(dots.x.slice(0,4).every(x=>x<100 && x>=84));
+  assert.ok(dots.x.slice(4,7).every(x=>x>100 && x<=116));
+  assert.deepEqual([...dots.x.slice(7)],[100,100]);
 }
 {
   // Compare median, identity and every horizontal rank to a stable full
