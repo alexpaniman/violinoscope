@@ -202,6 +202,7 @@ cxx 1/7 2.002: 514 cpu-clock:u: b entry (/bin)
                 self.assertEqual(len(actual), 2)
                 for (root,rec,context), (original,reference,_) in zip(actual,expected):
                     self.assertEqual(root, original)
+                    rec['tree'] = list(rec['tree'])
                     for attr in ('start_ns','total_ms','tree','links'):
                         self.assertEqual(rec[attr], reference[attr])
                     self.assertEqual(context[0], root)

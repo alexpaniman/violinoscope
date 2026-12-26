@@ -137,40 +137,55 @@ def perf_profiles(lines, source=''):
         if multiple or not source:
             label += f' ({pid}/{tid})'
         attrs = {'trace.format':'perf', 'profile.kind':'sampled_cpu', 'job.name':label}
-        rows = perf_rows(samples, names)
+        rows = SampledCalls(samples, names)
         del samples
-        root = {'trace':trace,'id':'0000000000000001','parent':'','name':rows[0][0],
-                'start':start,'end':start+rows[0][3],'attrs':attrs,'error':False,'message':'','links':[]}
+        root = {'trace':trace,'id':'0000000000000001','parent':'','name':rows.names[0],
+                'start':start,'end':start+rows.durations[0],'attrs':attrs,'error':False,'message':'','links':[]}
         yield root, rows
         del rows
 
 
-def perf_rows(samples, names):
-    """Parent-first calls as (symbol, parent row, relative start ns, duration ns)."""
-    rows, active = [None], []
-    elapsed = 0
+class SampledCalls:
+    """Parent-first calls. Keep integer clocks packed until a row is consumed."""
 
-    def close(depth):
-        while len(active) > depth:
-            i = active.pop()
-            name, parent, start = rows[i]
-            rows[i] = name, parent, start, elapsed-start
+    def __init__(self, samples, symbols):
+        names = self.names = ['Sampled CPU']
+        parents = self.parents = array('i', [-1])
+        starts = self.starts = array('Q', [0])
+        durations = self.durations = array('Q', [0])
+        active = []
+        elapsed = 0
 
-    for _, period, frames, _ in samples:
-        # perf writes leaf first. Hold common callers open between samples.
-        path = [names[i] for i in reversed(frames)] or ['[unknown]']
-        common = 0
-        limit = min(len(active), len(path))
-        while common < limit and rows[active[common]][0] == path[common]:
-            common += 1
-        close(common)
-        for name in path[common:]:
-            rows.append((name, active[-1] if active else 0, elapsed))
-            active.append(len(rows)-1)
-        elapsed += period
-    close(0)
-    rows[0] = 'Sampled CPU', -1, 0, elapsed
-    return rows
+        def close(depth):
+            while len(active) > depth:
+                i = active.pop()
+                durations[i] = elapsed - starts[i]
+
+        for _, period, frames, _ in samples:
+            # perf writes leaf first. Hold common callers open between samples.
+            path = [symbols[i] for i in reversed(frames)] or ['[unknown]']
+            common = 0
+            limit = min(len(active), len(path))
+            while common < limit and names[active[common]] == path[common]:
+                common += 1
+            close(common)
+            for name in path[common:]:
+                parents.append(active[-1] if active else 0)
+                starts.append(elapsed)
+                durations.append(0)
+                active.append(len(names))
+                names.append(name)
+            elapsed += period
+            if elapsed >= 1 << 64:
+                raise ValueError('Sampled CPU time exceeds the 64-bit nanosecond clock')
+        close(0)
+        durations[0] = elapsed
+
+    def __len__(self):
+        return len(self.names)
+
+    def __iter__(self):
+        return zip(self.names, self.parents, self.starts, self.durations)
 
 
 def profile_spans(root, rows):
@@ -178,8 +193,9 @@ def profile_spans(root, rows):
     yield root
     # Every call uses the thread's sampled clock and recording label, even
     # when --unit selects that call instead of the synthetic thread root.
-    for i in range(1, len(rows)):
-        name, parent, start, duration = rows[i]
+    for i, (name, parent, start, duration) in enumerate(rows):
+        if not i:
+            continue
         yield {**root, 'id':f'{i+1:016x}', 'parent':f'{parent+1:016x}',
                'name':name, 'start':root['start']+start, 'end':root['start']+start+duration}
 

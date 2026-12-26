@@ -2,6 +2,7 @@
 import base64
 from contextlib import contextmanager
 import gzip
+import io
 import json
 from pathlib import Path
 import re
@@ -63,12 +64,52 @@ def _install(stage, target):
         raise
 
 
-def write_chunk(data, chunk):
-    k = chunk['chunk']
-    with (data / f'trees-{k:04d}.js').open('w', encoding='utf-8') as f:
-        f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k}]=')
-        f.write(json.dumps(chunk, separators=(',', ':')))
+def chunk_header(k):
+    return f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k}]='
+
+
+@contextmanager
+def chunk_file(data, k):
+    with (data / f'trees-{k:04d}.js').open('w', encoding='utf-8', newline='\n') as f:
+        f.write(chunk_header(k))
+        yield f
         f.write(';\n')
+
+
+def compact(value):
+    return json.dumps(value, separators=(',', ':'))
+
+
+def write_chunk(data, chunk):
+    """Repackage an existing chunk without interpreting its fields."""
+    with chunk_file(data, chunk['chunk']) as f:
+        f.write(compact(chunk))
+
+
+@contextmanager
+def tree_chunk(data, k, symbols):
+    """Stream new trees with the symbol table last, in first-use order."""
+    with chunk_file(data, k) as f:
+        f.write('{"chunk":' + str(k) + ',"trees":[')
+        first = True
+
+        def append(encode, links, text):
+            nonlocal first
+            f.write('{"rows":[' if first else ',{"rows":[')
+            first = False
+            separator = ''
+
+            def rows(batch):
+                nonlocal separator
+                f.write(separator + compact(batch)[1:-1])
+                separator = ','
+
+            timeline = encode(rows)
+            f.write('],"timeline":' + compact(timeline) + ',"links":' + compact(links) +
+                    ',"text":' + compact(text) + '}')
+
+        yield append
+        f.write('],"names":' + compact(list(symbols)) + '}')
 
 
 def chunk_sizes(summary):
@@ -104,26 +145,47 @@ def metadata(path):
     return json.loads(payload.rstrip().removesuffix(';'))
 
 
+def compressed_chunk(path, k, size, validate):
+    if validate:
+        # A supplied directory may have been produced by a different version.
+        header, marker, payload = path.read_bytes().partition(b']=')
+        if not marker or not header.endswith(f'[{k}'.encode('ascii')):
+            raise ValueError(f'Invalid span chunk in {path}')
+        payload = payload.rstrip().removesuffix(b';')
+        try:
+            count = check_chunk(json.loads(payload), k)
+        except ValueError as error:
+            raise ValueError(f'Invalid span chunk in {path}: {error}') from error
+        if count != size:
+            raise ValueError(f'Expected {size} span trees in {path}, got {count}')
+        return gzip.compress(payload, compresslevel=6, mtime=0)
+
+    # For files just written by chunk_file the assignment and trailing
+    # semicolon are known. Stream the JSON even when one thread is huge.
+    prefix = chunk_header(k).encode('ascii')
+    remaining = path.stat().st_size - len(prefix) - 2
+    out = io.BytesIO()
+    with path.open('rb') as src, gzip.GzipFile(fileobj=out, mode='wb', compresslevel=6, mtime=0) as archive:
+        if remaining <= 0 or src.read(len(prefix)) != prefix:
+            raise ValueError(f'Invalid span chunk in {path}')
+        while remaining:
+            block = src.read(min(remaining, 1024 * 1024))
+            if not block:
+                raise ValueError(f'Incomplete span chunk in {path}')
+            archive.write(block)
+            remaining -= len(block)
+        if src.read(2) != b';\n':
+            raise ValueError(f'Incomplete span chunk in {path}')
+    return out.getvalue()
+
+
 def embedded_chunks(data, validate=True):
     """Encode one chunk at a time. Validate externally supplied files on refresh."""
     sizes = chunk_sizes(metadata(data / 'summary.js'))
     if validate:
         metadata(data / 'layout.js')
     for k, size in enumerate(sizes):
-        path = data / f'trees-{k:04d}.js'
-        header, marker, payload = path.read_bytes().partition(b']=')
-        if not marker or not header.endswith(f'[{k}'.encode('ascii')):
-            raise ValueError(f'Invalid span chunk in {path}')
-        payload = payload.rstrip().removesuffix(b';')
-        if validate:
-            try:
-                count = check_chunk(json.loads(payload), k)
-            except ValueError as error:
-                raise ValueError(f'Invalid span chunk in {path}: {error}') from error
-            if count != size:
-                raise ValueError(f'Expected {size} span trees in {path}, got {count}')
-        compressed = gzip.compress(payload, compresslevel=6, mtime=0)
-        del payload
+        compressed = compressed_chunk(data / f'trees-{k:04d}.js', k, size, validate)
         encoded = base64.b64encode(compressed).decode('ascii')
         yield f'<script type="application/octet-stream" data-chunk="{k}" data-gzip>\n{encoded}</script>\n'
 

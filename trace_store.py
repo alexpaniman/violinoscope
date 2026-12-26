@@ -5,6 +5,7 @@ complete traces in first-seen order, then complete units in display order.
 Keep offsets across these passes instead of retaining every span dictionary.
 """
 from collections import defaultdict
+from itertools import islice
 import marshal
 import tempfile
 
@@ -39,9 +40,13 @@ class BlockStore:
 
     def append_rows(self, rows, batch_size=50000):
         """One unit may be much bigger than the target report chunk size."""
-        if len(rows) <= batch_size:
+        if isinstance(rows, list) and len(rows) <= batch_size:
             return [self.append(rows)]
-        return [self.append(rows[i:i+batch_size]) for i in range(0, len(rows), batch_size)]
+        blocks = []
+        stream = iter(rows)
+        while batch := list(islice(stream, batch_size)):
+            blocks.append(self.append(batch))
+        return blocks
 
     def rows(self, blocks):
         for block in blocks:

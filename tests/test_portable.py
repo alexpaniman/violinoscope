@@ -1,3 +1,4 @@
+import gzip
 import json
 from contextlib import redirect_stderr
 from io import StringIO
@@ -43,7 +44,7 @@ class Portable(unittest.TestCase):
     def test_timeline_requires_contiguous_subtrees(self):
         rows = [('root',-1,0,50,0), ('first',0,0,20,0), ('second',0,20,30,0), ('child',1,5,10,0)]
         with self.assertRaisesRegex(ValueError, 'Noncontiguous span subtree'):
-            violinoscope.encode_tree(rows, 0.05, {}, {}, 0, {})
+            violinoscope.encode_tree(rows, 0.05, {}, {}, 0, {}, [].extend)
 
     def test_tree_batches_preserve_global_parents_and_lane_flags(self):
         rows = [('root', -1, 0, 100, 0), ('task', 0, 10, 110, 1),
@@ -52,10 +53,32 @@ class Portable(unittest.TestCase):
             blocks = store.append_rows(rows, batch_size=2)
             self.assertEqual(len(blocks), 2)
             names = {'other': 0}
-            flat, timeline = violinoscope.encode_tree(store.rows(blocks), 0.1, {'task': 3}, {(5, 1): 2}, 5, names)
+            flat = []
+            timeline = violinoscope.encode_tree(store.rows(blocks), 0.1, {'task': 3}, {(5, 1): 2}, 5, names,
+                                                flat.extend, batch_size=3)
         self.assertEqual(list(names), ['other', 'root', 'task', 'child'])
         self.assertEqual(flat, [1,-1,0,100,0, 2,0,10,110,2049, 3,1,20,10,0, 3,0,50,25,2])
         self.assertEqual(timeline, [0, 120000, 1, 3, 2, 2])
+
+    def test_streamed_tree_batches_keep_one_array_and_share_only_the_chunk_dictionary(self):
+        labels = {}
+        rows = [('root', -1, 0, 6, 0), ('ns::a', 0, 1.001, 1, 0), ('δ', 0, 3, 3, 0)]
+        with report_io.tree_chunk(self.folder, 4, labels) as append:
+            for i, size in enumerate((1, 2, 3)):
+                def encode(emit):
+                    return violinoscope.encode_tree(rows, .006, {}, {}, i, labels, emit, batch_size=size)
+                append(encode, [1,2,2], 'line\n"two" </script>')
+        path = self.folder/'trees-0004.js'
+        data = gzip.decompress(report_io.compressed_chunk(path, 4, 3, False))
+        self.assertEqual(data, gzip.decompress(report_io.compressed_chunk(path, 4, 3, True)))
+        chunk = json.loads(data)
+        self.assertEqual(chunk['names'], ['root','ns::a','δ'])
+        self.assertEqual(chunk['trees'], [{'rows': [0,-1,0,6,0,1,0,1.001,1,0,2,0,3,3,0],
+                                           'links': [1,2,2], 'text': 'line\n"two" </script>',
+                                           'timeline': [0,None,1]}]*3)
+        path.write_bytes(path.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError, 'Incomplete span chunk'):
+            report_io.compressed_chunk(path, 4, 3, False)
 
     def test_literal_and_glob_input_paths_with_equals(self):
         for i, name in enumerate(['run=[1].json', 'run=1.json', 'other.json'], 1):
@@ -262,20 +285,20 @@ class Portable(unittest.TestCase):
 
         previous = contents()
         source.write_text(source.read_text().replace('Request','Changed'))
-        write_chunk = violinoscope.write_chunk
+        tree_chunk = violinoscope.tree_chunk
         replace = Path.replace
 
-        def interrupt_write(folder, chunk):
-            if chunk['chunk'] == 1:
+        def interrupt_write(folder, number, symbols):
+            if number == 1:
                 raise OSError('simulated disk full')
-            write_chunk(folder,chunk)
+            return tree_chunk(folder,number,symbols)
 
         def interrupt_install(path, other):
             if path.name == 'summary.js' and path.parent != data and path.parent.name == 'data':
                 raise OSError('simulated rename failure')
             return replace(path,other)
 
-        for failure in (patch.object(violinoscope,'write_chunk',interrupt_write),
+        for failure in (patch.object(violinoscope,'tree_chunk',interrupt_write),
                         patch.object(Path,'replace',interrupt_install)):
             errors = StringIO()
             with failure, patch.object(sys,'argv',['violinoscope.py',*args]), redirect_stderr(errors):
