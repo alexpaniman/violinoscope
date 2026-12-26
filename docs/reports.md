@@ -46,12 +46,12 @@ Drag a violin into a gap to move it. At a shared gap, move the pointer from left
 from deeper to shallower levels. Drop onto a sibling name to group the two phases. You can move
 **Rest** among its own siblings.
 
-In the **+** menu, check a span to add it at the current level. To add its recorded branch, use the tree icon on its row. The viewer uses the side shown in the menu, keeps the path to the selected caller, includes folded descendants and reuses members already at the same path. One Undo restores the previous tree.
+In the **+** menu, select paths in **Tree** or **Flame graph**. Check a caller and its children to add them together. Unchecked intermediate callers are skipped. The nearest checked caller determines each path’s destination. Identical names at the same destination become one violin. **All shown** follows the current view and search. One undo restores the previous tree.
 
 Automatic phase colors use the largest share of total unit time that a branch has in any one dataset. A branch qualifies at 5%. If a child accounts for at least 85% of its parent's score, the viewer considers the children individually. Up to eight branches receive a hue. Reordering violins, folding rows, changing dataset roles and filtering queries preserve these choices. Open a violin's card and select its color dot to choose a palette color, **No color**, or **Auto**. A manual choice applies to the whole branch and replaces overlapping overrides. The layout stores that choice.
 
 A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
-The left fill is blue and the right fill is brown. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
+The left fill is blue and the right fill is orange. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
 
 **Flame graph → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
 controls with Merged. The width represents the mean of the two profiles. Green means that the
@@ -143,35 +143,36 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 ## Match span paths
 
-Open the **Setup** tab to see the union of paths in the left and right fills. Blue means
-left, orange means right, and gray means both. A match requires the same full path.
-The graph and unmatched count follow the query time filter. Path rules apply to all queries
-in each affected dataset. Each rule uses a dataset ID and an exact recorded path.
-The report keeps the original recording.
+Use **Setup** when two recordings describe the same work with different names or wrappers. A match means that every name from the unit to the span agrees. The badge counts paths found on just one side of the current comparison. Some differences are real changes in the work. Leave those unmatched.
 
-Drag a slab onto a path of another color in a sibling branch. The target can be several
-levels deeper. The rule maps the source to the target’s full path, and its children follow it.
-For example, dropping `Request / SQL` onto `Request / Wrapper / Middle / SQL` adds both
-parent levels in one translation. To move a leaf across
-a wrapper, select the wrapper, then Shift-click the leaf. You can also use **Select chain**
-and tap the leaf. Drop the selection in a sibling branch of the wrapper, or choose **Merge into**.
-Only the leaf and its descendants move. Other children of the wrapper keep their paths.
-The merge menu lists paths with the same leaf name first. Type part of a path to filter
-the list. Use the arrow keys and Enter to select a destination. Press Escape to cancel a drag.
+1. Choose left and right fills in the dataset menu. Outlines and dots are excluded from matching. The graph shows left-only paths in blue, right-only paths in orange and shared paths in gray. One fill is enough to rename, move or skip spans.
+2. Start with **Unmatched**. The longest total durations come first. Click either dataset heading to rank paths by that side alone. Click again to reverse the order. Times include child calls. A recorded zero sorts before a dash, which means no observations on that side. **Find a path** searches both current and original names, including paths narrower than a pixel. Use **Unmatched** again to narrow the results.
+3. Choose a bar or row. The editor shows the selected path, total time on each side and the datasets the rule will affect. A rule applies to every run in the named dataset, including all groups from the same input. The duration filter limits the preview.
+4. Choose an edit below. Check the preview and **Review changes**. **Undo**, **Redo** and **Discard** change the draft. **Apply rules** updates Phases, Flame graph and Spans together. While the update runs, choose **Cancel** or press **Esc** to keep your draft and leave the report unchanged.
 
-Select a slab to rename it. Use **Merge into → Enter full path** to add a missing parent.
-Press Backspace or choose **Skip** to remove the slab and
-move its children to its visible parent. A rule with `"to": null` skips the path.
-If a previous rule moved the path, `promoteTo` can specify the new parent for its children.
-The unit root is fixed. Each edit updates the Setup graph.
-**Apply rules** updates all views. **Undo** restores the previous edit.
-The list below the graph shows each rule and its dataset. Remove a rule there to restore
-the recorded path. Double-click a frame to zoom, drag in the overview to select a range,
-or use **Find a path** to locate a narrow frame. **Fit** restores the whole graph.
+Timeline keeps the original calls, links and clocks. Removing a rule and applying again restores its recorded path.
 
-**Keep only matched paths** retains the unit, explicit translations, and paths shared by
-the selected fills when you enable it for a dataset. Select both fills to enable this option. The report saves this set per dataset.
-A missing shared parent covers the union of its children's intervals.
+### Choose an edit
+
+| When | Action |
+| --- | --- |
+| The same work has a different name under the same caller | **Rename**. The button changes to **Merge** if that name already exists there. |
+| The saved layout expects a name missing from this recording | **Use layout name…** fills the name field with a missing selector. Check the caller and choose **Rename** to update the draft. |
+| A span already has the desired path in another branch | **Merge into…** shows same-name destinations first. Search or use the arrow keys and Enter. You can also drag a bar onto another color in a sibling branch. |
+| A wrapper was added around otherwise identical work | **Skip span** removes the wrapper and promotes its children. The unit itself is fixed. |
+| The destination needs a missing parent | Choose **Merge into… → Enter full path…** or **Set path…** in a single recording. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. |
+
+For example, move `Request / SQL` onto `Request / Wrapper / Middle / SQL` to add both missing parents at once. The children of SQL follow it. To move just SQL in the other direction, select Wrapper, then Shift-click SQL or use **Select chain** and tap SQL. Choose the destination in the sibling branch of Wrapper. Other children of Wrapper stay in place.
+
+**Review possible matches** appears when a name occurs on exactly one path on each side and has no shared path. Review is available with the time filter cleared. Check the callers and work before merging. **Swap** reverses the direction and **Next** leaves a suggestion untouched. No suggestion changes the report automatically.
+
+Double-click a frame to zoom, drag in the overview to select a range, or use **Fit** to see the full graph. On small screens **Find** and **Rules** jump to the path list and rule editor. **Esc** cancels a drag. Use **F2** to rename a selected frame.
+
+### Keep only matched paths
+
+Select both fills and check the datasets to filter. The rule keeps the unit, explicit translations and paths shared across the full comparison when the checkbox is selected. Other spans are skipped and their children move up. Changing the duration filter or the displayed datasets does not redefine the saved set. Uncheck the dataset to remove the filter, even if it is now hidden.
+
+Each rule addresses an input ID and an exact **original** path. A rule with `"to": null` skips the path. For a previously moved path, `promoteTo` can set the parent of its children. A missing shared parent covers the union of its children's intervals.
 
 A report manifest can supply the same rules in a top-level field. For example:
 
@@ -186,4 +187,6 @@ A report manifest can supply the same rules in a top-level field. For example:
 }
 ```
 
-A downloaded report includes its matches and original recordings, so you can edit the matches offline.
+A downloaded report includes the applied rules and original recordings for offline editing. If a draft is still open, choose whether to apply it or download the last applied version. A layout file stores phase definitions separately. Renaming a span in Setup can leave a phase without matches. Review the warning or add explicit `sources` to the preset.
+
+For large reports, the viewer saves a matched-path filter with `only: true` and either an `admitted` list of explicit path translations or a `subtrees` list of recorded paths with a Boolean `keep` flag. The latter starts by keeping the unit and inherits the nearest ancestor’s flag. Explicit rules take priority. These encodings describe the comparison at the time the filter was created.

@@ -20,7 +20,7 @@ Each top-level projection is an independent analysis with the same rules and no 
 
 | Action | Result |
 | --- | --- |
-| + → Spans | Browse recorded children in this scope. Searching expands the matching paths. Selecting a name checks all its occurrences in scope. New nodes have no children. A group's picker uses its containing scope so broader members can be added. |
+| + → Tree or Flame graph | Check individual recorded paths. **Add** puts each one under its nearest checked caller or under the current phase. Equal names at the same destination share a selector. |
 | + → Hidden | Reveal existing hidden nodes or Rest. |
 | Triangle | Open or close the display; measurements stay fixed. Recorded leaves have no triangle until children or Rest are configured. Rest is also available through + in a leaf's card. |
 | Hide | Keep the node in the calculation and lift its children visually. Reveal it from + or the eye on its connection; one hidden parent returns immediately, several offer a searchable list. Its previous collapse state returns. |
@@ -33,11 +33,17 @@ Each top-level projection is an independent analysis with the same rules and no 
 | Branch × | Delete all configured children, including hidden ones. |
 | Layout's clear icon | Keep only the expanded unit root. |
 
-Reordering, aliases, collapse and hiding do not change allocation. Hidden contributors can mark + subtly; zero-valued selections remain available to inspect or delete. Undo/redo restores exact snapshots, including what-if factors. Deleted nodes cannot pass factors to newly created nodes.
+Reordering, aliases, collapse and hiding do not change allocation. A highlighted ring around **+** indicates hidden contributors. Use **+ → Hidden** to see them. Zero-valued selections remain available to inspect or delete. Undo and redo restore exact snapshots, including what-if factors. Deleted nodes cannot pass factors to newly created nodes. Switching to another layout starts a new edit history. Setup has a separate history for changes to path rules.
 
 **Rest of P** is P minus all configured children, including hidden ones. Every span node has one, initially hidden. It can only be hidden or revealed; groups have none. It never claims time or highlights +.
 
-**Not covered by spans** is a fixed virtual source: the unit interval minus all recorded proper descendant intervals. It behaves like a name selector and does not change when the layout changes.
+**Not covered by spans** measures the unit interval minus all proper descendant intervals, including independent work. It behaves like a name selector and does not change when the layout changes.
+
+## Recorded and matched paths
+
+The Timeline always shows the original calls, links and clocks. [Setup](reports.md#match-span-paths) can project exact paths into a shared hierarchy for the other views. A rule addresses a dataset and an original path, including the unit. It applies to every occurrence on that path, even outside the current duration range. Descendants inherit the translation unless they have an explicit rule. Missing parents are derived from child intervals. Skipping a call promotes its children and preserves independent flow boundaries.
+
+The editor previews a draft. Applying it prepares the new index and phase measurements before switching views to that recording. The phase definitions keep their selectors, so renaming the last occurrence of a selected span can leave a phase unavailable. Removing the rule restores the original path.
 
 ## Causal spans and what-if
 
@@ -57,7 +63,9 @@ Older `span.flow=async` and `span.link.relation` recordings still import. An old
 
 What-if factors scale attributed main-flow intervals. Independent measurements remain unchanged, including inside mixed groups. Factors from independent analyses multiply where their eligible intervals intersect. Hidden factors still apply. This is an attribution-based estimate: it does not reschedule the causal graph or predict a change of critical path.
 
-Flame charts, waterfall, callers/callees and the table retain logical flow boundaries. Selecting a query scrolls the waterfall; zoom and selection keep its row list stable. Filtering datasets and folding branches still changes the list deliberately.
+## Navigate the timeline and profiles
+
+The flame chart, waterfall, callers, callees and table retain logical flow boundaries. Selecting a unit scrolls the waterfall to its calls. Zooming and selection keep the row list stable. Filtering datasets and folding branches change which rows appear. Open **Timeline options** to choose **Wall clock** or **By unit**. You can also set the initial order with `--timeline wall` or `--timeline unit`. Sampled CPU profiles use their own CPU-time axis.
 
 The Flame graph tab contains Merged, Compare, and the Callers and Callees views for a selected name. Each bar uses the color of the visible phase that owns its call path. A span inherits its parent’s phase unless the layout assigns it another. The root of the main stack and spans without a visible owner use gray. Timing changes affect bar width. The tooltip shows measured time by phase. Overlapping children keep their fitted graph widths. All three profile graphs share click-to-select, double-click-to-zoom, pan, keyboard navigation and the minimap. The root bar identifies the focus; selecting a bar highlights it without changing that root. Click a Callers or Callees tab to focus the newly selected name. A selected query limits the graph to that query. Independent flows remain separate, on the same duration axis.
 
@@ -67,11 +75,13 @@ The Flame graph tab contains Merged, Compare, and the Callers and Callees views 
 
 The picker starts at the recorded children of a span, or at the recorded base spans of a group. Each set of siblings is sorted by recorded time, heaviest first. With two filled sides the picker opens on **Left**. Select **Right** to browse its recorded paths. The sort gives equal weight to each query on the selected side. With one filled side the picker opens directly on that side. A tie uses the recorded name and call path. Search keeps the matching paths in this order.
 
+Checking a path chooses where to put the new name selector. To keep two occurrences of the same name separate, check their callers as well. **All shown** follows the current view and search. Adding several paths is one undoable edit. On large traces, **Cancel** or **Esc** stops a pending addition and keeps the checks in the picker. The previous layout stays active until the new measurements are ready.
+
 The selected side has two columns. Switching sides keeps the search, expanded paths, and checked selectors. Adding a selector updates the shared layout. **In parent** measures the time covered by this call path inside the selected parent's recorded intervals. Overlapping occurrences of the same path count once. **In violin** uses the current layout or previews the addition of one selector. It includes all paths that the selector matches after subtraction. The same name under two callers can have different values for **In parent** and the same value for **In violin**. **Added** marks an existing violin. **In layout** marks a span selected elsewhere when you can add a selector with a different scope. Hover or focus a row to highlight other matching paths and the phases affected by the edit. Selecting several names applies them together.
 
 Both columns use the Phases unit and statistic. For a share of parent, the recorded value uses the parent's recorded time. The violin value uses its allocated parent time after the edit. Each mean or median share uses the denominator of its own observation. Total share divides the sum of times by the sum of denominators. A dash means the value is unavailable. An observed zero counts.
 
-**Suggest layout** creates a separate preset. Each side contributes its mean share, the frequency of large shares, and peaks in the slowest tenth of units. A difference between the sides can also select a phase. The suggestion examines recorded children, passes through near-total wrappers when looking for a split, and limits the number of rows and depth. Suggested IDs use recorded paths. Each saved preset keeps the choices made at creation.
+**Suggest layout** creates a separate preset. Each side contributes its mean share, the frequency of large shares, and peaks in the slowest tenth of units. A difference between the sides can also select a phase. The suggestion examines recorded children, passes through near-total wrappers when looking for a split, and limits the number of rows and depth. If many small siblings fall below the threshold, the suggestion can use up to three leading names from each side. Suggested IDs use recorded paths. Each saved preset keeps the choices made at creation.
 
 ## Automatic breakdown and saved layouts
 
@@ -79,7 +89,7 @@ The duration chart also explains unexpanded recorded steps. Chart width and heig
 
 The layout menu autosaves edits to the selected entry. Double-click or F2 renames it; drag its handle or use Alt+↑/↓ to reorder. Header icons copy/paste JSON; Shift-click uses files. The picture icon copies PNG including what-if labels; Shift-click downloads it. Successful copies briefly show ✓.
 
-Portable v5 layouts retain explicit node IDs, recorded selectors, scopes, human names, hierarchy, order, display flags and optional view settings (`mode`, `linear`, duration `range`, `axisMs`). IDs do not get regenerated on export/import. Version 4 imports receive deterministic selector-path IDs; unrelated sibling insertion does not renumber them. Legacy path layouts still import as name trees; review their broader name matching.
+Portable v5 layouts retain explicit node IDs, recorded selectors, scopes, human names, hierarchy, order, display flags and optional view settings (`mode`, `stat`, `linear`, duration `range`, `axisMs`). IDs do not get regenerated on export/import. Version 4 imports receive deterministic selector-path IDs. Inserting an unrelated sibling does not renumber them. Legacy path layouts still import as name trees. Review their broader name matching.
 
 An unmatched selector is unavailable, not a measured zero. Violin distributions and medians use matched units; N/A means no match in that side. Median tooltips give the observed/total counts. A recorded zero-duration span remains a matched zero. Groups union the observed member coverage; a partially instrumented group is not proof of complete phase coverage. `TX.report.audit()` lists counts by node and dataset for review. Accounting APIs retain zero for absent coverage so conservation still holds; availability is a separate mask.
 

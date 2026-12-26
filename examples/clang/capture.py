@@ -29,13 +29,15 @@ async def capture(args):
         async def shot(name, clip=None):
             await page.mouse.move(1, 1)
             await page.wait_for_timeout(500)  # Finish zoom/selection animations.
+            assert await page.locator('#tip').is_hidden(), f'Unexpected tooltip over {name}'
             await page.screenshot(path=str(out / f'clang-{name}.png'), clip=clip)
 
         await shot('phases')
         await page.click('#range-chip')
+        await page.wait_for_function('!TX.range.preparing')
         card = await page.locator('#rangecard').bounding_box()
-        await shot('time', {'x': card['x'] - 64, 'y': 0,
-                            'width': 1680 - card['x'] + 64, 'height': card['y'] + card['height'] + 20})
+        await shot('time', {'x': card['x'] - 6, 'y': card['y'] - 6,
+                            'width': card['width'] + 12, 'height': card['height'] + 12})
         await page.click('#range-chip')
 
         unit = await page.evaluate('(name) => TX.data.units.findIndex(u => u.l === name)', args.unit)
@@ -62,9 +64,15 @@ async def capture(args):
         await shot('flame-chart')
         await page.click('[data-tab=profile]')
         await page.click('[data-prof=flame]')
+        await page.wait_for_function('!TX.viewLoader.busy')
         await shot('flame-graph')
+        await page.evaluate('TX.select(null)')
+        await page.set_viewport_size({'width': 1280, 'height': 720})
+        await page.click('#open-setup')
+        await page.locator('.setup-path-row').first.wait_for()
+        await shot('setup')
         assert not errors, errors
-        print(f'Captured five views of {args.unit}; no JavaScript errors.')
+        print(f'Captured six views including {args.unit} and Setup without JavaScript errors.')
         await browser.close()
 
 

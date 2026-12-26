@@ -1,16 +1,16 @@
 # Violinoscope
 
-Compare where time goes across requests, compilations or sampled profiles. Each dot is one run; each violin is a phase you choose.
+Compare where time goes across requests, compilations or sampled profiles. Each violin shows a phase you choose. Each dot represents one occurrence of the measured unit, such as a request or compilation.
 
 ```sh
 python3 violinoscope.py before.jsonl after.jsonl --unit "Handle request" -o report.html
 ```
 
-Open `report.html` in a browser. It is self-contained and works offline. Generating it requires Python 3.9+; no server or JavaScript build step.
+Open `report.html` in a browser. It is self-contained and works offline. The converter needs Python 3.9+. The viewer needs no server or JavaScript build step.
 
 [**Open the Clang example**](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) · [Collect your own](examples/clang/README.md)
 
-The example samples 832 compilations from a full Clang build and test run. Blue is the build; orange is unit-test compilation. Templates are extracted into a group, with independent projections on the right.
+The example samples 832 compilations from a full Clang build and test run. Blue shows the build and orange shows unit-test compilation. Templates are extracted into a group, with independent projections on the right.
 
 [![Clang phases: parsing, templates, optimization and code generation, with 23 violin columns](docs/clang-phases.png)](docs/clang-phases.png)
 
@@ -33,7 +33,7 @@ The example samples 832 compilations from a full Clang build and test run. Blue 
   </tr>
 </table>
 
-Accepts **OpenTelemetry** OTLP/Collector JSON, Jaeger JSON, Chrome/Clang time traces and time-based Linux **perf** exports. Inputs can be files, directories, quoted globs or gzip files. Dataset names come from trace metadata or filenames; `baseline=before.jsonl` overrides a name. Omit `--unit` when trace roots share a name.
+Accepts **OpenTelemetry** OTLP/Collector JSON, Jaeger JSON, Chrome/Clang time traces and time-based Linux **perf** exports. Inputs can be files, directories, quoted globs or gzip files. Dataset names come from trace metadata or filenames. Use `baseline=before.jsonl` to override a name. Omit `--unit` when trace roots share a name.
 
 ```sh
 # Clang: one compilation per dot
@@ -45,19 +45,27 @@ perf script --no-inline -i cpu.data -F comm,pid,tid,time,period,event,ip,sym,dso
 python3 violinoscope.py cpu.perf.txt -o cpu.html
 ```
 
-Use **+** to explore. Drag to reorder, group siblings or extract a span to a higher level. Shift-click phases and drag any selected phase to move the selection in layout order. For siblings, the selection bar also has arrows. **Group** places the new group at the first selected branch. Projections give independent views. × deletes; hide preserves the calculation. Ctrl+Z undoes edits; Ctrl+Shift+Z redoes them.
+## Explore a trace
 
-The **+** picker shows recorded call paths inside the selected phase. Each branch shows its longest children first. **In parent** gives the recorded time on that path. **In violin** gives the time for the whole violin after subtraction. Choose **Left** or **Right** to browse one side’s call paths and values. Select paths in **Tree** or **Flame graph**, then press **Add**. Each path goes under its nearest selected caller. If you skip all its callers, it goes directly under the phase whose **+** you opened. Paths with the same span name and the same destination share one violin. The flame graph uses gray for time that another phase already owns in this scope. **All shown** selects the paths in the current view and search. A single undo restores the previous layout. **Added** marks an existing violin. **In layout** means the span already has a violin elsewhere and you can add a selector for this scope. Expand a branch or search for a name. Hover or focus a row to highlight matching paths and the phases that supply time. Hover over a violin to see where its time returns when you remove it. Use the horizontal scrollbar or Shift-scroll to reach more columns.
+1. Open **Phases**. **Suggest layout** creates an editable preset using prominent phases, peaks in slow units and differences between the two sides. **Choose spans** starts with your own selection. For a trace with only independent work, start with **Choose projections**.
+2. Open **+** on a phase to explore its recorded calls. Choose paths in **Tree** or **Flame graph** and press **Add**. Each path goes under its nearest selected caller or directly under the phase. Equal names at the same destination share a violin. **In parent** shows recorded time on this path. **In violin** previews the whole phase after subtraction.
+3. Click a dot to follow one unit. Open **Timeline** to inspect its calls in execution order or **Flame graph → Merged** to see repeated paths combined. The time view for sampled CPU profiles is called **Samples**. Double-click a span to zoom. Shift-scroll pans horizontally. Press **F** to fit the view and **?** for shortcuts.
+4. Use the dataset menu to choose which recordings fill the left and right sides. **Flame graph → Compare** colors the difference. Open the duration control to focus on faster or slower runs.
 
-The flame chart and waterfall color each interval by its visible phase. Open **Flame graph → Merged** to see call paths with the heaviest child first. By default, each bar has one color from its call path’s visible phase. In either view, open **⋯ → Phase colors** to choose **One color per span** or **Through the stack**. In the merged graph, children occupy the left of each bar. The remaining width shows the phase mix for the bar’s own time. Each color extends through the frames above it. Hover over a bar to see how its time splits between phases. **Compare** uses color for speedup. The dataset control shows the current preset and active datasets. Open it to choose a preset or change a dataset’s display role.
+Drag a violin to reorder it, group siblings or extract a span to a higher level. Shift-click several phases to move them together. **Hide** keeps a phase in the calculation. **×** deletes it. Ctrl/⌘+Z undoes an edit and Ctrl/⌘+Shift+Z redoes it. [How phases and projections count time](docs/model.md)
 
-**Layouts → Suggest layout** creates an editable preset from the selected datasets. It uses recorded names and favors phases with a large time share, peaks in slow units, or a large left/right difference. You can switch back to your previous layout in the same menu.
+## Match paths when instrumentation differs
 
-Timeline starts in **By unit** if unit spans overlap in one recording or if the gap between them is more than ten seconds. Otherwise it starts in **Wall clock**. Open **Timeline options** (⋯) or pass `--timeline wall` or `--timeline unit` to choose one. Shift-scroll pans horizontally. Click a span in the flame chart or waterfall to select it, or double-click to zoom. The layout icon saves and imports layouts; `--layout overview.layout.json` sets the initial layout. The picture button copies the phases view; Shift-click downloads it. Downloading the HTML keeps the current layout.
+**Setup** is optional. Its badge counts paths that appear on only one side. Open **Unmatched** to find expensive differences first. Click a dataset heading to sort by its time. Select a row to see the full path and affected datasets, even if its bar is too small to click. If the same work was renamed or moved, choose **Merge into…**. Use **Skip span** to compare the children of an extra wrapper.
 
-[Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development](docs/development.md) · [MIT license](LICENSE)
+Check the preview and **Review changes** before choosing **Apply rules**. Phases, Flame graph and Spans use the new paths. Timeline keeps the original calls. [Matching guide and examples](docs/reports.md#match-span-paths)
 
-Run `python3 violinoscope.py --help` for options. Query text is omitted unless `--with-text` is given.
+[![Setup showing the Clang path comparison, unmatched paths by duration and path editor](docs/clang-setup.png)](docs/clang-setup.png)
 
-For repeatable comparisons, use a [report manifest and persistent preset](docs/reports.md).
-Dataset views, provenance and sanity checks are supported by the tool; generated HTML needs no post-processing.
+## Save and share
+
+Use **Layouts** to save or import a layout. Pass `--layout overview.layout.json` to reuse it on another trace. The picture button copies a PNG and Shift-click downloads it. Download the HTML to take the recording, current layout, dataset presets and applied path rules to another browser.
+
+For repeatable comparisons, use a [report manifest and persistent preset](docs/reports.md). Run `python3 violinoscope.py --help` for options. Query text is omitted unless `--with-text` is given.
+
+[Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development and performance](docs/development.md) · [MIT license](LICENSE)

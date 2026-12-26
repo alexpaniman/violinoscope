@@ -32,8 +32,9 @@ The full LLVM 20.1.8 recording contains 3,795 build compilations, 269 unit-test 
 
 The [interactive sample](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) and README screenshots use 192 build compilations, 128 unit-test compilations and 512 regression compilations, spaced across each group’s duration distribution. `PassBuilder.cpp` is retained for the detail views. The full recording remains the source for the counts above; the sample is for browsing, not aggregate benchmark results.
 
-To open the bundled sample offline, open `docs/clang.html`. To refresh its UI screenshots with Playwright installed:
+Open `docs/clang.html` to explore the bundled sample offline. The first command below updates its viewer while preserving the original recording and layout. The second captures all six README views using Playwright and Chromium.
 
 ```sh
+python3 tools/write_page.py docs/clang.html --output docs/clang.html
 python3 examples/clang/capture.py docs/clang.html
 ```
