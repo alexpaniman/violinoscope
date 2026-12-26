@@ -54,22 +54,39 @@ test('a staged index shares unchanged clocks and totals but owns its new IDs',()
     {rows:[0,-1,0,20,0,1,0,8,5,0]},
   ];
   const prior=X.traceIndex(trees.length);
-  trees.forEach((tree,i)=>prior.add(i,tree,names));
+  trees.forEach((tree,i)=>X.tasks.finish(prior.addSteps(i,tree,names)));
   prior.finish();
   const current=X.traceIndex(trees.length), copy=current.reuseFrom(prior);
   const fresh=X.traceIndex(trees.length);
   trees[0]={rows:[0,-1,0,20,0,4,0,5,7,0,4,1,6,2,0]};
   trees.forEach((tree,i)=>{
     const labels=i===3 ? ['Compile','Renamed'] : names;
-    const reused=copy(i,tree,labels);
+    const reused=X.tasks.finish(current.addSteps(i,tree,labels,copy));
     assert.equal(reused,i===1);
-    if (!reused) current.add(i,tree,labels);
-    fresh.add(i,tree,labels);
+    X.tasks.finish(fresh.addSteps(i,tree,labels));
   });
   current.finish();fresh.finish();
   for (const key of ['paths','routes','units','routesByName']) assert.deepEqual(current[key],fresh[key]);
   assert.notDeepEqual(current.units[1].ids,prior.units[1].ids);
   for (const key of ['cnt','dur','self','mainUs']) assert.equal(current.units[1][key],prior.units[1][key]);
+});
+test('a concurrent selection cannot reuse the scratch slots of a suspended long thread',()=>{
+  const {X}=fixture(), names=['Root','Parse','Read'];
+  const n=131080, rows=[0,-1,0,n,0];
+  for (let r=0;r<n;r++) rows.push(1+r%2,0,r,1,0);
+  const index=X.traceIndex(64);
+  const steps=index.addSteps(0,{rows},names);
+  let i=1;
+  while (!steps.next().done) {
+    assert.equal(index.units[0],undefined);
+    X.tasks.finish(index.addSteps(i++,{rows:[0,-1,0,2,0,2,0,0,1,0,1,0,1,1,0]},names));
+  }
+  assert.ok(i>10 && i<64);
+  const u=index.units[0];
+  assert.deepEqual(Array.from(u.ids,id=>index.paths[id].name),names);
+  assert.deepEqual([...u.cnt],[1,n/2,n/2]);
+  assert.deepEqual([...u.self],[0,n/2,n/2]);
+  assert.equal(u.slices.length,n*3);
 });
 test('layout edits never change recorded unit fields', () => {
   const {T,X}=fixture();
@@ -278,7 +295,7 @@ test('dense clocks preserve scope across a missing caller, independent tails and
   near(ms(add('@uncovered')),0);
   near(ms(add('B')),.1);
   const index=X.traceIndex(1);
-  index.add(0,{rows},names);
+  X.tasks.finish(index.addSteps(0,{rows},names));
   index.finish();
   const r=name=>index.routesByName.get(name)[0];
   const weights=new Float64Array(index.patterns.length);
@@ -298,8 +315,8 @@ test('dense clocks preserve scope across a missing caller, independent tails and
 test('binary path order distinguishes a literal separator from a caller boundary',()=>{
   const {X}=fixture();
   const index=X.traceIndex(1);
-  index.add(0,{rows:[0,-1,0,5,0, 1,0,0,4,0, 2,1,0,4,0, 3,0,0,4,0, 4,3,0,4,0]},
-    ['Compile','A','B\u0001C','A\u0001B','C']);
+  X.tasks.finish(index.addSteps(0,{rows:[0,-1,0,5,0, 1,0,0,4,0, 2,1,0,4,0, 3,0,0,4,0, 4,3,0,4,0]},
+    ['Compile','A','B\u0001C','A\u0001B','C']));
   const compare=index.comparePaths;
   assert.ok(compare(2,4)<0 && compare(4,2)>0);
   assert.ok(compare(1,2)<0 && compare(4,3)>0 && compare(1,1)===0);

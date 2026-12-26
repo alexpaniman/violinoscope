@@ -3,7 +3,10 @@
 (function () {
   'use strict';
   const X=window.TX;
-  X.yieldTask=()=>typeof globalThis.scheduler?.yield==='function' ? scheduler.yield() : new Promise(resolve=>setTimeout(resolve,0));
+  // A boosted continuation can repeatedly run ahead of rendering when
+  // indexing one huge thread. Return to the ordinary task queue instead.
+  X.yieldTask=()=>typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
+    new Promise(resolve=>setTimeout(resolve,0));
   function batch(steps) {
     const deadline=typeof performance==='undefined' ? null : performance.now()+12;
     let result;

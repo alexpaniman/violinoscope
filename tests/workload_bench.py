@@ -23,7 +23,19 @@ from browser_check import ARGS, READY
 
 
 OBSERVE = """
-window.probe = {tasks:[], renderer:'unknown', steps:[]};
+window.probe = {tasks:[], renderer:'unknown', steps:[], startupFrames:[]};
+// A navigation or a decoder promise can block frames without generating
+// a long-task entry. Record gaps independently until the first full paint.
+{
+  let previous=performance.now();
+  function sample() {
+    const now=performance.now();
+    probe.startupFrames.push(now-previous);
+    previous=now;
+    probe.frame=requestAnimationFrame(sample);
+  }
+  probe.frame=requestAnimationFrame(sample);
+}
 new PerformanceObserver(list=>{
   for (const task of list.getEntries()) {
     const step=probe.steps.findLast(mark=>mark.at<=task.startTime);
@@ -406,6 +418,7 @@ async def run(pw, args, index):
         await page.wait_for_function('TX.violins.G.pts.length===TX.violins.G.n')
         await page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
         elapsed = round(1000*(time.perf_counter()-begin), 1)
+        frames = await page.evaluate('()=>{cancelAnimationFrame(probe.frame);return probe.startupFrames}')
         info = await page.evaluate("""()=>{
           let spans=0;
           for (let k=0;k<TX.chunkCount;k++)
@@ -423,6 +436,7 @@ async def run(pw, args, index):
         assert not errors, errors
         tasks = await page.evaluate('probe.tasks')
         return dict(browser=browser.version, report=info, openMs=elapsed,
+                    startupFrameGapsMs=stats(frames),
                     startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks],
                     longTasks=tasks, streams=streams,
                     initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide)

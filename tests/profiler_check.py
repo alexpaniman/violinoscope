@@ -36,12 +36,27 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
         async with async_playwright() as p:
             browser = await p.chromium.launch(args=ARGS)
             context = await browser.new_context(offline=True,viewport={'width':1440,'height':820})
-            async def opened(name):
+            async def opened(name, workers=True):
                 page = await context.new_page()
                 page.on('pageerror',lambda e:errors.append(str(e)))
+                if not workers:
+                    await page.add_init_script('window.Worker=undefined')
                 await page.goto((folder/f'{name}.html').as_uri())
                 await page.wait_for_function(READY)
                 return page
+            # Base64 permits whitespace. Exercise the oversized-part path,
+            # transfer and exact re-export with a small, known call tree.
+            marker='data-chunk="0" data-gzip>'
+            source=(folder/'perf.html').read_text()
+            payload=source.split(marker,1)[1].split('</script>',1)[0]
+            (folder/'large.html').write_text(source.replace(marker,marker+' '*(4*1024*1024),1))
+            for workers in (True,False):
+                page=await opened('large',workers)
+                assert await page.evaluate('TX.recordedChunk(0).trees[0].rows instanceof Float64Array')==workers
+                assert await page.evaluate("TX.profile.focusTree('main').callees.dur")==3
+                archived=await page.evaluate('async()=>(await TX.download.build()).text()')
+                assert archived.split(marker,1)[1].split('</script>',1)[0].strip()==payload.strip()
+                await page.close()
             page = await opened('chrome')
             assert await page.evaluate('TX.data.units.length')==2
             assert await page.evaluate('TX.data.units.map(u=>u.l)')==['unit-0','unit-1']

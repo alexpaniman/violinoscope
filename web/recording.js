@@ -25,7 +25,7 @@
     document.head.appendChild(s);
   });
   X.recordedChunk = k => chunks.get(k);
-  X.chunk = k => X.alignment ? X.alignment.chunk(k) : chunks.get(k);
+  X.chunk = k => X.alignment && chunks.has(k) ? X.alignment.chunk(k) : chunks.get(k);
   // A page downloaded as one file has them all in it already.
   X.loadChunk = (k) => {
     if (chunkLoads.has(k)) return chunkLoads.get(k);
@@ -33,18 +33,7 @@
     const embedded = document.querySelector(`script[data-chunk="${k}"]`);
     const read = async () => {
       if (embedded) {
-        let text = embedded.textContent;
-        if (embedded.hasAttribute('data-gzip')) {
-          let bytes;
-          if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(text);
-          else {
-            const binary = atob(text.trim());
-            bytes = new Uint8Array(binary.length);
-            for (let i=0; i<binary.length; i++) bytes[i] = binary.charCodeAt(i);
-          }
-          text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-        }
-        (window.EXPLORER_CHUNKS ||= {})[k] = JSON.parse(text);
+        (window.EXPLORER_CHUNKS ||= {})[k] = await X.chunkCodec.read(embedded);
         embedded.remove();
       } else if (!(window.EXPLORER_CHUNKS || {})[k]) {
         await loadScript(`data/trees-${String(k).padStart(4, '0')}.js`);
@@ -54,9 +43,8 @@
       const c = window.EXPLORER_CHUNKS?.[k];
       if (!c) throw Error('No span data was found.');
       const projected = await X.alignment.prepareChunk(k,c);
-      chunks.set(k,c);
       try {
-        await X.layout.indexChunk(k,projected);
+        await X.layout.indexChunk(k,projected,()=>chunks.set(k,c));
       } catch (error) {
         chunks.delete(k);
         throw error;

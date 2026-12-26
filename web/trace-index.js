@@ -12,7 +12,7 @@
       routesByName = new Map(), aliases = new Map()} = shared;
     const variants = [], derivedRoutes = new Map();
     const overlaps=X.overlapIndex(patterns,routes);
-    const roots={kids:noChildren,depth:-1}, branches=[], positions=[];
+    const roots={kids:noChildren,depth:-1}, branches=[], scratch=[];
     const routeIds = new Map(), patternIds = new Map(), variantIds = new Map();
     const nestedPatterns = [];
 
@@ -99,7 +99,7 @@
     // For ordinary preordered calls there is exactly one active ancestor
     // chain. Emit its intervals directly, without sorting endpoints or
     // constructing per-occurrence event objects. A root alone is a gap.
-    function stackSlices(rows, flow, rowRoute, gap) {
+    function* stackSlices(rows, flow, rowRoute, gap) {
       const out = [];
       let at = 0, top = 0;
       function until(end) {
@@ -110,6 +110,7 @@
         at = end;
       }
       for (let r=1; r<rowRoute.length; r++) {
+        if (!(r&65535)) yield;
         const parent = rows[5*r+1];
         while (top !== parent) {
           until(flow.hi[top]);
@@ -128,9 +129,10 @@
     // For overlapping, unordered or independent calls, sweep the *recorded*
     // endpoints once. Clipping to ancestors only chooses existing endpoints.
     // In particular, a main-flow gap covered by async work is not uncovered.
-    function eventSlices(rows, flow, rowRoute, gap, sameFlows) {
+    function* eventSlices(rows, flow, rowRoute, gap, sameFlows) {
       const events = [], main = [], projection = [];
       for (let r=0; r<rowRoute.length; r++) {
+        if (r && !(r&65535)) yield;
         const a = rows[5*r+2], b = spanEnd(rows,r);
         if (b > a) events.push([a,r],[b,~r]);
       }
@@ -155,7 +157,9 @@
         paths[path(r)].depth+1===winners.size;
       let at = events[0]?.[0], end, lastMain, lastProjection, top=-1;
       let remaining=Math.max(4096,4*rowRoute.length);
+      let visited=0;
       for (const [t,event] of events) {
+        if (!(++visited&16383)) yield;
         if (t > at && winners.size) {
           // A single irregular call must not expand every ordinary stack
           // in this unit. A clipped main interval proves every ancestor
@@ -228,11 +232,15 @@
 
     // Retain totals, not a second copy of every path's interval lists. Only
     // the suggested layout needs the duration of their clipped union.
-    function summarize(rows, flow, rowPath, derived, sorted, plain) {
+    function* summarize(rows, flow, rowPath, derived, sorted, plain) {
       const ids=[], cnt=[], flows=flow.asyncRows.length ? [] : null;
       const dur=[], self=[], mainUs=[], last=[];
+      // Only a pass that finishes synchronously may borrow shared scratch
+      // slots. A selection can start a second chunk while this one yields.
+      const positions=rowPath.length>65536 ? [] : scratch;
       const order = sorted ? null : Array.from(rowPath.keys()).sort((a,b) => flow.lo[a]-flow.lo[b]);
       for (let j=0; j<rowPath.length; j++) {
+        if (j && !(j&65535)) yield;
         const r = order ? order[j] : j, path = rowPath[r];
         // The scratch slot may belong to a previous unit. Verify against
         // this unit's IDs before reusing it.
@@ -264,14 +272,17 @@
       const pathIds=new Int32Array(previous.paths.length).fill(-1);
       const routeIds=new Int32Array(previous.routes.length);
       const routeNames=previous.routes.map(r=>r.name);
-      return (i,tree,names)=>{
-        const u=previous.units[i], flow=u.nestedFlow;
-        if (!flow || tree.derived || X.traceFlows(tree)!==flow) return false;
+      return function* (i,tree,names,flow) {
+        const u=previous.units[i];
+        if (tree.derived || u.nestedFlow!==flow) return false;
         const rows=tree.rows;
-        for (let r=0;r<u.rowRoute.length;r++)
+        for (let r=0;r<u.rowRoute.length;r++) {
+          if (r && !(r&65535)) yield;
           if (routeNames[u.rowRoute[r]]!==names[rows[5*r]]) return false;
+        }
         const ids=new Int32Array(u.ids.length);
         for (let j=0;j<ids.length;j++) {
+          if (j && !(j&16383)) yield;
           const old=u.ids[j];
           if (pathIds[old]<0) {
             const {name,parent,mainRoute}=previous.paths[old];
@@ -283,18 +294,24 @@
           ids[j]=pathIds[old];
         }
         const rowRoute=new Int32Array(u.rowRoute.length);
-        for (let r=0;r<rowRoute.length;r++) rowRoute[r]=routeIds[u.rowRoute[r]];
-        const slices=stackSlices(rows,flow,rowRoute,routeFor(-1,rowRoute[0],false));
+        for (let r=0;r<rowRoute.length;r++) {
+          if (r && !(r&65535)) yield;
+          rowRoute[r]=routeIds[u.rowRoute[r]];
+        }
+        const slices=yield* stackSlices(rows,flow,rowRoute,routeFor(-1,rowRoute[0],false));
         units[i]={...u,ids,rowRoute,slices,projectionSlices:slices};
         return true;
       };
     }
-    function add(i, tree, names) {
-      const flow = X.traceFlows(tree), rows = tree.rows, n = rows.length/5;
+    function* addSteps(i, tree, names, reuse) {
+      const flow = yield* X.traceFlowSteps(tree);
+      if (reuse && (yield* reuse(i,tree,names,flow))) return true;
+      const rows = tree.rows, n = rows.length/5;
       if (rows[2]!==0) throw Error('A unit must start at zero on its own clock.');
       const rowPath = new Int32Array(n), rowRoute = new Int32Array(n);
       let sameFlows = true, nested = true, ordered = true, top = 0;
       for (let r=0; r<n; r++) {
+        if (r && !(r&16383)) yield;
         const parent = rows[5*r+1], independent = !flow.main[r];
         const name = names[rows[5*r]];
         if (typeof name!=='string') throw Error('Missing span name.');
@@ -326,14 +343,15 @@
       const gap = routeFor(-1,rowRoute[0],false);
       const stacked=sameFlows && nested && ordered;
       const plain=stacked && !flow.asyncRows.length && !tree.derived;
-      const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,
-        ...summarize(rows,flow,rowPath,tree.derived,ordered,plain)};
+      const totals=yield* summarize(rows,flow,rowPath,tree.derived,ordered,plain);
+      const unit = {L:rows[3], rowRoute, nestedFlow:plain ? flow : null,...totals};
       if (stacked) {
-        unit.projectionSlices = unit.slices = stackSlices(rows,flow,rowRoute,gap);
+        unit.projectionSlices = unit.slices = yield* stackSlices(rows,flow,rowRoute,gap);
       } else {
-        Object.assign(unit,eventSlices(rows,flow,rowRoute,gap,sameFlows));
+        Object.assign(unit,yield* eventSlices(rows,flow,rowRoute,gap,sameFlows));
       }
       units[i]=unit;
+      return false;
     }
 
     // A plain unit has one synchronous route per path. Its direct self
@@ -440,7 +458,7 @@
     // uses compact IDs for every later layout, matching and picker operation.
     function finish() {
       routeIds.clear();patternIds.clear();variantIds.clear();
-      branches.length=positions.length=nestedPatterns.length=0;
+      branches.length=scratch.length=nestedPatterns.length=0;
       // Aggregate scans visit distinct IDs in recording order. These dense
       // tables avoid random walks over the full path objects on every edit.
       mainRoutes=new Uint32Array(paths.length);
@@ -482,7 +500,7 @@
         routesByName:byName,aliases:changes,mainRoutes,selfPatterns,offsets,members});
     }
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
-    return {add, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
+    return {addSteps, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
       eachRoute, eachDuration, eachJointDuration};
   };

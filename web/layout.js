@@ -12,22 +12,25 @@
 
   // Loading builds the active index incrementally. A rules edit builds a
   // separate index without changing any observable view until commit().
-  async function indexChunk(k, chunk) {
+  function* indexUnits(chunk,first,last) {
+    for (let i=first;i<last;i++) {
+      if (i!==first) yield;
+      if (!units[i]) yield* index.addSteps(i,chunk.trees[i-first],chunk.names,reuse);
+    }
+  }
+  async function indexChunk(k, chunk, publish) {
     const first = X.chunkStart(k), last = X.chunkStart(k+1);
     if (!Array.isArray(chunk?.trees) || chunk.trees.length !== last-first || !Array.isArray(chunk.names))
       throw Error('Invalid span data in part ' + (k+1));
-    let deadline = typeof performance!=='undefined' && performance.now() + 12;
-    for (let i = first; i < last; i++) {
-      if (units[i]) continue;
-      const tree=chunk.trees[i-first];
-      if (!reuse?.(i,tree,chunk.names)) index.add(i,tree,chunk.names);
-      indexed++;
-      if (deadline && performance.now() >= deadline) {
-        await X.yieldTask();
-        deadline = performance.now() + 12;
-      }
+    const steps=indexUnits(chunk,first,last), result=X.tasks.batch(steps);
+    if (!result.done) await X.tasks.prepare(steps,null,result);
+    // The chunk loader coalesces concurrent requests for the same part.
+    // Publish a complete part before any view can read its raw spans.
+    publish?.();
+    if (indexed<X.NU) {
+      indexed+=last-first;
+      if (indexed===X.NU) {reuse=null;index.finish();}
     }
-    if (indexed===X.NU) {reuse=null;index.finish();}
     if (!history && indexed===X.NU && !ready) {
       starting ||= X.tasks.prepare(start());
       try { await starting; } finally { starting=null; }

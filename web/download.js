@@ -32,14 +32,6 @@
 
   // Nothing in a script may end it early.
   const inScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1');
-  function base64(bytes) {
-    if (bytes.toBase64) return bytes.toBase64();
-    // Encode whole triples so padding appears only on the last piece.
-    const parts=[], size=3*8192;
-    for (let at=0;at<bytes.length;at+=size)
-      parts.push(btoa(String.fromCharCode(...bytes.subarray(at,at+size))));
-    return parts.join('');
-  }
   async function build(progress) {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const summary = JSON.parse(X.summaryText);
@@ -54,9 +46,8 @@
       `<script>window.EXPLORER_SUMMARY=${inScript(JSON.stringify(summary))};</script>\n`,
       `<script>window.EXPLORER_LAYOUT=${inScript(JSON.stringify(doc))};</script>\n`];
     for (let k = 0; k < X.chunkCount; k++) {
-      const stream = new Blob([JSON.stringify(X.recordedChunk(k))]).stream().pipeThrough(new CompressionStream('gzip'));
-      const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-      parts.push(`<script type="application/octet-stream" data-chunk="${k}" data-gzip>${base64(bytes)}</script>\n`);
+      parts.push(`<script type="application/octet-stream" data-chunk="${k}" data-gzip>`,
+        await X.chunkCodec.compressed(X.recordedChunk(k)), '</script>\n');
       progress?.(k+1,X.chunkCount);
     }
     for (const s of document.querySelectorAll('script[data-v]')) parts.push(`<script data-v="${esc(s.dataset.v)}">${inScript(s.text)}</script>\n`);
