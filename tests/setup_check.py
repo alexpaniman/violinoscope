@@ -515,6 +515,9 @@ async def run():
             assert await p.evaluate('TX.setup.window()')==[0,1]
             assert await slab('Request / Wrapper').get_attribute('aria-pressed')=='true'
             assert await p.get_attribute('#setup-extend','aria-pressed')=='true'
+            # Delete on the rejected frame must not skip the old selection.
+            await slab('Request / New').press('Delete')
+            assert not await p.evaluate('TX.setup.dirty')
             await drag('Request / Old','Request / New')
             assert 'Request / Old' in await p.locator('.setup-rule[data-pending]').inner_text()
             assert 'A (1)' in await p.locator('#setup-pending').inner_text()

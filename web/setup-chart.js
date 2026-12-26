@@ -108,22 +108,20 @@
   }
   const button=el=>el?.closest?.('#setup-frames [data-node]');
   const frame=el=>el && graph?.nodes[+el.dataset.node];
-  function at(e,el=e.target) {
-    if (!graph || !box.contains(el)) return;
-    const direct=frame(button(el));
-    if (direct && e.pointerType!=='touch') return direct;
+  function resolve(e,target) {
+    if (!graph || !box.contains(target)) return {};
+    const el=button(target), direct=frame(el);
+    if (direct && e.pointerType!=='touch') return {node:direct,el};
     const rect=box.getBoundingClientRect();
     const line=graph.chart.levels[Math.floor((e.clientY-rect.top)/rowHeight)];
     const x=win[0]+(win[1]-win[0])*(e.clientX-rect.left)/rect.width;
-    return X.flameGeometry.frameAt(line,x)?.node;
+    const node=X.flameGeometry.frameAt(line,x)?.node;
+    return {node,el:direct===node ? el : null};
   }
+  const at=e=>resolve(e,e.target).node;
   // Pointer capture sends events to the box. Resolve both the preview and
   // the drop at the pointer, including tiny bars with no DOM control.
-  function dropTarget(e) {
-    const target=document.elementFromPoint(e.clientX,e.clientY);
-    const node=at(e,target), el=button(target);
-    return {node,el:frame(el)===node ? el : null};
-  }
+  const dropTarget=e=>resolve(e,document.elementFromPoint(e.clientX,e.clientY));
   function adjacent(n,key) {
     const {levels}=graph.chart;
     if (key==='ArrowUp') return n.parent.depth>=0 ? n.parent : null;

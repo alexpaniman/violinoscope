@@ -147,13 +147,13 @@
   }
   function pick(n,add=false) {
     if (!n || busy) return false;
-    X.setupPicker.close();$('setup-custom').hidden=true;
     if (n.depth===0) {if (add) return false;selection=[];}
     else if (canMatch() && (add || extend) && selection.length) {
       const chain=M.chain(selection[0],n);
       if (!chain.length) {note('Choose an ancestor or descendant of the selected span.');return false;}
       selection=chain;
     } else selection=[n];
+    X.setupPicker.close();$('setup-custom').hidden=true;
     focusPath=n;extend=false;mark();controls();note('');
     // On wide screens the editor scrolls independently of the chart.
     $('setup-selected').closest('.setup-editor').scrollTop=0;
@@ -330,8 +330,10 @@
     if (e.ctrlKey || e.metaKey || e.altKey || !e.target.closest('#setup')) return false;
     if (k==='backspace' || k==='delete') {
       if (!e.target.closest('#setup-frames,#setup-actions')) return false;
-      const focused=frame(hit(e.target));
-      if (!e.repeat && (!focused || selection.includes(focused) || (leaf() && pick(focused)))) translate(null);
+      if (!e.repeat && leaf()) {
+        const focused=frame(hit(e.target));
+        if (!focused || selection.includes(focused) || pick(focused)) translate(null);
+      }
     }
     else if (k==='f2' && leaf()) {$('setup-name').focus();$('setup-name').select();}
     else if (k==='escape') clear();
