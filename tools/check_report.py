@@ -24,6 +24,9 @@ async def inspect(browser, path, preset=None, screenshot=None):
     page.on('pageerror', lambda error: errors.append(str(error)))
     await page.goto(path.resolve().as_uri())
     await page.wait_for_function('window.TX && TX.layout.ready && TX.violins.G', timeout=180000)
+    if not await page.evaluate("typeof TX.layout.availability === 'function'"):
+        raise ValueError(f'{path} predates availability tracking. Refresh the viewer with tools/write_page.py '
+                         'before checking observed and missing measurements.')
     state = await page.evaluate('TX.layout.state()')
     if preset:
         assert state == layouts.decode(json.loads(preset.read_text()))['layout'], 'Preset structure changed'
@@ -50,6 +53,10 @@ async def inspect(browser, path, preset=None, screenshot=None):
     assert layouts.decode(exported)['layout'] == state, 'Export changed identities or selectors'
     audit = await page.evaluate('TX.report.audit()')
     if screenshot:
+        # A preset change can leave the axes in place while the dots for
+        # the new view are still being prepared.
+        await page.wait_for_function('TX.violins.G && TX.violins.G.pts.length === TX.violins.G.n '
+                                     '&& !document.getElementById("v-dots").hidden', timeout=180000)
         await page.screenshot(path=str(screenshot))
     # A comparison report starts from its preset even after an earlier local edit.
     if views:
@@ -72,6 +79,7 @@ async def run(args):
             assert snapshot['nodes'] == other['nodes'], 'Different measurement identities'
             values = {u['id']: u['values'] for u in snapshot['units']}
             assert len(values) == len(snapshot['units']), 'Duplicate measurement identity'
+            assert len({u['id'] for u in other['units']}) == len(other['units']), 'Duplicate comparison unit'
             for unit in other['units']:
                 assert unit['id'] in values, 'Comparison unit absent from primary report'
                 assert values[unit['id']] == unit['values'], 'Attribution depends on other recordings: ' + unit['id']

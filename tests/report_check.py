@@ -10,7 +10,7 @@ from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from check_report import ARGS
+from check_report import ARGS, inspect
 
 
 async def main():
@@ -89,6 +89,12 @@ async def main():
             await page.click('#range-all')
             assert await page.evaluate(visible)==[0,.0001,.0002,.01,10]
             assert not errors, errors
+            screenshot=path/'report.png'
+            _, snapshot=await inspect(browser, path/'report.html', screenshot=screenshot)
+            assert screenshot.read_bytes().startswith(b'\x89PNG')
+            assert len(snapshot['units'])==5
+            assert sorted(snapshot['nodes'])==['R','absent','zero']
+            assert len({unit['id'] for unit in snapshot['units']})==5
             await browser.close()
     print('Fixed axes, preset view export, dataset views and absent/zero medians passed')
 
