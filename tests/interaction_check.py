@@ -251,6 +251,36 @@ async def random_workflow(page, seed, steps=60):
             raise AssertionError(f'Seed {seed}, step {step}, action {action}, tab {tab}') from error
 
 
+async def wide_phases(page):
+    """Keep the viewport covered after arbitrary horizontal jumps."""
+    await page.reload()
+    await page.wait_for_function('window.TX?.layout?.ready && TX.violins.G')
+    await page.evaluate("TX.layout.add(Array(270).fill('~pick:Stage'),TX.ROOT2)")
+    await page.wait_for_function('TX.violins.G.n>270 && TX.violins.G.pts.length===TX.violins.G.n')
+    await page.evaluate("""()=>{
+      const cols=TX.violins.G.p.cols;
+      TX.edit.highlight([cols.at(-1).id],true);
+    }""")
+    for position in (0, .45, .8, .15, 1):
+        state=await page.evaluate("""async ratio=>{
+          const el=document.querySelector('#v-scroll');
+          el.scrollLeft=ratio*(el.scrollWidth-el.clientWidth);
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          const box=document.querySelector('#v-over').viewBox.baseVal, g=TX.violins.G;
+          const mounted=new Set([...document.querySelectorAll('#v-over [data-col]')].map(e=>Number(e.dataset.col)));
+          const missing=g.lens.filter((length,i)=>g.xOf(i)+20>=box.x &&
+            g.xOf(i)-length<=box.x+box.width && !mounted.has(i));
+          return {count:mounted.size,missing,start:box.x,end:box.x+box.width,last:g.n-1};
+        }""",position)
+        assert 0<state['count']<100 and not state['missing'],state
+        assert (state['start']>0)==(position>0),state
+    last=page.locator(f'#v-over [data-col="{state["last"]}"]')
+    assert await last.locator('.transfer-direction').text_content()=='←'
+    await last.click()
+    await page.locator('#card-pop').wait_for(state='visible')
+    assert await page.evaluate('TX.S.card===TX.violins.G.p.cols.at(-1).id')
+
+
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         url = fixture(Path(tmp))
@@ -267,6 +297,7 @@ async def main():
             await transitions(page)
             for seed in range(6):
                 await random_workflow(page, seed)
+            await wide_phases(page)
             assert not errors, errors
             await browser.close()
     print('Preset, interrupted zoom, zero-duration selection and 360 seeded UI actions passed')

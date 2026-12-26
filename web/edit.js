@@ -66,15 +66,15 @@
       X.phaseStats.format(values[i],X.S.mode) : '—')+'</span>').join('');
   }
   function highlight(ids, returns=false) {
-    const cols=X.violins.G?.p.cols || [], owners=new Set(ids), ancestors=new Set();
-    for(const owner of owners)
-      for(let p=X.layout.modelParent(owner);p && p!==X.ROOT2;p=X.layout.modelParent(p)) ancestors.add(p);
-    for(const el of $('violins').querySelectorAll('.hit[data-col]')) {
-      const col=cols[Number(el.dataset.col)], id=col?.root ? X.layout.rootKey() : col?.id;
-      const mark=el.querySelector('.transfer-direction');
-      const direction=owners.has(id) ? (returns ? '←' : '→') : ancestors.has(id) ? '↳' : '';
-      if (mark && mark.textContent!==direction) mark.textContent=direction;
+    const arrows=new Map();
+    for (const owner of ids) {
+      arrows.set(owner,returns ? '←' : '→');
+      for (let p=X.layout.modelParent(owner);p && p!==X.ROOT2;p=X.layout.modelParent(p)) {
+        if (arrows.has(p)) break;
+        arrows.set(p,'↳');
+      }
     }
+    X.violins.G?.setTransfers(arrows);
   }
   function removalTable(preview) {
     if(!preview.transfers.length)return '';

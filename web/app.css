@@ -91,7 +91,7 @@ canvas.layer { transform-origin:0 0; }
 .plot-select option { color:var(--ink); background:var(--bg); }
 .plot-select:focus-visible { outline:2px solid var(--left); border-radius:4px; }
 #v-over .hit, #v-over .hit * { pointer-events: all; }
-#v-over [data-col], #v-over [data-fold], #v-over [data-unextra] { cursor: pointer; }
+#v-over [data-col] { cursor: pointer; }
 .hitpad { position: absolute; left: 0; top: 0; contain: strict; }
 .hitpad.on-dot { cursor: pointer; }
 #v-start { position:absolute; left:min(204px,44%); right:14px; max-width:342px; margin:auto; transform:translateY(-50%);
