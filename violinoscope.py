@@ -24,7 +24,7 @@ from pathlib import Path
 
 import layouts
 import reports
-from trace_formats import chrome_spans, perf_spans
+from trace_formats import chrome_spans, perf_profiles, perf_spans, profile_spans
 from trace_store import BlockStore, grouped_traces
 import urllib.parse
 import urllib.request
@@ -128,11 +128,19 @@ def spans_from_document(doc, relation_attr="link.relation", source=''):
             yield from spans_from_document(item, relation_attr, source)
 
 
-def read_file(path, relation_attr="link.relation"):
+def is_perf(path):
+    return path.removesuffix('.gz').endswith(('.perf', '.perf.txt'))
+
+
+def input_file(path):
     opener = gzip.open if path.endswith('.gz') else open
+    return opener(path, 'rt', encoding='utf-8')
+
+
+def read_file(path, relation_attr="link.relation"):
     source = os.path.realpath(path)
-    with opener(path, 'rt', encoding='utf-8') as f:
-        if path.removesuffix('.gz').endswith(('.perf', '.perf.txt')):
+    with input_file(path) as f:
+        if is_perf(path):
             yield from perf_spans(f, source)
             return
         documents = number = 0
@@ -203,15 +211,20 @@ def failure_reason(message):
 # ---------------------------------------------------------------------------------------------------------------
 # One unit of work: its root span and everything under it, in tree order.
 
+def micros(ns):
+    """Keep nanoseconds without expanding whole-microsecond recordings with '.0'."""
+    return ns // 1000 if ns % 1000 == 0 else ns / 1000
+
+
 def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.relation"):
     lo, hi = root['start'], root['end']
     inside, stack = [], [(root, -1)]
-    seen = set()
+    row_of = {}
     while stack:
         s, parent_row = stack.pop()
-        if s["id"] in seen:
+        if s["id"] in row_of:
             raise ValueError(f"Cyclic span tree in trace {root['trace']}")
-        seen.add(s["id"])
+        row_of[s["id"]] = len(inside)
         inside.append((s, parent_row))
         row = len(inside) - 1
         kids = children.get(s['id'])
@@ -219,9 +232,6 @@ def analyze_unit(root, children, flow_attr="span.flow", parent_attr="parent.rela
             for k in sorted(kids, key=lambda x: x['start'], reverse=True):
                 stack.append((k, row))
     # Flags: 1 separate flow, 2 error, 4 explicit spawn, 8 missing causal prerequisite.
-    # Preserve nanoseconds without expanding whole-microsecond recordings with '.0'.
-    micros = lambda ns: ns // 1000 if ns % 1000 == 0 else ns / 1000
-    row_of = {s['id']: row for row, (s, _) in enumerate(inside)}
     tree = []
     for s, parent_row in inside:
         spawn = s['attrs'].get(parent_attr) == 'spawn'
@@ -279,8 +289,71 @@ def build(args):
         write_bundle(args, unit, records, failures, runs, trees)
 
 
-def collect(args, trees):
-    label_regex = re.compile(args.label_regex) if args.label_regex else None
+def trace_units(args, spans_by_id):
+    """Yield the chosen units and their label lookup order from one complete trace."""
+    children = defaultdict(list)
+    for span in spans_by_id.values():
+        children[span['parent']].append(span)
+    for root in spans_by_id.values():
+        if args.unit:
+            if root['name'] != args.unit:
+                continue
+        elif root['parent'] and root['parent'] in spans_by_id:
+            continue
+        rec = analyze_unit(root, children, args.flow_attr, args.parent_relation_attr)
+        context, ancestor = [root], spans_by_id.get(root['parent'])
+        visited = {root['id']}
+        while ancestor and ancestor['id'] not in visited:
+            visited.add(ancestor['id'])
+            context.append(ancestor)
+            ancestor = spans_by_id.get(ancestor['parent'])
+        spans = rec.pop('spans')
+        if root['error']:
+            rec['reason'] = failure_reason(failure_detail(spans, root))
+        context.extend(s for s in spans if s['id'] != root['id'])
+        yield root, rec, context
+
+
+def sampled_units(args, root, rows):
+    """Consume one profile's parent-first rows, keeping the general unit semantics."""
+    if any(i and (not duration or args.unit == name)
+           for i, (name, _, _, duration) in enumerate(rows)):
+        # Retain general span ordering for tied zero samples and allow a
+        # symbol with the unit's own name.
+        yield from trace_units(args, {s['id']: s for s in profile_spans(root, rows)})
+        return
+    for i, (name, parent, start, duration) in enumerate(rows):
+        rows[i] = name, parent, micros(start), micros(duration), 0
+    rec = {'start_ns': root['start'], 'total_ms': (root['end']-root['start'])/1e6,
+           'tree': rows, 'links': []}
+    yield root, rec, [root]
+
+
+def input_traces(args, paths):
+    """Yield the span count and candidate units for each trace in one input."""
+    if paths and all(map(is_perf, paths)) and args.unit in (None, 'Sampled CPU'):
+        # A perf trace belongs to one source file and thread. It already has
+        # parent-first calls, and all its attributes live on the thread root.
+        # There are no cross-file fragments or links to reassemble.
+        sources = {}
+        for path in paths:
+            sources.setdefault(os.path.realpath(path), path)
+        for source, path in sources.items():
+            with input_file(path) as stream:
+                for root, rows in perf_profiles(stream, source):
+                    yield len(rows), sampled_units(args, root, rows)
+                    del rows
+        return
+    if paths is None:
+        stream = fetch_jaeger(args.jaeger, args.service, args.operation, args.lookback, args.limit)
+    else:
+        stream = (s for path in paths for s in read_file(path, args.link_relation_attr))
+    for _, spans, count in grouped_traces(stream):
+        yield count, trace_units(args, spans)
+
+
+def input_sources(args):
+    """Resolve labels, globs and literal names once, in command-line order."""
     manifest = getattr(args, 'report_config', None)
     sources = [(item['id'], [item['path']], True) for item in manifest['inputs']] if manifest else []
     def input_paths(pattern):
@@ -300,32 +373,21 @@ def collect(args, trees):
         sources.append((name or os.path.splitext(os.path.basename(pattern.rstrip('/')))[0], expanded, bool(name)))
     if args.jaeger:
         sources.append(('jaeger', None, False))
+    return sources
 
+
+def collect(args, trees):
+    label_regex = re.compile(args.label_regex) if args.label_regex else None
     records, failures = [], []
     unit_names = Counter()
     seen_units = set()
-    for fallback, paths, explicit in sources:
-        stream = (fetch_jaeger(args.jaeger, args.service, args.operation, args.lookback, args.limit) if paths is None
-                  else (s for p in paths for s in read_file(p, args.link_relation_attr)))
+    for fallback, paths, explicit in input_sources(args):
         n_spans = n_traces = units = 0
-        for trace_id, spans_by_id, count in grouped_traces(stream):
+        for count, candidates in input_traces(args, paths):
             n_spans += count
             n_traces += 1
-            spans = spans_by_id.values()
-            children = defaultdict(list)
-            for s in spans:
-                children[s['parent']].append(s)
-            roots = ([s for s in spans if s['name'] == args.unit] if args.unit
-                     else [s for s in spans if not s['parent'] or s['parent'] not in spans_by_id])
-            for root in roots:
-                rec = analyze_unit(root, children, args.flow_attr, args.parent_relation_attr)
-                context, ancestor = [root], spans_by_id.get(root['parent'])
-                visited = {root['id']}
-                while ancestor and ancestor['id'] not in visited:
-                    visited.add(ancestor['id'])
-                    context.append(ancestor)
-                    ancestor = spans_by_id.get(ancestor['parent'])
-                context.extend(s for s in rec['spans'] if s['id'] != root['id'])
+            for root, rec, context in candidates:
+                trace_id = root['trace']
                 text = first_attr(context, args.text_attr) if args.text_attr else None
                 text = text if isinstance(text, str) else ''
                 label_value = first_attr(context, args.label_attr) if args.label_attr else None
@@ -360,9 +422,8 @@ def collect(args, trees):
                         'sampled': root['attrs'].get('profile.kind') == 'sampled_cpu',
                         'trace': trace_id, 'span': root['id'], 'fp': fp}
                 if root['error']:
-                    failures.append(dict(base, reason=failure_reason(failure_detail(rec['spans'], root))))
+                    failures.append(dict(base, reason=rec['reason']))
                     continue
-                del rec['spans']
                 tree = rec.pop('tree')
                 # Only flow starts need a global pass for lane assignment.
                 rec['flows'] = [(i, name, start, dur) for i, (name, parent, start, dur, flags) in enumerate(tree)
@@ -435,15 +496,18 @@ def write_bundle(args, unit, records, failures, runs, store):
     unknown = sorted(set(labels) - set(runs))
     if unknown:
         sys.exit(f"--run-label for no input: {', '.join(unknown)} (inputs: {', '.join(runs)})")
-    run_rows = []
-    for name in runs:
-        mine = [u for u in units if u['ds'] == name]
-        if mine:
-            run_rows.append({'id': name, 'label': labels.get(name, ''), 'at': min(u['at'] for u in mine), 'units': len(mine)})
+    starts = {}
+    counts = Counter()
+    for u in units:
+        name, at = u['ds'], u['at']
+        starts[name] = min(at, starts.get(name, at))
+        counts[name] += 1
+    run_rows = [{'id': name, 'label': labels.get(name, ''), 'at': starts[name], 'units': counts[name]}
+                for name in runs if name in counts]
     meta = {
         'title': args.title or unit, 'unit': unit, 'generated': time.strftime('%Y-%m-%d %H:%M'),
         'units': PAGE_UNITS, 'chunk': CHUNK, 'epoch_ms': epoch // 1000000, 'jaeger': args.jaeger_link or (args.jaeger if args.jaeger else ''),
-        'datasets': sorted(Counter(r['dataset'] for r in records).items()),
+        'datasets': sorted(counts.items()),
         'left': args.left.split(',') if args.left else [], 'right': args.right.split(',') if args.right else [],
         'with_text': bool(args.with_text),
         'sampled_cpu': all(r.get('sampled', False) for r in records),

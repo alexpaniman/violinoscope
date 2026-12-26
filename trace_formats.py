@@ -1,4 +1,5 @@
 """Adapters for local profilers. Timestamps returned here are integer nanoseconds."""
+from array import array
 from collections import defaultdict
 from decimal import Decimal
 import hashlib
@@ -73,7 +74,7 @@ def chrome_spans(document, source=''):
             parents.append((ident,b,enclosing_begin))
 
 
-def perf_spans(lines, source=''):
+def perf_profiles(lines, source=''):
     """Read perf script -F comm,pid,tid,time,period,event,ip,sym,dso.
 
     Each thread is a sampled CPU-time unit. Periods, not wall-clock gaps, determine
@@ -81,7 +82,13 @@ def perf_spans(lines, source=''):
     """
     header = re.compile(r'^\s*(.*?)\s+(\d+)(?:/|\s+)(\d+)\s+([\d.]+):\s+(\d+)\s+([^\s]+):\s*(.*)$')
     frame = re.compile(r'^\s*([0-9a-fA-F]+)\s+(.+)\s+\((.*)\)\s*$')
-    threads = defaultdict(list)
+    suffix = re.compile(r'\+0x[0-9a-fA-F]+(?:/0x[0-9a-fA-F]+)?$')
+    threads, symbols = defaultdict(list), {}
+
+    def frame_id(match):
+        name = suffix.sub('', match.group(2))
+        return symbols.setdefault(name, len(symbols))
+
     current = None
     for number,line in enumerate(lines,1):
         match = header.match(line)
@@ -89,40 +96,77 @@ def perf_spans(lines, source=''):
             comm,pid,tid,time,period,event,tail = match.groups()
             if event.split(':')[0] not in ('cpu-clock','task-clock'):
                 raise ValueError(f'{source}:{number}: perf needs cpu-clock or task-clock samples, not {event}')
-            current = [int(Decimal(time)*10**9),int(period),[],comm]
+            # Threads can interleave and samples can arrive out of order.
+            # Keep one copy of each symbol and four bytes per frame.
+            current = [int(Decimal(time)*10**9),int(period),array('I'),comm]
             threads[pid,tid].append(current)
             if tail.strip():
                 match = frame.match(tail)
-                if match: current[2].append(match.group(2))
+                if match: current[2].append(frame_id(match))
         elif line.strip() and not line.lstrip().startswith('#'):
             match = frame.match(line)
             if current is None or not match:
                 raise ValueError(f'{source}:{number}: unrecognized perf script line')
-            current[2].append(match.group(2))
+            current[2].append(frame_id(match))
     if not threads:
         raise ValueError('No perf samples found')
-    for (pid,tid),samples in threads.items():
+    names = list(symbols)
+    del symbols
+    multiple = len(threads)>1
+    for pid,tid in list(threads):
+        samples = threads.pop((pid,tid))
         trace = hashlib.sha256(f'{source}:{pid}:{tid}'.encode()).hexdigest()[:32]
         samples.sort(key=lambda s:s[0])
-        spans, active, time = [], [], samples[0][0]
+        start = samples[0][0]
         label = Path(source).name.removesuffix('.gz').removesuffix('.perf.txt') if source else samples[0][3]
-        if len(threads) > 1 or not source:
+        if multiple or not source:
             label += f' ({pid}/{tid})'
         attrs = {'trace.format':'perf', 'profile.kind':'sampled_cpu', 'job.name':label}
-        root = {'trace':trace,'id':'0000000000000001','parent':'','name':'Sampled CPU',
-                'start':time,'end':time,'attrs':attrs,'error':False,'message':'','links':[]}
-        for _,period,frames,_ in samples:
-            # perf writes leaf first. Symbol offsets are samples of the same function.
-            path = [re.sub(r'\+0x[0-9a-fA-F]+(?:/0x[0-9a-fA-F]+)?$', '', s) for s in reversed(frames)] or ['[unknown]']
-            common = 0
-            while common < min(len(active),len(path)) and active[common]['name'] == path[common]: common += 1
-            active = active[:common]
-            for name in path[common:]:
-                span = {**root,'attrs':{},'id':f'{len(spans)+2:016x}', 'parent':active[-1]['id'] if active else root['id'],
-                        'name':name,'start':time,'end':time}
-                spans.append(span); active.append(span)
-            time += period
-            for span in active: span['end'] = time
-        root['end'] = time
-        yield root
-        yield from spans
+        rows = perf_rows(samples, names)
+        del samples
+        root = {'trace':trace,'id':'0000000000000001','parent':'','name':rows[0][0],
+                'start':start,'end':start+rows[0][3],'attrs':attrs,'error':False,'message':'','links':[]}
+        yield root, rows
+        del rows
+
+
+def perf_rows(samples, names):
+    """Parent-first calls as (symbol, parent row, relative start ns, duration ns)."""
+    rows, active = [None], []
+    elapsed = 0
+
+    def close(depth):
+        while len(active) > depth:
+            i = active.pop()
+            name, parent, start = rows[i]
+            rows[i] = name, parent, start, elapsed-start
+
+    for _, period, frames, _ in samples:
+        # perf writes leaf first. Hold common callers open between samples.
+        path = [names[i] for i in reversed(frames)] or ['[unknown]']
+        common = 0
+        limit = min(len(active), len(path))
+        while common < limit and rows[active[common]][0] == path[common]:
+            common += 1
+        close(common)
+        for name in path[common:]:
+            rows.append((name, active[-1] if active else 0, elapsed))
+            active.append(len(rows)-1)
+        elapsed += period
+    close(0)
+    rows[0] = 'Sampled CPU', -1, 0, elapsed
+    return rows
+
+
+def profile_spans(root, rows):
+    """Expose the compact profile as spans for mixed inputs and named subunits."""
+    yield root
+    for i in range(1, len(rows)):
+        name, parent, start, duration = rows[i]
+        yield {**root, 'attrs':{}, 'id':f'{i+1:016x}', 'parent':f'{parent+1:016x}',
+               'name':name, 'start':root['start']+start, 'end':root['start']+start+duration}
+
+
+def perf_spans(lines, source=''):
+    for root, rows in perf_profiles(lines, source):
+        yield from profile_spans(root, rows)

@@ -4,11 +4,12 @@ from pathlib import Path
 import random
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from trace_formats import chrome_spans, perf_spans
-from violinoscope import read_file
+from violinoscope import input_traces, read_file, trace_units
 
 
 class Formats(unittest.TestCase):
@@ -149,6 +150,49 @@ clang++ 100/102 2.500000: 500000 task-clock:u:
             list(perf_spans(['clang 1/1 1.000: 123 cycles:u:']))
         with self.assertRaisesRegex(ValueError,'unrecognized'):
             list(perf_spans(['unrecognized input']))
+
+    def test_interleaved_perf_threads_preserve_clocks_and_call_order(self):
+        samples = '''cxx 1/7 2.003: 1503 cpu-clock:u: a helper+0x12/0x48 (/bin)
+            b entry+0x4 (/bin)
+cxx 1/8 3.000: 1100 task-clock:u:
+cxx 1/7 2.001: 1023 cpu-clock:u:
+            a helper+0x9 (/bin)
+            b entry+0x5 (/bin)
+cxx 1/7 2.002: 514 cpu-clock:u: b entry (/bin)
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'calls.perf.txt.gz')
+            with gzip.open(path, 'wt') as stream:
+                stream.write(samples)
+            spans = list(read_file(path))
+            self.assertEqual([s['name'] for s in spans],
+                             ['Sampled CPU', 'entry', 'helper', 'helper', 'Sampled CPU', '[unknown]'])
+            self.assertEqual(spans[0]['attrs']['job.name'], 'calls (1/7)')
+            self.assertEqual(spans[0]['start'], 2001000000)
+            self.assertEqual(spans[1]['end']-spans[1]['start'], 3040)
+            self.assertEqual(spans[3]['start']-spans[2]['end'], 514)
+            for unit in (None, 'Sampled CPU', 'helper'):
+                args = SimpleNamespace(unit=unit, flow_attr='span.flow',
+                                       parent_relation_attr='parent.relation', link_relation_attr='link.relation')
+                actual = [v for count, batch in input_traces(args, [path]) for v in batch]
+                expected = []
+                for trace in (spans[:4],spans[4:]):
+                    expected.extend(trace_units(args, {s['id']:s for s in trace}))
+                self.assertEqual(len(actual), 2)
+                for (root,rec,context), (original,reference,_) in zip(actual,expected):
+                    self.assertEqual(root, original)
+                    for attr in ('start_ns','total_ms','tree','links'):
+                        self.assertEqual(rec[attr], reference[attr])
+                    self.assertEqual(context[0], root)
+
+    def test_perf_symbols_can_share_the_unit_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'nested.perf'
+            path.write_text('cxx 3/7 0.003: 1000 cpu-clock:u: a Sampled CPU (/bin)\n')
+            args = SimpleNamespace(unit='Sampled CPU', flow_attr='span.flow',
+                                   parent_relation_attr='parent.relation')
+            sizes = [len(rec['tree']) for _, batch in input_traces(args,[str(path)]) for _,rec,_ in batch]
+            self.assertEqual(sizes,[2,1])
 
 
 if __name__ == '__main__':
