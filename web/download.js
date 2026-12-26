@@ -88,8 +88,9 @@
   // The layers use screen coordinates. Reserve the measured legend height
   // before clipping the plot so wrapped names stay above the data.
   async function picture(downloadFile = false) {
+    if (X.viewLoader.busy && !await X.viewLoader.pending) return;
     const G = X.violins.G;
-    if (!G || !X.layout.ready) return;
+    if (!G || !X.layout.ready || X.S.view!=='violins') return;
     const box=$('violins').getBoundingClientRect(), T=X.T, k=3;
     const top=X.contentTop()-4, W=Math.round(X.violins.zoomed ? box.width : Math.min(box.width,G.END+52));
     const stat=$('v-stat').selectedOptions[0].text, scale=$('v-scale').selectedOptions[0].text;
@@ -105,6 +106,9 @@
     X.violins.finishDots();
     const layers = ['v-under', 'v-dots', 'v-over', 'v-heat'].map((id) => $(id));
     const images = await Promise.all(layers.map((el) => (el.tagName.toLowerCase() === 'svg' ? svgImage(el) : null)));
+    if (X.viewLoader.busy || X.S.view!=='violins' || G!==X.violins.G) {
+      X.toast('The chart changed. Try saving again.');return;
+    }
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, HEAD, W, H - HEAD);

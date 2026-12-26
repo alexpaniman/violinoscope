@@ -10,20 +10,24 @@
   function reset() {
     if (!active) return;
     active.view.removeAttribute('aria-busy');
+    active.view.removeAttribute('data-refresh');
     active.view.inert=false;
     panel.hidden=true;
     active=null;
   }
   function failed(job,error) {
     if (active!==job) return;
+    job.view.removeAttribute('data-refresh');
+    job.view.inert=true;
     message.textContent='Could not prepare this view. '+error.message;
     retry.hidden=false;
   }
-  function begin(view,key) {
+  function begin(view,key,{refresh=false,interactive=false}={}) {
     reset();
     active={key,view};
     view.setAttribute('aria-busy','true');
-    view.inert=true;
+    view.toggleAttribute('data-refresh',refresh);
+    view.inert=!interactive;
     panel.hidden=false;
     retry.hidden=true;
   }
@@ -43,13 +47,16 @@
   async function resume(job,steps,first) {
     try { await X.tasks.prepare(steps,()=>active!==job,first); }
     catch (error) { failed(job,error);return; }
-    if (active===job) {reset();X.render();}
+    if (active===job) {reset();X.render();return true;}
   }
   function request() {
-    if (S.view==='violins' && X.layout.ready && !X.violins.G) return {
-      key:X.distributionKey(S.mode,S.linear), steps:()=>X.prepareSteps(S.mode,S.linear),
-      label:'Building violins…'
-    };
+    if (S.view==='violins' && X.layout.ready) {
+      const task=X.distributionRequest(S.mode,S.linear);
+      if (!task) return;
+      const previous=X.violins.G?.p;
+      return {...task,label:previous ? 'Updating violins…' : 'Building violins…',
+        refresh:!!previous,interactive:previous?.measuredKey===task.measuredKey};
+    }
     if (S.view==='flame' && S.flame==='time') return {
       key:X.nav.model(),steps:()=>X.flame.timelineSteps(),label:'Preparing the time chart…'
     };
@@ -80,11 +87,11 @@
     try { first=X.tasks.batch(steps); }
     catch (error) { first={error}; }
     if (first.done) return;
-    begin(view,key);
+    begin(view,key,job);
     if (first.error) {failed(active,first.error);return;}
     message.textContent=label;
-    resume(active,steps,first);
+    active.pending=resume(active,steps,first);
   }
   retry.onclick=()=>{reset();X.render();};
-  X.viewLoader={refresh,get busy(){return !!active;}};
+  X.viewLoader={refresh,get busy(){return !!active;},get pending(){return active?.pending;}};
 })();

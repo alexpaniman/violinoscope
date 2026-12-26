@@ -71,12 +71,16 @@
     return {fwd,lo:linear ? lo : Math.log10(lo || floor),hi:fwd(hi),ticks};
   }
 
-  function axis(cols,units,mode,linear,measured,scenario) {
+  function* axisSteps(cols,units,mode,linear,measured,scenario) {
+    let visited=0;
     if (mode!=='ms') {
       let top=1;
       for (let c=0;c<cols.length;c++) {
         if (mode==='share' && !cols[c].async) continue;
-        for (const i of units) top=Math.max(top,measured(i,c) || 0,scenario?.(i,c) || 0);
+        for (const i of units) {
+          if (!(++visited&65535)) yield;
+          top=Math.max(top,measured(i,c) || 0,scenario?.(i,c) || 0);
+        }
       }
       return shareScale(top,linear);
     }
@@ -94,15 +98,20 @@
       }
     }
     for (let c=0;c<cols.length;c++) for (const i of units) {
+      if (!(++visited&65535)) yield;
       observe(measured(i,c));
       if (scenario) observe(scenario(i,c));
     }
     if (times?.length) {
       // Select only the two ranks needed for the cutoff. Count clipped
       // values against the actual padded axis, including simulated values.
-      const cut=R.quantile(X.rows.ordered(times,(a,b)=>a-b),.998);
+      const rank=Math.floor((times.length-1)*.998);
+      const cut=R.quantile(yield* X.rows.orderedSteps(times,(a,b)=>a-b,rank,rank+2),.998);
       if (cut>0) top=cut;
-      for (const v of times) if (v>top*1.04) above++;
+      for (const v of times) {
+        if (!(++visited&65535)) yield;
+        if (v>top*1.04) above++;
+      }
     }
     return {...timeScale(linear,fixed,bottom,top || 1),above,below};
   }
@@ -202,15 +211,20 @@
   };
 
   const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
-  X.distributionKey = (mode, linear) => [mode, linear, S.axisMs, X.layout.version, X.viewKey(), X.scenarioKey()].join('|');
-  X.prepareSteps = function* (mode, linear) {
-    const key = X.distributionKey(mode, linear);
+  // Only a scenario edit preserves the measured series while preparing
+  // a different distribution. The view can keep its factor input active.
+  function signature(mode,linear) {
+    const vk=X.viewKey(), scenarioKey=X.scenarioKey();
+    const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk]);
+    return {mode,linear,vk,scenarioKey,measuredKey,key:measuredKey+'|'+scenarioKey};
+  }
+  function* prepareSteps({mode,linear,vk,scenarioKey,measuredKey,key}) {
     if (prepared.has(key)) return prepared.get(key);
-    const view = X.unitsInView(true), vk = X.viewKey();
+    const view = X.unitsInView(true);
     const cols = X.columnsFor();
     const value = X.valueFn(cols, mode, true);
     const scenario = proj ? X.valueFn(cols, mode, false) : null;
-    const scale=axis(cols,view.units,mode,linear,value,scenario);
+    const scale=yield* axisSteps(cols,view.units,mode,linear,value,scenario);
     const markers = [...view.markers].map(([g, units]) => ({ units, key: `dataset:${g}` }));
     // Columns kept between layouts, by what each is made of, the measure, the scale and what is in view; with a
     // what-if, each column's projected time depends on the others, so only within one layout.
@@ -218,7 +232,7 @@
       const id=col.parent;
       return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
     }) : [];
-    const projectedKey = proj ? `${X.scenarioKey()}|${X.layout.version}` : '';
+    const projectedKey = proj ? `${scenarioKey}|${X.layout.version}` : '';
     const keyOf = (prefix) => (c) => `${prefix}|${cols[c].root ? 'root' : X.layout.sig(cols[c].id)}|${parentKeys[c] || ''}|${mode}|${linear}|${vk}|${scale.lo}|${scale.hi}|${prefix === 'm' ? '' : projectedKey}`;
     const spec = {
       columns: cols, value, scale, left: view.left, right: view.right, markers, cache: colCache, colKey: keyOf('m'),
@@ -228,7 +242,8 @@
     const outlines = [];
     for (const [id, units] of view.outlines) {
       const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
-      const columns = cols.map((_,c) => {
+      const columns = [];
+      for (let c=0;c<cols.length;c++) {
         const key = JSON.stringify([id,keyOf("outline")(c)]);
         function series(read) {
           const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
@@ -241,18 +256,23 @@
         const measured = outlineCache.get(key), changed = scenario && series(scenario);
         const different = changed && (changed.values.length !== measured.values.length ||
           changed.values.some((v,i) => v !== measured.values[i]));
-        return {measured, simulated:different ? changed : null};
-      });
+        columns.push({measured, simulated:different ? changed : null});
+        yield;
+      }
       outlines.push({id, columns});
-      yield;
     }
     const strips=cols.map(col=>strip(col,vk));
-    const P = {key, cols, scale, model, simulated, outlines, strips, view, vk, mode};
+    const P = {key, measuredKey, cols, scale, model, simulated, outlines, strips, view, vk, mode};
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
     prepared.set(key, P);
     return P;
+  }
+  X.distributionRequest=(mode,linear)=>{
+    const spec=signature(mode,linear);
+    if (prepared.has(spec.key)) return;
+    return {key:spec.key,measuredKey:spec.measuredKey,steps:()=>prepareSteps(spec)};
   };
-  X.prepare=(mode,linear)=>X.tasks.finish(X.prepareSteps(mode,linear));
+  X.prepare=(mode,linear)=>X.tasks.finish(prepareSteps(signature(mode,linear)));
   let measuredLayout;
   X.forgetPrepared = () => {
     prepared.clear();

@@ -76,6 +76,25 @@ async def point_layers(page):
     }""")
     assert results == dict(reused=True, disabled=True, atExport=[10, 30, 50], after=[10, 30, 50],
                            stale=0, all=[10, 30, 50, 100, 160]), results
+    # A range that changes the measured points must block stale clicks.
+    # Canceling a refresh back to a cached key must restore hit testing.
+    assert await page.evaluate("""async()=>{
+      const {batch}=TX.tasks, resume=TX.yieldTask, waiting=[];
+      const view=document.querySelector('#violins'), original=TX.violins.G;
+      TX.tasks.batch=()=>({done:false});
+      TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
+      try {
+        TX.setRange([31,105]);
+        if (!view.inert || !TX.viewLoader.busy || TX.violins.G!==original) return false;
+        TX.setRange(null);
+        if (view.inert || TX.viewLoader.busy) return false;
+      } finally {
+        TX.tasks.batch=batch;TX.yieldTask=resume;
+        for (const resolve of waiting) resolve();
+        await resume();
+      }
+      return TX.violins.G.p===original.p && TX.violins.G.pts===original.pts;
+    }""")
 
 
 async def phase_details(page):

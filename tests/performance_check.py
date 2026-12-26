@@ -96,6 +96,8 @@ async def main():
           TX.go('violins');
           return out;
         }''', args.stress)
+        await page.wait_for_function('''!TX.viewLoader?.busy && TX.violins.G &&
+            TX.violins.G.pts.length===TX.violins.G.n''')
         await page.evaluate('''()=>{
           window.dragCosts=[];const move=TX.violins.move;
           TX.violins.move=(...args)=>{const start=performance.now();const result=move(...args);dragCosts.push(performance.now()-start);return result;};

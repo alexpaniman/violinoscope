@@ -152,7 +152,11 @@
   }
 
   function render(opts) {
-    if (X.viewLoader.busy) return;
+    if (X.viewLoader.busy) {
+      if (!root.inert) placePills();
+      else if (pendingDots) {pendingDots=null;lastKey=null;}
+      return;
+    }
     const W = root.clientWidth, H = root.clientHeight, T = X.T;
     if (!W || !H) return;
     const header=X.contentTop(), TOP=header+(H-header<490 ? FACTOR_SPACE : 43);
@@ -425,21 +429,21 @@
     const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
       G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
       G.layoutVersion===X.layout.version && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
-    const cold=!G, deferDots=!!G && (!!pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
+    const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     G = { W, H, header, theme:T, linear:S.linear, bands, controls, n, two, colW, xOf, ends, nodeY, depth, plusX, layoutVersion: X.layout.version, V, TR, TL, MD, yOfU, p, pts:reuse ? G.pts : [], half, labelY, lens, END, deg, pad: { x: AX, y: V.y0 - 6, w: END - AX, h: vH + 12 } };
     if (!reuse) {
       const job=pendingDots=drawDots();
-      if (cold) {
+      if (deferDots) {
+        $('v-dots').hidden = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
+      } else {
         const first=X.tasks.batch(job);
         if (first.done) pendingDots=null;
         else {
           $('v-dots').hidden=true;
           paintDots(job,first);
         }
-      } else if (deferDots) {
-        $('v-dots').hidden = true;
-        requestAnimationFrame(() => requestAnimationFrame(() => paintDots(job)));
-      } else finishDots();
+      }
     }
     placeLayers();
     placed=true;
@@ -1176,6 +1180,13 @@
 
   // The dots drawn again now, for a picture taken in the same moment: the GPU keeps no frame once shown.
   const redrawDots = () => { if (settle) rezoom(); else points.redraw(); };
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, get zoomed() { return Z.z > 1; }, get G() { return G; }, invalidate() { cancelDetails();lastKey = null; },
+  function invalidate() {
+    cancelDetails();
+    lastKey=null;
+    // A rules update can replace the columns while this view is hidden.
+    // Stop reading strips from the previous layout even without a render.
+    if (G && G.layoutVersion!==X.layout.version) pendingDots=null;
+  }
+  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit, nameAt, flash, redrawDots, invalidate, get zoomed() { return Z.z > 1; }, get G() { return G; },
     closeMenu, get menuOpen() { return menuId !== null; } };
 })();

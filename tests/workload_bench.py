@@ -104,14 +104,14 @@ probe.arm=([type,settleOn,label])=>{
         if (!settleOn) { clearTimeout(timer); resolve({first}); return; }
         function settle() {
           const g=TX.violins.G;
-          if (settleOn==='view' && TX.viewLoader?.busy && !document.querySelector('#view-loading button').hidden) {
+          if ((settleOn==='view' || settleOn==='dots') && TX.viewLoader?.busy && !document.querySelector('#view-loading button').hidden) {
             reject(Error(document.querySelector('#view-loading').innerText));return;
           }
           const waiting=settleOn==='picker' ? TX.edit.preparing :
             settleOn==='duration' ? TX.range.preparing :
             settleOn==='view' ? TX.viewLoader?.busy :
             settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
-            TX.layouts.suggesting || TX.edit.adding || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
+            TX.layouts.suggesting || TX.edit.adding || TX.viewLoader?.busy || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
             requestAnimationFrame(settle);
             return;
@@ -163,7 +163,7 @@ async def exercise(page, args):
     streams = []
     chosen = []
     settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup',
-              'filterDuration': 'dots', 'clearDuration': 'dots',
+              'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
               'applyFilter': 'setup', 'openProfile': 'view', 'openComparison': 'view',
               'openTimeline': 'view', 'openSpans': 'view', 'openDuration': 'duration'}
@@ -267,9 +267,9 @@ async def exercise(page, args):
         await click('openWhatIf', '#v-whatif')
         await page.locator('#v-factor-menu input').fill('0.5')
         await perform('setWhatIf', 'keydown', page.keyboard.press, 'Enter')
-        assert await page.evaluate('TX.scenarioOn()')
+        assert await page.evaluate('TX.scenarioOn() && !!TX.violins.G.p.simulated')
         await perform('undoWhatIf', 'keydown', page.keyboard.press, 'Control+z')
-        assert await page.evaluate('!TX.scenarioOn()')
+        assert await page.evaluate('!TX.scenarioOn() && !TX.violins.G.p.simulated')
         await click('openDuration', '#range-chip')
         assert await page.locator('#range-svg .band-label').count() > 0
         cutoff = await page.evaluate("""()=>{

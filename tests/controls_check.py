@@ -70,6 +70,28 @@ async def main():
             await page.evaluate("TX.setFactor('parse',.5)")
             await page.locator('#v-factors button').first.click()
             field = page.get_by_role('textbox',name='Factor')
+            # Hold two projected distributions. The user can keep typing
+            # and the last request wins even if the older one finishes last.
+            await page.evaluate("""()=>{
+              const {batch}=TX.tasks, resume=TX.yieldTask, waiting=[];
+              TX.tasks.batch=()=>({done:false});
+              TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
+              window.finishFactors=async()=>{
+                TX.tasks.batch=batch; TX.yieldTask=resume;
+                const current=TX.viewLoader.pending, count=waiting.length;
+                while (waiting.length) {waiting.pop()();await resume();}
+                await current;
+                return count;
+              };
+            }""")
+            for value in ('.37','.62'):
+                await page.evaluate("value=>TX.setFactor('parse',Number(value))",value)
+                assert await field.evaluate('el=>el===document.activeElement && !el.closest("[inert]")')
+                assert float(await field.input_value())==float(value)
+                assert await page.evaluate('TX.viewLoader.busy')
+            assert await page.evaluate('finishFactors()')==2
+            assert await page.evaluate('!TX.viewLoader.busy && TX.violins.G.p===TX.prepare(TX.S.mode,TX.S.linear)')
+            assert await field.evaluate('el=>el===document.activeElement')
             await field.fill('invalid');await field.press('Enter')
             assert await field.is_visible()
             await field.fill('0');await field.press('Enter')
