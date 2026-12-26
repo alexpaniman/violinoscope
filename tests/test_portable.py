@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import layouts
 import violinoscope
+from tools.write_page import read_report, refresh
 from trace_store import grouped_traces
 
 
@@ -134,6 +135,28 @@ class Portable(unittest.TestCase):
             violinoscope.write_page(self.folder)
         self.assertEqual(target.read_text(), 'old report')
         self.assertEqual(set(self.folder.iterdir()), {data, target})
+
+    def test_refresh_portable_report_from_its_recording(self):
+        source = self.folder / 'sample.html'
+        (self.folder / 'trace.json').write_text(json.dumps(self.doc))
+        title = 'Trace </script> / α'
+        result = self.run_cli('trace.json', '--title', title, '-o', 'sample.html')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        original = source.read_text()
+        source.write_text(original.replace('</head>', '<script data-v="old">obsolete()</script></head>', 1))
+        refresh(source, source)
+        self.assertEqual(source.read_text(), original)
+        chunks = []
+        summary, layout = read_report(source, chunks.append)
+        self.assertEqual(summary['meta']['title'], title)
+        self.assertIsNone(layout)
+        self.assertEqual(chunks[0]['names'], ['Request'])
+        # A partial upload cannot replace the original on refresh.
+        bad = self.folder / 'incomplete.html'
+        bad.write_text(original.split('data-chunk="0"')[0])
+        with self.assertRaises(ValueError):
+            refresh(bad, source)
+        self.assertEqual(source.read_text(), original)
 
     def test_large_collector_batches_and_legacy_cycles(self):
         large = {**self.root, 'attributes':[{'key':'large','value':{'stringValue':'x'*100000}}]}

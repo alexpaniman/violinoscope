@@ -482,13 +482,18 @@ def write_bundle(args, unit, records, failures, runs, store):
                 rows += [chunk_index[name], parent, start, dur, flags | (lane_of.get((i, row), 0) << 10)]
             index = timeline_index(tree, units[i]['ms'], track_ids, lane_of, i)
             trees.append({'rows': rows, 'timeline': index, 'links': links, 'text': r.get('text', '')})
-        with open(os.path.join(out, 'data', f'trees-{k // CHUNK:04d}.js'), 'w') as f:
-            f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k // CHUNK}]=')
-            f.write(json.dumps({'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees}, separators=(',', ':')))
-            f.write(';\n')
+        write_chunk(Path(out) / 'data', {'chunk': k // CHUNK, 'names': chunk_names, 'trees': trees})
 
     write_page(out, split_data=args.split_data, output=getattr(args, 'html_output', None))
     print(f"{len(records)} units of {unit}, {len(failures)} failed -> {getattr(args, 'html_output', None) or out + '/index.html'}", file=sys.stderr)
+
+
+def write_chunk(data, chunk):
+    k = chunk['chunk']
+    with (data / f'trees-{k:04d}.js').open('w', encoding='utf-8') as f:
+        f.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k}]=')
+        f.write(json.dumps(chunk, separators=(',', ':')))
+        f.write(';\n')
 
 
 def embedded_chunks(data):

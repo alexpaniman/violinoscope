@@ -1,30 +1,19 @@
 #!/usr/bin/env python3
 """Make a repeatable scaling fixture from the bundled Clang sample, entirely offline."""
 import argparse
-import base64
-import gzip
-import json
 from pathlib import Path
-import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import violinoscope as viewer
+from tools.write_page import read_report
 
 
 def example(with_trees):
-    page = (ROOT / 'docs/clang.html').read_text()
-    summary, layout, chunks = None, None, {}
-    for attrs, body in re.findall(r'<script([^>]*)>(.*?)</script>', page, re.S):
-        if not attrs and body.strip().startswith('window.EXPLORER_SUMMARY='):
-            summary = json.loads(body.split('=', 1)[1].strip().rstrip(';'))
-        elif not attrs and body.strip().startswith('window.EXPLORER_LAYOUT='):
-            layout = json.loads(body.split('=', 1)[1].strip().rstrip(';'))
-        elif with_trees and 'data-chunk=' in attrs:
-            number = int(re.search(r'data-chunk="(\d+)"', attrs)[1])
-            chunks[number] = json.loads(gzip.decompress(base64.b64decode(body)))
-    if not summary or not layout or (with_trees and not chunks):
+    chunks = []
+    summary, layout = read_report(ROOT / 'docs/clang.html', chunks.append if with_trees else None)
+    if not layout or (with_trees and not chunks):
         raise ValueError('Expected the self-contained Clang example')
     return summary, layout, chunks
 
@@ -34,8 +23,7 @@ def clang_data():
     # Unify the per-chunk dictionaries so the same immutable trees can be
     # reused across output chunk boundaries without copying all their rows.
     names, trees = {}, []
-    for k in range(len(chunks)):
-        chunk = chunks[k]
+    for chunk in chunks:
         lookup = [names.setdefault(name, len(names)) for name in chunk['names']]
         for tree in chunk['trees']:
             rows = tree['rows']
@@ -65,21 +53,11 @@ def sample_tree(tree, stride):
     return {'rows': result, 'links': [], 'text': tree.get('text', '')}
 
 
-def write_chunk(data, k, names, trees):
-    payload = {'chunk': k, 'names': names, 'trees': trees}
-    with (data / f'trees-{k:04d}.js').open('w') as stream:
-        stream.write(f'(window.EXPLORER_CHUNKS = window.EXPLORER_CHUNKS || {{}})[{k}]=')
-        stream.write(json.dumps(payload, separators=(',', ':')))
-        stream.write(';\n')
-
-
-
 def finish(out, summary, layout):
     data = out / 'data'
     viewer.write_js(data / 'summary.js', 'EXPLORER_SUMMARY', summary)
     viewer.write_js(data / 'layout.js', 'EXPLORER_LAYOUT', layout)
     viewer.write_page(out)
-
 
 
 def build(out, copies, unique_every=0, stride=1):
@@ -115,7 +93,7 @@ def build(out, copies, unique_every=0, stride=1):
                     rows[5*r] = len(chunk_names)
                     chunk_names.append(f'{name} · {k*size+j}/{r}')
                 trees[j] = {**tree, 'rows': rows}
-        write_chunk(data, k, chunk_names, trees)
+        viewer.write_chunk(data, {'chunk': k, 'names': chunk_names, 'trees': trees})
         trees.clear()
 
     for copy in range(copies):
@@ -147,7 +125,7 @@ def build_stacks(out, units, stacks):
     meta = summary['meta']
     counts = [('A', (units+1)//2), ('B', units//2)]
     meta.update(sampled_cpu=True, unit=unit, title='Synthetic nested stacks', datasets=counts,
-                left=['A'], right=['B'], runs=[dict(id=k, label='', at=0, units=n) for k,n in counts])
+                left=['A'], right=['B'], runs=[dict(id=k, label='', at=0, units=n) for k, n in counts])
     summary['units'] = []
     data = out / 'data'
     data.mkdir(exist_ok=True, parents=True)
@@ -207,7 +185,7 @@ def build_stacks(out, units, stacks):
         summary['units'].append(dict(ds=group, g=group, t=f'{i+1:032x}', l=f'worker #{i//2}',
                                      fp='', ms=t/1000, k=k, at=i*53, cpu=None))
         if len(trees) == meta['chunk'] or i == units-1:
-            write_chunk(data, k, list(names), trees)
+            viewer.write_chunk(data, {'chunk': k, 'names': list(names), 'trees': trees})
             names, trees = {unit: 0}, []
     finish(out, summary, layout)
     print(f"{units:,} units, {spans:,} spans, {stacks:,} stacks in {out / 'index.html'}")
