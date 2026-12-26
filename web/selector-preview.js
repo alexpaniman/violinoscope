@@ -58,7 +58,7 @@
       const inParent = owner=>parentNodes.has(owner);
       const baseTotal = !simple ? baseOwners.reduce((sum,owner,p)=>sum+(inParent(owner)?weights[p]:0),0) : 0;
       // Reuse one isolated trial tree. Each preview changes only its new leaf's name.
-      const trial = simple ? null : new V.Tree(tree.unit, paths, tree.state);
+      const trial = simple ? null : new V.Tree(tree.unit,index.containment,tree.state);
       const scratch = simple ? null : {owners:current.owners.slice(),selected:current.selected.slice(),guards:current.guards.slice(),touched:[]};
       // The flat, all-name preview is also used by report scripts. When
       // hundreds of thousands of names occur on just one terminal path,
@@ -82,7 +82,7 @@
         if (r.path<0 || r.independent || paths[r.path].kids.length) return;
         // A new group base can enter from outside the group. A descendant
         // of a base must already be inside it. All existing bases are stable.
-        const enters=!topGroup || inParent(current.owners[r.id]) || !bases.some(base=>tree.contains.has(base,name));
+        const enters=!topGroup || inParent(current.owners[r.id]) || !bases.some(base=>tree.containment.has(base,name));
         if (!enters) return {sum:0,total:baseTotal,counted:false};
         scores ||= patterns.leafTotals(current,[
           p=>weights[p],
@@ -97,14 +97,14 @@
         if (simple) {
           const sum=previewSums.get(main).get(name)||0;
           const source=tree.get(scope)?.span;
-          if (sum || (source && tree.contains.has(source,name)))
+          if (sum || (source && tree.containment.has(source,name)))
             rows.push({id:V.pick(name),label:name===V.GAP?'Not covered by spans':name,share:unitTotal ? sum/unitTotal : 0,counted:false});
           continue;
         }
         const quick=direct && terminal(name);
         if (quick) {
           const {sum,total,counted}=quick, source=tree.get(scope)?.span;
-          if (sum || (source && tree.contains.has(source,name)))
+          if (sum || (source && tree.containment.has(source,name)))
             rows.push({id:V.pick(name),label:name,share:total ? sum/total : 0,counted});
           continue;
         }
@@ -138,7 +138,7 @@
             if(owner===id||inParent(owner))total+=weights[pattern];
           }
         const source = tree.get(scope)?.span;
-        if (!sum && !(source && tree.contains.has(source,name))) continue;
+        if (!sum && !(source && tree.containment.has(source,name))) continue;
         rows.push({
           id: V.pick(name),
           label: name === V.GAP ? 'Not covered by spans' : name,

@@ -86,6 +86,8 @@
       if(row && !pan?.moved) showPreview(Number(row.dataset.route));
     };
     menu.onchange = (e) => {
+      if (accepting) return;
+      menu.querySelector('.add-error').hidden=true;
       if (e.target.matches('[data-all]')) {
         for (const id of selectable) {
           if (e.target.checked) ticked.add(id);
@@ -115,6 +117,7 @@
       const slab=graph?.hitTarget(e);
       if (slab && e.altKey) {fitSlab(slab);return;}
       if (slab && slab.getAttribute('aria-disabled')!=='true') {
+        menu.querySelector('.add-error').hidden=true;
         const route=Number(slab.dataset.route);
         if (ticked.has(route)) ticked.delete(route); else ticked.add(route);
         syncSelection(true);
@@ -136,6 +139,7 @@
       }
       const tab = e.target.closest('[data-mode]');
       if (tab) {
+        menu.querySelector('.add-error').hidden=true;
         mode = tab.dataset.mode;
         ticked=mode==='hidden' ? hiddenPicks : spanPicks;
         if (mode!=='hidden') spanView=mode;
@@ -146,6 +150,21 @@
       }
       const action = e.target.closest('[data-do]')?.dataset.do;
       if (action==='close') {closeAdd(true);return;}
+      if (action==='clear') {
+        menu.querySelector('.add-error').hidden=true;
+        ticked.clear();
+        syncSelection(true);
+        menu.querySelector('[data-filter]').focus({preventScroll:true});
+        return;
+      }
+      if (action==='find-conflict') {
+        const search=menu.querySelector('[data-filter]');
+        search.value=e.target.closest('button').dataset.name;
+        search.dispatchEvent(new Event('input',{bubbles:true}));
+        search.focus({preventScroll:true});
+        search.select();
+        return;
+      }
       if (action==='add' || action==='one') accept(action==='one');
     };
     menu.onkeydown = (e) => {
@@ -164,7 +183,9 @@
     // Keep the picker intact until the edit succeeds. Suppress the layout
     // event's redundant render of a list that is about to be dismissed.
     const request=accepting={cancelled:false};
-    let status;
+    const warning=menu.querySelector('.add-error');
+    warning.hidden=true;
+    let status,focus;
     try {
       if (mode==='hidden') X.layout.add([...ticked],under);
       else {
@@ -179,17 +200,26 @@
           await work;
         }
       }
-      if (!request.cancelled) closeAdd();
+      if (!request.cancelled) {accepting=null;closeAdd();}
     } catch (error) {
-      X.toast(error.message);
+      if (request.cancelled) return;
+      // Changing scope can make two previously valid picks collide.
+      // Keep the selection and let the reader narrow it in place.
+      warning.hidden=false;
+      warning.firstElementChild.textContent=error.span ?
+        'Two phases would claim “'+error.span+'”. Uncheck a path or choose another parent.' : error.message;
+      const find=warning.querySelector('button');
+      find.hidden=!error.span;
+      if (error.span) {find.dataset.name=error.span;focus=find;}
     } finally {
       accepting=null;
       if (status && !menu.hidden) {
         status.remove();
         for (const child of menu.children) child.inert=false;
         renderList(false);
-        menu.querySelector('[data-do=add]')?.focus({preventScroll:true});
+        focus ||= menu.querySelector('[data-do=add]');
       }
+      focus?.focus({preventScroll:true});
     }
   }
   function openAdd(id, rect, what, ancestors = null) {
@@ -206,7 +236,9 @@
     mode = what === 'hidden' ? 'hidden' : spanView;
     ticked = mode==='hidden' ? hiddenPicks : spanPicks;
     menu.innerHTML =
-      '<div class="add-head"></div><div class="add-list"><div class="add-columns"></div><div class="add-rows"></div></div><div class="add-foot"></div>'+
+      '<div class="add-head"></div><div class="add-list"><div class="add-columns"></div><div class="add-rows"></div></div>'+
+      '<div class="add-error" hidden><span role="alert"></span><button type="button" class="text-btn small" data-do="find-conflict">Find paths</button></div>'+
+      '<div class="add-foot"></div>'+
       '<div class="add-progress add-status" role="status" hidden>Preparing call paths…</div>';
     at = {rect,trigger:document.activeElement};
     menu.hidden = false;
@@ -260,6 +292,8 @@
   }
   function closeAdd(restoreFocus=false) {
     if (menu.hidden) return false;
+    // The staged edit may still be iterating the checked paths.
+    cancelAdd();
     hover=null;
     preparing=null;
     // A search result can queue a native scroll just before Escape.
@@ -492,7 +526,8 @@
     if (changed) graph?.refresh();
     const foot=menu.querySelector('.add-foot');
     if (!foot.firstChild) foot.innerHTML='<label class="picker-all"><input type="checkbox" data-all>All shown</label>'+
-      '<span class="add-count" aria-live="polite"></span><button type="button" class="text-btn small" data-do="one">Group</button>'+
+      '<span class="add-count" aria-live="polite"></span><button type="button" class="quiet-btn small" data-do="clear" aria-label="Clear selection" title="Clear selection across searches and sides">'+X.icon('x',13)+'</button>'+
+      '<button type="button" class="text-btn small" data-do="one">Group</button>'+
       '<button type="button" class="text-btn small primary" data-do="add">Add</button>';
     for (const box of menu.querySelectorAll('[data-id]')) {
       const id=mode==='hidden' ? box.dataset.id : Number(box.closest('[data-route]').dataset.route);
@@ -507,6 +542,7 @@
     all.checked=picked>0 && picked===selectable.length;
     all.indeterminate=picked>0 && !all.checked;
     foot.querySelector('.add-count').textContent=ticked.size ? ticked.size+' selected' : '';
+    foot.querySelector('[data-do=clear]').hidden=!ticked.size;
     const add=foot.querySelector('[data-do=add]'), group=foot.querySelector('[data-do=one]');
     add.disabled=!ticked.size;
     add.textContent=mode==='hidden' ? 'Reveal' : 'Add';

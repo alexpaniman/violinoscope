@@ -450,11 +450,11 @@
     function* nameIndex() {
       if (names) return names;
       const byPath=new Uint32Array(paths.length);
-      let size=0;
+      let size=0, work=0;
       for (const ids of routesByName.values()) {
-        if ((size&16383)===16383) yield;
         let found=false;
         for (const r of ids) {
+          if (!(++work&16383)) yield;
           const p=routes[r].path;
           if (p<0) continue;
           found=true;
@@ -462,7 +462,11 @@
         }
         if (found) size++;
       }
-      return names={byPath,size};
+      function idOf(name) {
+        const ids=routesByName.get(name);
+        if (ids) for (const r of ids) if (routes[r].path>=0) return byPath[routes[r].path];
+      }
+      return names={byPath,size,idOf};
     }
 
     // Inverted presence index shared by committed measurements and previews.
@@ -558,6 +562,7 @@
     const active=X.patternIndex({routes,routesByName,patterns,variants,overlaps});
     return {addSteps, finish, relabel, reuseFrom, pickerIndex:active.pickerIndex, nameIndex, paths, routes, units,
       patterns:active, variants, routesByName, derivedRoutes, comparePaths, preparePresence, observed,
+      containment:X.nameContainment(paths,nameIndex),
       eachRoute, eachDuration, durationSteps, jointSteps};
   };
 })();

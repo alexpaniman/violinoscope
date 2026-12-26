@@ -228,6 +228,31 @@ async def check_graph(page,menu):
         assert 'overlapping group scopes' in await button.get_attribute('title')
     assert await bulk.is_disabled() and await layout()==before
     await page.keyboard.press('Escape')
+    # Picking one caller and both of its namesakes' leaves is valid in a
+    # flat tree. Grouping makes the two Alpha selectors compete for time.
+    await page.evaluate('TX.layout.fresh()')
+    await open_menu()
+    await choose('spans')
+    await search('Shared')
+    await menu.locator('[data-id="~pick:Shared"]').first.check()
+    await search('Alpha')
+    await bulk.check()
+    assert await menu.locator('.add-count').inner_text()=='3 selected'
+    await search('Deep')
+    await menu.locator('[data-do=one]').click()
+    warning=menu.locator('.add-error')
+    assert '“Alpha”' in await warning.inner_text()
+    assert await layout()==[]
+    await warning.get_by_role('button',name='Find paths').click()
+    assert await menu.locator('[data-filter]').input_value()=='Alpha'
+    assert await menu.locator('[data-id="~pick:Alpha"]:checked').count()==2
+    await menu.locator('[data-id="~pick:Alpha"]').first.uncheck()
+    assert await warning.is_hidden()
+    await menu.get_by_role('button',name='Clear selection').click()
+    assert await menu.locator('[data-do=add]').is_disabled()
+    await search('Shared')
+    assert not await menu.locator('[data-id="~pick:Shared"]:checked').count()
+    await page.keyboard.press('Escape')
 
 
 async def first_actions(browser,folder,errors):
@@ -447,6 +472,17 @@ async def pending_add(page):
         assert await left.is_checked()
         assert await page.evaluate('!TX.layout.canUndo && TX.layout.check()')
         assert await page.evaluate('TX.layout.state()')==empty
+    # Closing the picker releases its set of checked paths. A suspended
+    # edit must not consume that empty set or publish a partial group.
+    await page.evaluate('holdAdd()')
+    await page.click('[data-tab=spans]')
+    assert await menu.is_hidden()
+    await page.evaluate('releaseAdd()')
+    await page.wait_for_function('!TX.picker.adding')
+    assert await page.evaluate('TX.layout.state()')==empty
+    await page.click('[data-tab=violins]')
+    await page.locator('[data-add]').first.click()
+    await left.check()
     await page.evaluate("()=>{holdAdd(); TX.layout.add(['~pick:Right']);}")
     other=await page.evaluate('TX.layout.state()')
     await page.evaluate('releaseAdd()')

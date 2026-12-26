@@ -908,6 +908,40 @@ test('name cycles spanning distinct calls form one recursive component', () => {
   near(ms(g), 90);
   T.check();
 });
+test('containment bridges independent callers and handles wide and deep graphs in bounded steps',()=>{
+  const {X}=fixture();
+  const paths=[], ids=new Map(), byPath=[];
+  function record(name,parent,independent=false) {
+    if (!ids.has(name)) ids.set(name,ids.size);
+    byPath.push(ids.get(name));
+    return paths.push({name,parent,independent})-1;
+  }
+  const root=record('root',-1), task=record('task',root,true);
+  const job=record('job',task,true);
+  record('resumed',job);
+  const n=70000;
+  let prev=root;
+  for (let i=0;i<n;i++) {
+    record('leaf '+i,root);
+    prev=record('level '+i,prev);
+  }
+  const index=X.nameContainment(paths,function*(){return {byPath,size:ids.size,idOf:id=>ids.get(id)};});
+  const paused=index.prepare();
+  assert.ok(!paused.next().done);
+  assert.ok(!index.has('root','task'));
+  assert.ok(index.has('task','resumed'));
+  assert.ok(index.has('root','resumed'));
+  assert.ok(index.has('level 0','level 69999'));
+  assert.ok(!index.has('level 12','level 4'));
+  assert.ok(!index.has('leaf 0','leaf 1'));
+  assert.ok(index.has('root','leaf 69999'));
+  const members=Array.from({length:40},(_,i)=>'level '+i);
+  assert.deepEqual([...index.outermost(members.concat('leaf 0','unknown'))],['level 0','leaf 0','unknown']);
+  assert.deepEqual([...index.outermost(['root','task','job','resumed','unknown'])],['root','task','unknown']);
+  // Abandoning the initial iterator leaves the completed index intact.
+  paused.return();
+  assert.ok(index.prepare().next().done);
+});
 test('projection children cannot borrow another occurrence of their parent', () => {
   const { T, add, ms } = simple(
     ['Compile', 'A', 'B'],

@@ -328,10 +328,10 @@
     return true;
   }
   function load(s) {
-    return replace(new V.Tree(rootKey(), paths, V.migrate(rootKey(), s)));
+    return replace(new V.Tree(rootKey(),index.containment,V.migrate(rootKey(), s)));
   }
   function fresh() {
-    replace(new V.Tree(rootKey(), paths));
+    replace(new V.Tree(rootKey(),index.containment));
   }
   let recovery = '';
   function* start() {
@@ -366,7 +366,7 @@
     let prepared;
     for (;;) {
       const current=X.layout.version;
-      tree=new V.Tree(rootKey(),paths,X.layout.state());
+      tree=new V.Tree(rootKey(),index.containment,X.layout.state());
       prepared=await X.tasks.prepare(prepare(),check);
       check?.();
       if (X.layout.version===current) break;
@@ -487,32 +487,41 @@
   }
   // Measure edits against a private tree. Until publication every
   // view, undo, and export sees the old tree and its matching measurements.
-  function* measureDraft(draft,action,install) {
+  function revisionGuard() {
     const revision=version, source=tree;
-    const measured=yield* M.update(draft,index,analysisCache,prior);
     return ()=>{
       if (X.layout!==layout || source!==tree || revision!==version)
         throw Error('The layout changed while preparing violins. Try again.');
-      change(install,action,measured)(draft);
     };
   }
+  function* measureDraft(draft,action,install,check) {
+    const measured=yield* M.update(draft,index,analysisCache,prior);
+    return ()=>{check();change(install,action,measured)(draft);};
+  }
   function* suggestionSteps() {
+    const check=revisionGuard();
     const state=yield* layout.author.suggestSteps();
     if (!state.main.children.length) return null;
-    const draft=new V.Tree(rootKey(),paths,state);
-    const commit=yield* measureDraft(draft,'load',replace);
+    check();
+    const draft=new V.Tree(rootKey(),index.containment,state);
+    const commit=yield* measureDraft(draft,'load',replace,check);
     return {state,commit};
   }
-  function addRoutes(parent,selected,group=false,cancelled) {
-    parent=normal(parent);
-    const branches=layout.author.selectedBranches(parent,selected);
+  function* additionSteps(parent,selected,group) {
+    const check=revisionGuard();
+    const branches=yield* layout.author.selectedSteps(parent,selected);
     if (!branches.length) return;
-    const draft=new V.Tree(rootKey(),paths,tree.state);
+    if (group || tree.get(parent)?.group!==undefined) yield* index.containment.prepare();
+    check();
+    const draft=new V.Tree(rootKey(),index.containment,tree.state);
     const {roots}=draft.addBranches(parent,branches);
     if (group) draft.merge(roots,suggestName(roots,draft));
-    const steps=measureDraft(draft,'add',next=>{tree=next;});
-    if (!cancelled) return X.tasks.finish(steps)();
-    const publish=commit=>{if (!cancelled()) commit();};
+    return yield* measureDraft(draft,'add',next=>{tree=next;},check);
+  }
+  function addRoutes(parent,selected,group=false,cancelled) {
+    const steps=additionSteps(normal(parent),selected,group);
+    if (!cancelled) return X.tasks.finish(steps)?.();
+    const publish=commit=>{if (!cancelled()) commit?.();};
     const first=X.tasks.batch(steps);
     if (first.done) return publish(first.value);
     return X.tasks.prepare(steps,cancelled,first).then(publish);

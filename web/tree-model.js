@@ -81,102 +81,14 @@
     return clone(value);
   }
 
-  const containmentCache = new WeakMap();
   class Tree {
-    constructor(unit, paths, value) {
+    constructor(unit, containment, value) {
       this.unit = unit;
-      this.paths = paths;
+      this.containment = containment;
       this.state = value
         ? validate(unit, value)
         : { v: 7, unit, main: { id: unit, span: unit, open: true, children: [] }, projections: [] };
       this.refresh();
-    }
-    // Only an explicit merge needs transitive containment. In particular,
-    // opening a preset should not build a graph of every recorded name.
-    get contains() {
-      const paths=this.paths;
-      if (containmentCache.has(paths)) return containmentCache.get(paths);
-      const edges = new Map();
-      const edge = (from,to) => { if(from!==to)(edges.get(from)||edges.set(from,new Set()).get(from)).add(to); };
-      for (const p of paths) {
-        let q = p.parent;
-        if(q>=0&&(!p.independent||paths[q].independent))edge(paths[q].name,p.name);
-        // Reachability supplies the transitive edges. Bridge a mixed-flow path
-        // across its independent ancestors without connecting independent work
-        // back to the main flow.
-        if(!p.independent&&q>=0&&paths[q].independent) {
-          while(q>=0&&paths[q].independent)q=paths[q].parent;
-          if(q>=0)edge(paths[q].name,p.name);
-        }
-      }
-      // Condense recursive names first; a large cycle shares one reachability query.
-      const ids=new Map();
-      for (const p of paths) if (!ids.has(p.name)) ids.set(p.name,ids.size);
-      const forward=[], reverse=[];
-      for (const [source,children] of edges) {
-        const i=ids.get(source);
-        forward[i]=[];
-        for (const target of children) {
-          const j=ids.get(target);
-          forward[i].push(j);
-          (reverse[j] ||= []).push(i);
-        }
-      }
-      const visited=new Uint8Array(ids.size), order=[];
-      for(let i=0;i<ids.size;i++)if(!visited[i]) {
-        const stack=[i];
-        while(stack.length) {
-          const v=stack.pop();
-          if(v<0){order.push(~v);continue;}
-          if(visited[v])continue;
-          visited[v]=1;stack.push(~v);
-          for(const w of forward[v] || [])if(!visited[w])stack.push(w);
-        }
-      }
-      const component=new Int32Array(ids.size).fill(-1);
-      let count=0;
-      for(const v of order.reverse())if(component[v]<0) {
-        const stack=[v];component[v]=count;
-        while(stack.length)for(const w of reverse[stack.pop()] || [])if(component[w]<0){component[w]=count;stack.push(w);}
-        count++;
-      }
-      // Leaves need no adjacency list, closure or per-name wrapper.
-      const graph=[], closure=new Map();
-      forward.forEach((list,i)=>list.forEach(j=>{
-        if(component[i]!==component[j]) (graph[component[i]] ||= new Set()).add(component[j]);
-      }));
-      const group=name=>component[ids.get(name)];
-      function has(name,other) {
-        const from=group(name), to=group(other);
-        if (name===other || from===undefined || to===undefined) return false;
-        if (from===to) return true;
-        if (!graph[from]) return false;
-        if (!closure.has(from)) {
-          const seen=new Set(), stack=[from];
-          while(stack.length) for(const v of graph[stack.pop()]) if(!seen.has(v)) {
-            seen.add(v);
-            if (graph[v]) stack.push(v);
-          }
-          closure.set(from,seen);
-        }
-        return closure.get(from).has(to);
-      }
-      function outermost(members) {
-        // The small common case shares cached reachability with previews.
-        if (members.length<32) return members.filter(name=>!members.some(other=>
-          group(other)!==group(name) && has(other,name)));
-        // For a large merge visit descendants once. Members in the same
-        // recursive component remain peers, regardless of traversal order.
-        const covered=new Uint8Array(count), stack=[...new Set(members.map(group))];
-        while (stack.length) for (const child of graph[stack.pop()] || []) if (!covered[child]) {
-          covered[child]=1;
-          if (graph[child]) stack.push(child);
-        }
-        return members.filter(name=>!covered[group(name)]);
-      }
-      const contains={has,outermost};
-      containmentCache.set(paths,contains);
-      return contains;
     }
     refresh() {
       this.nodes = new Map();
@@ -259,7 +171,7 @@
         const n=this.get(p);
         if(!n || n.span)break;
         const members=[...new Set(this.frontier(p).flatMap(n=>n.sources || [n.span]))];
-        n.scope=members.length>1 ? this.contains.outermost(members) : members;
+        n.scope=members.length>1 ? this.containment.outermost(members) : members;
         if(!n.scope.length || n.scope.length===members.length)delete n.scope;
       }
       this.baseCache.clear();
@@ -597,7 +509,11 @@
         if (candidates.length > 1) {
           const a = candidates[0],
             b = candidates[1];
-          if (this.rank(a) === this.rank(b)) throw Error('The same span is selected twice in overlapping group scopes');
+          if (this.rank(a) === this.rank(b)) {
+            const conflict=Error('“'+route.name+'” is selected twice in overlapping group scopes.');
+            conflict.span=route.name;
+            throw conflict;
+          }
           for (const id of candidates.slice(1)) blocked.set(id, a);
         }
         owners[route.id] = owner;

@@ -104,6 +104,7 @@
     const scope=parent=>forests.get(parent) || X.tasks.finish(scopeSteps(parent));
     function* scopeSteps(parent) {
       if (forests.has(parent)) return forests.get(parent);
+      if (tree.get(parent)?.group!==undefined) yield* index.containment.prepare();
       const projection = parent === X.ROOT2;
       const plan = plans.get(tree.analysis.get(parent));
       const main = tree.analysis.get(parent) === root;
@@ -192,7 +193,7 @@
     }
     let spare;
     function* trialSteps(parent,name,remove,measure) {
-      const trial = new V.Tree(root, paths, tree.state);
+      const trial = new V.Tree(root,index.containment,tree.state);
       const analysis = tree.analysis.get(remove ? name : parent);
       const before = analysisCache.get(analysis);
       let id,changed;
@@ -363,7 +364,7 @@
       if (!state.main.children.length) return state;
       // A higher selector can own a shared name on a second recorded path.
       // Keep only phases with actual attributed time in the selected cohorts.
-      const trial = new V.Tree(root, paths, state),
+      const trial = new V.Tree(root,index.containment,state),
         plan = yield* trial.planSteps(routes),
         used = new Set();
       const visited=new Uint8Array(patterns.length);
@@ -387,9 +388,10 @@
       prune(state.main);
       return state;
     }
-    function selectedBranches(parent,selected) {
-      const roots=new Map(), {pickName}=scope(parent), picked=new Map();
-      let count=0;
+    function* selectedSteps(parent,selected) {
+      const {pickName}=yield* scopeSteps(parent);
+      const roots=new Map(), picked=new Map();
+      let count=0, visited=0;
       // Project the recorded paths onto the picked callers. Equal names share
       // one selector only when they land under the same retained caller.
       function collect(route,depth=0) {
@@ -409,7 +411,10 @@
         picked.set(route,children);
         return children;
       }
-      for (const route of selected) collect(route);
+      for (const route of selected) {
+        if (!(++visited&4095)) yield;
+        collect(route);
+      }
       // Recorded weights determine browsing order. New IDs use stable name order.
       function branches(nodes,depth) {
         if (!nodes.size) return [];
@@ -424,7 +429,7 @@
       if (showValues) yield* samples.durationSteps(tree.analysis.get(parent)===root);
       return prepared;
     }
-    return {selectedBranches,preparePicker,
+    return {selectedSteps,preparePicker,
       forest:(parent,side,query)=>scope(parent).forest(side,query),
       recorded:(parent,row,mode,stat)=>scope(parent).recorded(row,mode,stat),
       preview, previewSteps, current, suggestSteps, suggest:()=>X.tasks.finish(suggestSteps()) };

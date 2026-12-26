@@ -167,6 +167,7 @@ async def exercise(page, args):
     chosen = []
     settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'searchPicker': 'picker',
               'browsePicker': 'picker', 'broadSearch': 'picker', 'openPickerGraph': 'picker',
+              'openGroupPicker': 'picker', 'searchGroup': 'picker', 'addGroup': 'dots', 'undoGroup': 'dots',
               'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup', 'showAllSetupPaths': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
               'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
@@ -261,6 +262,32 @@ async def exercise(page, args):
         assert await page.evaluate('JSON.stringify(TX.layout.state())') != initial, 'No violin added'
         await perform('undoViolin', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('JSON.stringify(TX.layout.state())') == initial, 'Undo changed the layout'
+
+    group = None
+    if args.group:
+        # A filtered tree can contain thousands of locations for a few
+        # selector names. All shown includes matches outside the DOM.
+        await click('openGroupPicker', '#v-over [data-add]')
+        await perform('searchGroup', 'input', page.locator('#v-add [data-filter]').fill, args.group)
+        await click('chooseAll', '#v-add [data-all]')
+        count = int((await page.inner_text('#v-add .add-count')).split()[0])
+        assert count >= 2, 'Choose a group query with multiple selectable paths'
+        await click('addGroup', '#v-add [data-do=one]')
+        group = await page.evaluate("""before=>{
+          const known=new Set(JSON.parse(before).main.children.map(n=>n.id));
+          const roots=TX.layout.state().main.children.filter(n=>!known.has(n.id));
+          if (roots.length!==1 || !roots[0].group || TX.picker.open)
+            throw Error('Expected one new phase group. '+JSON.stringify({
+              roots:roots.map(r=>r.group), picker:TX.picker.open,
+              target:document.querySelector('#v-over [data-add]')?.dataset.add,
+              message:document.querySelector('#toast')?.textContent}));
+          const size=n=>1+n.children.reduce((sum,c)=>sum+size(c),0);
+          return {selectors:size(roots[0])-1,columns:TX.violins.G.n};
+        }""", initial)
+        group['paths'] = count
+        assert 0 < group['selectors'] <= count
+        await perform('undoGroup', 'keydown', page.keyboard.press, 'Control+z')
+        assert await page.evaluate('JSON.stringify(TX.layout.state())') == initial
 
     if args.stress:
         # A first keystroke can match most of the recording. Keep that
@@ -449,7 +476,7 @@ async def exercise(page, args):
         assert wide['end'] >= wide['travel']-1, (step, wide)
         await wheel('scrollWide', -step, 0)
         assert await page.evaluate(transform) <= 1
-    return dict(measurements), chosen, wide, streams
+    return dict(measurements), chosen, wide, streams, group
 
 
 async def run(pw, args, index):
@@ -482,7 +509,7 @@ async def run(pw, args, index):
         initial = await memory(session)
         print(f'Run {index} opened in {elapsed} ms, {info["index"]["paths"]} paths', file=sys.stderr, flush=True)
         await page.evaluate('probe.tasks.length=0')
-        results, chosen, wide, streams = await exercise(page, args)
+        results, chosen, wide, streams, group = await exercise(page, args)
         await page.wait_for_timeout(150)
         assert not errors, errors
         tasks = await page.evaluate('probe.tasks')
@@ -490,7 +517,7 @@ async def run(pw, args, index):
                     startupFrameGapsMs=stats(frames),
                     startupTasksMs=startup, interactionTasksMs=[t['ms'] for t in tasks],
                     longTasks=tasks, streams=streams,
-                    initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide)
+                    initialMiB=initial, finalMiB=await memory(session), actionsMs=results, paths=chosen, wide=wide, group=group)
     finally:
         await browser.close()
 
@@ -508,6 +535,7 @@ async def main():
     parser.add_argument('--continuous', action='store_true', help='Send consecutive wheel inputs without waiting for paint')
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')
+    parser.add_argument('--group', metavar='QUERY', help='Select all root picker matches, group them and undo')
     parser.add_argument('--renderer', choices=('default', 'canvas', 'swiftshader'), default='default')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
@@ -528,7 +556,7 @@ async def main():
             samples[label].extend(series)
     report = dict(renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
                   continuous=args.continuous,
-                  steps=args.steps, edits=args.edits, query=args.query,
+                  steps=args.steps, edits=args.edits, query=args.query, group=args.group,
                   repeatPath=args.repeat_path, extended=args.extended,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
     if args.output:
