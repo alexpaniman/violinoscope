@@ -117,6 +117,21 @@ for (const r of [2,3,1,1+size[1],1+size[1]*2+2]) {
 check(before,shown);
 console.log('Wide and deep subtree ends, sparse exceptions and retained level snapshots passed');
 
+// A depth limit can display all 65,536 rows of a shallower unit.
+{
+  const rows=[0,-1,0,65535,0];
+  for (let r=0;r<65535;r++) rows.push(1,0,r,1,0);
+  const wide=trees.push({rows})-1;
+  const deeper=trees.push({rows:[0,-1,0,2,0, 1,0,0,2,0, 2,1,0,1,0]})-1;
+  const units=[wide,deeper];
+  W.changeLevel(units,'all');
+  W.changeLevel(units,'less');
+  const folded=W.index({units});
+  assert.equal(folded.n,65538);
+  assert.equal(folded.at(65535).unit,wide);
+  assert.equal(folded.at(65536).unit,deeper);
+}
+
 // Independently subtract direct synchronous children, one tick at a time.
 // Closing a branch also brings its descendant flows onto the parent row.
 for (let run=0;run<100;run++) {

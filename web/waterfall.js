@@ -84,7 +84,8 @@
     // levels beyond the deepest main call in the recorded waterfall.
     let max=raw.flow.mainDepth;
     for (const r of raw.flow.asyncRows) max=Math.max(max,depth[r]);
-    const totals=new Uint32Array(max+1);
+    // The final count includes the root, so 65,536 rows need 32 bits.
+    const totals=depth.length<=65535 ? new Uint16Array(max+1) : new Uint32Array(max+1);
     for (let r=0;r<depth.length;r++) totals[depth[r]]++;
     for (let d=1;d<totals.length;d++) totals[d]+=totals[d-1];
     return counts[i]=totals;
