@@ -147,7 +147,7 @@
   }
   X.included = (g) => S.side[g] !== 'off';
   X.unitVisible = u => X.included(u.g) && (!S.range || (u.ms>=S.range[0] && u.ms<=S.range[1]));
-  X.sideNames = (side) => X.report.groups().filter((g) => S.side[g.id] === side).map((g) => X.groupName(g.id)).join(' + ');
+  X.sideNames = (side, name=X.groupName) => X.report.groups().filter((g) => S.side[g.id] === side).map((g) => name(g.id)).join(' + ');
   X.sideKey = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : `dataset:${g}`);
 
   // Read-only lists in recording order. Every view shares the same role

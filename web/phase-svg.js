@@ -166,6 +166,17 @@
         details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
+    function finish(deg,plusX) {
+      under.innerHTML = u.join('');
+      over.innerHTML = o.join('')+'<g></g>';
+      const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
+      return {bands,controls,ends,plusX,deg,...columns};
+    }
+    if (p.durations) {
+      const name=X.fitText(p.cols[0].label,SIZE,500,colW-12);
+      details[0]+=txt(xOf(0),TR.y0+labelY,name,{anchor:'middle',base:'central',fill:T.ink,weight:500,size:SIZE});
+      return finish(0);
+    }
     let lines = '';
     // The + comes after everything under the column, where what it adds usually goes.
     const plusAt = (c) => xOf(ends[c]) + colW / 2;
@@ -232,9 +243,6 @@
       o.push(txt(AX - 10, clamp(TL.y0 + v * (TL.y1 - TL.y0), TL.y0 + 6, TL.y1 - 6), label, { anchor: 'end', base: 'central', fill: T.muted, tabular: true }));
     });
 
-    under.innerHTML = u.join('');
-    over.innerHTML = o.join('')+'<g></g>';
-    const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
-    return {bands,controls,ends,plusX,deg,...columns};
+    return finish(deg,plusX);
   };
 })();

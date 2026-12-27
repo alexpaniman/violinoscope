@@ -95,7 +95,9 @@
       return shareScale(top,linear);
     }
     const fixed=S.axisMs, times=linear && !fixed ? [] : null;
-    let top=0, bottom=.01, above=0, below=0;
+    // Without phases, use the observed range instead of reserving a
+    // decade for microsecond spans beneath a long-running root.
+    let top=0, bottom=cols.length===1 ? Infinity : .01, above=0, below=0;
     function observe(v) {
       if (!Number.isFinite(v)) return;
       if (fixed) {
@@ -123,7 +125,7 @@
         if (v>top*1.04) above++;
       }
     }
-    return {...timeScale(linear,fixed,bottom,top || 1),above,below};
+    return {...timeScale(linear,fixed,Number.isFinite(bottom) ? bottom : .01,top || 1),above,below};
   }
   X.denominator = (col, mode, measured=true) => {
     if (mode==='share') return i=>X.totalMs(i,measured);
@@ -193,6 +195,31 @@
     return result;
   }
   X.phaseStats = {samples, summarize, format, groups};
+
+  // With only unit spans the useful comparison is between recordings.
+  // Keep the summary independent of how their curves are combined.
+  const durationCache = new WeakMap();
+  function* durationSteps(view) {
+    if (durationCache.has(view)) return durationCache.get(view);
+    const rows=[];
+    for (const {id,units} of X.report.groups()) {
+      if (S.side[id]==='off') continue;
+      const values=[];
+      let total=0, work=0;
+      for (const i of units) {
+        const {ms}=data.units[i];
+        if (!S.range || ms>=S.range[0] && ms<=S.range[1]) { values.push(ms); total+=ms; }
+        if (!(++work&8191)) yield;
+      }
+      const n=values.length, mid=Math.floor((n-1)/2);
+      const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
+      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,
+        p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
+      yield;
+    }
+    durationCache.set(view,rows);
+    return rows;
+  }
 
   // The "When it runs" strips depend on intervals and the units in view,
   // independently of the distribution scale, measure or scenario.
@@ -272,6 +299,8 @@
       outlines.push({id, columns});
     }
     const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
+    if (mode==='ms' && cols.length===1 && X.layout.pathCount===1 && view.units.length &&
+        !Object.keys(X.alignment.spec).length) P.durations=yield* durationSteps(view);
     if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
     P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));

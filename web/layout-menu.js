@@ -194,6 +194,8 @@
           library.push(doc);active=doc.id;
           X.toast('Opened an empty layout. '+restoreError);
         } else if (restored?.view && (X.layout.resumed || !saved?.layout)) X.applyView(restored.view);
+        if (!restored && !saved?.view && X.layout.pathCount===1 && !Object.keys(X.alignment.spec).length)
+          X.applyView({mode:'ms'});
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();

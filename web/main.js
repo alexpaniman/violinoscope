@@ -56,7 +56,6 @@
   X.render = (opts) => {
     X.tokens();
     X.setup.status();
-    if (S.view!=='setup') X.datasetMenu.render();
     X.range.renderChip();
     renderNameChip();
     X.nav.syncOrder();
@@ -417,8 +416,8 @@
   function start() {
     nameUnit();
     for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML=X.icon(el.dataset.icon);
-    X.report.init();
     X.datasetMenu.init();
+    X.report.init();
     X.find.init();
     X.setup.init();
     if (meta.sampled_cpu) {

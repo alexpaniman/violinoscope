@@ -56,9 +56,9 @@
       row.style.setProperty('--role-color',color);
       if (total.textContent!==count) total.textContent=count;
       if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
-        X.glyph(role,color)+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
+        X.glyph(role,color)+'<span>'+esc(X.report.shortName(id))+'</span><span class="n">'+count+'</span></span>');
     }
-    const limit=innerWidth<370 ? 2 : innerWidth<620 ? 3 : 5;
+    const limit=innerWidth<420 ? 2 : innerWidth<=620 ? 3 : 5;
     const summary=active.length>limit ? active.slice(0,limit-1).join('')+
       '<span class="active-more">+'+(active.length-limit+1)+' more</span>' : active.join('') || 'No active datasets';
     if (lastSummary!==summary) { $('active-datasets').innerHTML=summary; lastSummary=summary; }

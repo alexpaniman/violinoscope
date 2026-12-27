@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the standalone comparison gallery, including real example values."""
 import argparse
+import json
 import runpy
 import statistics
 import subprocess
@@ -190,6 +191,64 @@ def live_report(browser, errors, folder):
     page.close()
 
 
+def total_durations(browser, errors, folder):
+    """Total-only traces should show a distribution even with no child paths."""
+    spec = dict(format='violinoscope-report', version=2, unit='Task', layout='elapsed.json', inputs=[],
+                views=[dict(id='set', name='Set', left=['A'], right=['B'], leftOutlines=['C'])])
+    layout = dict(format='violinoscope-layout', version=5, name='Elapsed', unit='Task',
+                  view=dict(mode='ms'), tree=dict(id='Task', span='Task'))
+    (folder/'elapsed.json').write_text(json.dumps(layout))
+    for scale, key in enumerate('ABC', 1):
+        source = folder / (key+'.jsonl')
+        spec['inputs'].append(dict(id=key, path=source.name, name='Set · '+key))
+        with source.open('w') as stream:
+            for i in range(1, 21):
+                start = 10**15 + i*10**9
+                span = dict(name='Task', traceId=f'{i:032x}', spanId=f'{i:016x}',
+                            startTimeUnixNano=str(start), endTimeUnixNano=str(start+i*scale*10**6))
+                print(json.dumps(span), file=stream)
+    manifest, report = folder/'inputs.json', folder/'durations.html'
+    manifest.write_text(json.dumps(spec))
+    subprocess.run([sys.executable, ROOT/'violinoscope.py', '--report', manifest, '-o', report],
+                   check=True, capture_output=True)
+    page = browser.new_page(viewport=dict(width=1170, height=800))
+    page.on('pageerror', lambda e: errors.append(e.stack))
+    page.set_default_timeout(10000)
+    page.goto(report.as_uri())
+    page.wait_for_selector('#v-durations')
+    assert page.is_hidden('#v-start')
+    assert page.evaluate('TX.violins.G.colW > 400 && TX.violins.G.TL.y1===TX.violins.G.TL.y0')
+    assert page.evaluate('TX.violins.G.p.durations.map(r=>[r.n,r.median,r.p95])') == [
+        [20, 10.5, 19], [20, 21, 38], [20, 31.5, 57]]
+    assert page.locator('#active-datasets .active-dataset > span:first-of-type').all_text_contents() == list('ABC')
+    assert page.locator('#v-durations tbody th').last.inner_text().strip() == 'Set · C'
+    page.click('#range-chip')
+    assert page.locator('.range-plot').count() == 2 and not page.locator('.band-label').count()
+    assert 'Set · C' in page.locator('#range-svg').text_content()
+    page.click('[data-plots=together]')
+    assert page.locator('.range-plot').count() == 1
+    page.click('#range-chip')
+    page.evaluate('TX.setRange([1,4])')
+    page.wait_for_function('TX.violins.G.p.durations[0].n===4')
+    assert page.evaluate('TX.violins.G.p.durations.map(r=>r.n)') == [4, 2, 1]
+    page.set_viewport_size(dict(width=375, height=720))
+    page.wait_for_function('TX.violins.G.W===375')
+    assert page.is_hidden('#v-durations') and page.is_hidden('#v-start')
+    assert page.evaluate('TX.violins.G.colW>230 && document.documentElement.scrollWidth<=innerWidth')
+    page.click('#range-chip')
+    assert 'NaN' not in page.locator('#range-svg').inner_html()
+    page.close()
+    plain = folder/'one.html'
+    subprocess.run([sys.executable, ROOT/'violinoscope.py', source, '-o', plain],
+                   check=True, capture_output=True)
+    page = browser.new_page()
+    page.on('pageerror', lambda e: errors.append(e.stack))
+    page.goto(plain.as_uri())
+    page.wait_for_function('window.TX?.layout?.ready')
+    assert page.evaluate("TX.S.mode==='ms'") and page.is_hidden('#v-start')
+    page.close()
+
+
 def run(engine):
     errors = []
     with sync_playwright() as pw:
@@ -198,6 +257,7 @@ def run(engine):
         touch(open_demo(browser, 320, errors, mobile=True))
         with tempfile.TemporaryDirectory() as folder:
             live_report(browser, errors, folder)
+            total_durations(browser, errors, Path(folder))
         browser.close()
     assert not errors, errors
     print('All violin comparisons, pooled samples, compiler fixture and 320 px controls passed')

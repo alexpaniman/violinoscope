@@ -75,6 +75,11 @@
     try { localStorage.setItem(libraryKey, JSON.stringify(exportState())); }
     catch (_) { X.toast('Browser storage is unavailable. Download the page to keep the presets.'); }
   }
+  let prefix='';
+  function shortName(id) {
+    const name=X.groupName(id);
+    return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  }
   function refresh() {
     const state = current();
     const matches = v => sameRoles(v,state) && (v.flameMode === undefined || v.flameMode === state.flameMode);
@@ -85,6 +90,12 @@
     label.textContent=views.length ? match?.name || 'Custom' : '';
     label.title=label.textContent;
     label.hidden=!views.length;
+    // Abbreviate a repeated preset in tight spaces only when every active
+    // name shares it. Full display names and dataset identities never change.
+    prefix=match ? match.name+' · ' : '';
+    if (prefix && !groups.every(({id})=>X.S.side[id]==='off' ||
+        X.groupName(id).startsWith(prefix) && X.groupName(id).length>prefix.length)) prefix='';
+    if (X.T && X.S.view!=='setup') X.datasetMenu.render();
     menuUI?.render();
   }
   function create(copy) {
@@ -137,5 +148,5 @@
     return {view:matchId,
       layout:X.layoutFiles.encode(X.layouts.current()),rows};
   }
-  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, setRole};
+  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, setRole, shortName};
 })();

@@ -28,7 +28,7 @@ Minimal `comparison.report.json` (paths are relative to this file):
 }
 ```
 
-The toolbar shows the current preset and active datasets in manifest order. Open this control to choose a preset and edit individual dataset roles in the same panel. Give each dataset a unique full display name.
+The toolbar shows the current preset and active datasets in manifest order. Open this control to choose a preset and edit individual dataset roles in the same panel. Give each dataset a unique full display name. If every active name starts with the preset and a middle dot, the toolbar shows that prefix once. For example, the **Suite** preset can show **Baseline** and **Candidate** while the menu retains the full names and counts.
 An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Use the selector next to each dataset to choose
 left fill, right fill, left outline, right outline, dots, or disabled. Each filled side pools its
 recordings. Each outline has its own distribution and colour. Solid curves show measured values.
@@ -88,6 +88,8 @@ The temporary **Mixed** menu next to the dataset selector changes how filled dat
 The duration chart uses all active units before the range filter. Each histogram shows the fraction of that side’s units per bucket. Hover a bar for the counts. **Separate** aligns two breakdowns on the same duration and frequency scales with the same phase order. **Together** pairs the bars over one breakdown of the pooled fills. Reference curves and dots do not enter the phase averages. Drag over either plot to set one global range. Choose **All** or double-click the plot to clear it.
 
 Drag the chart’s lower left corner to give the breakdown more space.
+
+When a recording contains only unit spans, use **Time** to compare total durations. The violin uses the available width. On wide screens a table beside it shows each active dataset’s count, median, mean and nearest-rank p95 after filtering. The duration chart shows just the histograms when there are no child phases.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
 stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
 save a PNG.

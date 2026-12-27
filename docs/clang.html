@@ -94,6 +94,14 @@ canvas.layer { transform-origin:0 0; }
 #v-over [data-col] { cursor: pointer; }
 .hitpad { position: absolute; left: 0; top: 0; contain: strict; }
 .hitpad.on-dot { cursor: pointer; }
+#v-durations { position:absolute; right:22px; overflow:auto; max-width:710px; margin-inline:auto; }
+#v-durations table { width:100%; border-collapse:collapse; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; }
+#v-durations :is(th,td) { padding:9px 7px; white-space:nowrap; border-bottom:1px solid var(--line); }
+#v-durations th { font-weight:500; text-align:right; }
+#v-durations thead th { position:sticky; top:0; color:var(--muted); background:var(--bg); }
+#v-durations th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+#v-durations th svg { margin-right:5px; vertical-align:-1px; }
+#violins.zoomed #v-durations { display:none; }
 #v-start { position:absolute; left:min(204px,44%); right:14px; max-width:342px; margin:auto; transform:translateY(-50%);
   background:var(--bg); box-shadow:0 0 0 10px var(--bg); padding:3px; overflow:auto; }
 #v-start[data-missing] { left:82px; }
@@ -835,6 +843,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   #dataset-preset-name { max-width:20vw; }
   #active-datasets { gap:5px; }
   .active-dataset { gap:2px; }
+  #active-datasets:has(> :nth-child(2)) .n { display:none; }
   .controls .chips { gap:2px; }
   #find:has(#find-input:not([hidden])) { order:1; flex-basis:100%; max-width:100%; }
   .range-chip { max-width:min(53vw,210px); }
@@ -993,6 +1002,13 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       <div class="hitpad" id="hitpad"></div>
       <div id="v-scroll" role="region" aria-label="Scroll phases horizontally" tabindex="0" hidden><div></div></div>
       <div id="v-scroll-y" role="region" aria-label="Scroll phases vertically" tabindex="0" hidden><div></div></div>
+      <div id="v-durations" hidden>
+        <table aria-label="Duration by dataset">
+          <thead><tr><th>Dataset</th><th>Count</th><th>Median</th><th>Mean</th>
+            <th title="95th percentile, nearest rank">p95</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
       <section id="v-start" aria-labelledby="v-start-heading" hidden>
         <button type="button" class="quiet-btn" id="v-start-close" aria-label="Show chart" title="Show chart"><i data-icon="x"></i></button>
         <h2 id="v-start-heading"></h2>
@@ -1764,7 +1780,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   }
   X.included = (g) => S.side[g] !== 'off';
   X.unitVisible = u => X.included(u.g) && (!S.range || (u.ms>=S.range[0] && u.ms<=S.range[1]));
-  X.sideNames = (side) => X.report.groups().filter((g) => S.side[g.id] === side).map((g) => X.groupName(g.id)).join(' + ');
+  X.sideNames = (side, name=X.groupName) => X.report.groups().filter((g) => S.side[g.id] === side).map((g) => name(g.id)).join(' + ');
   X.sideKey = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : `dataset:${g}`);
 
   // Read-only lists in recording order. Every view shares the same role
@@ -2544,7 +2560,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       return shareScale(top,linear);
     }
     const fixed=S.axisMs, times=linear && !fixed ? [] : null;
-    let top=0, bottom=.01, above=0, below=0;
+    // Without phases, use the observed range instead of reserving a
+    // decade for microsecond spans beneath a long-running root.
+    let top=0, bottom=cols.length===1 ? Infinity : .01, above=0, below=0;
     function observe(v) {
       if (!Number.isFinite(v)) return;
       if (fixed) {
@@ -2572,7 +2590,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         if (v>top*1.04) above++;
       }
     }
-    return {...timeScale(linear,fixed,bottom,top || 1),above,below};
+    return {...timeScale(linear,fixed,Number.isFinite(bottom) ? bottom : .01,top || 1),above,below};
   }
   X.denominator = (col, mode, measured=true) => {
     if (mode==='share') return i=>X.totalMs(i,measured);
@@ -2642,6 +2660,31 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     return result;
   }
   X.phaseStats = {samples, summarize, format, groups};
+
+  // With only unit spans the useful comparison is between recordings.
+  // Keep the summary independent of how their curves are combined.
+  const durationCache = new WeakMap();
+  function* durationSteps(view) {
+    if (durationCache.has(view)) return durationCache.get(view);
+    const rows=[];
+    for (const {id,units} of X.report.groups()) {
+      if (S.side[id]==='off') continue;
+      const values=[];
+      let total=0, work=0;
+      for (const i of units) {
+        const {ms}=data.units[i];
+        if (!S.range || ms>=S.range[0] && ms<=S.range[1]) { values.push(ms); total+=ms; }
+        if (!(++work&8191)) yield;
+      }
+      const n=values.length, mid=Math.floor((n-1)/2);
+      const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
+      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,
+        p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
+      yield;
+    }
+    durationCache.set(view,rows);
+    return rows;
+  }
 
   // The "When it runs" strips depend on intervals and the units in view,
   // independently of the distribution scale, measure or scenario.
@@ -2721,6 +2764,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       outlines.push({id, columns});
     }
     const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
+    if (mode==='ms' && cols.length===1 && X.layout.pathCount===1 && view.units.length &&
+        !Object.keys(X.alignment.spec).length) P.durations=yield* durationSteps(view);
     if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
     P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));
@@ -9084,6 +9129,17 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
+    function finish(deg,plusX) {
+      under.innerHTML = u.join('');
+      over.innerHTML = o.join('')+'<g></g>';
+      const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
+      return {bands,controls,ends,plusX,deg,...columns};
+    }
+    if (p.durations) {
+      const name=X.fitText(p.cols[0].label,SIZE,500,colW-12);
+      details[0]+=txt(xOf(0),TR.y0+labelY,name,{anchor:'middle',base:'central',fill:T.ink,weight:500,size:SIZE});
+      return finish(0);
+    }
     let lines = '';
     // The + comes after everything under the column, where what it adds usually goes.
     const plusAt = (c) => xOf(ends[c]) + colW / 2;
@@ -9150,10 +9206,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       o.push(txt(AX - 10, clamp(TL.y0 + v * (TL.y1 - TL.y0), TL.y0 + 6, TL.y1 - 6), label, { anchor: 'end', base: 'central', fill: T.muted, tabular: true }));
     });
 
-    under.innerHTML = u.join('');
-    over.innerHTML = o.join('')+'<g></g>';
-    const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
-    return {bands,controls,ends,plusX,deg,...columns};
+    return finish(deg,plusX);
   };
 })();
 </script>
@@ -9246,11 +9299,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // A fresh layout otherwise has just the root and two small + controls.
   // Keep the user's choice of layout explicit, including after Clear.
-  function startActions(cols, plot, header, width, height) {
+  function startActions({cols,durations}, plot, header, width, height) {
     const section=$('v-start');
     const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
     let elsewhere=false;
-    section.hidden=dismissedStart || (!empty && !filtered && cols.some(col=>{
+    section.hidden=!!durations || dismissedStart || (!empty && !filtered && cols.some(col=>{
       if (col.root) return false;
       // An observed zero is a match even when a ratio has no denominator.
       const observed=X.layout.availability(col.id);
@@ -9286,8 +9339,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const open='Open '+X.timeViewTitle;
       if (Object.keys(X.alignment.spec).length) show('No child paths remain','Use Reset in Setup to restore the original paths. '+X.recordingHint,
         'Review in Setup',setup,open,()=>X.go('timeline','chart'));
-      else show('No child spans','These recordings contain only the root span. See its duration in '+X.timeViewTitle+'.',
-        open,()=>X.go('timeline','chart'));
+      else show('Only total durations','These recordings have no child spans. Compare the total time for each call.',
+        'Show time',()=>$('modes').querySelector('[data-mode=ms]').click(),open,()=>X.go('timeline','chart'));
     } else if (elsewhere) {
       show('No matching phases in view','These phases were recorded in other runs. Change which runs are shown.',
         'Choose datasets',datasets,S.range && 'Clear range',()=>X.setRange(null));
@@ -9309,6 +9362,20 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const available=Math.max(0,height-header-12);
     section.style.maxHeight=available+'px';
     section.style.top=(alone ? header+(height-header)*.5 : (plot.y0+plot.y1)*.5)+'px';
+  }
+
+  function durationTable(rows, left, plot) {
+    const box=$('v-durations');
+    box.hidden=!rows || !left;
+    if (box.hidden) return;
+    box.style.left=left+'px';
+    box.style.top=plot.y0+'px';
+    box.style.maxHeight=(plot.y1-plot.y0)+'px';
+    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95})=>{
+      const mark=X.glyph(S.side[id],X.T[X.violinDisplay.colorKey(id)],X.report.roles[S.side[id]]);
+      const times=[median,mean,p95].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
+      return '<tr><th scope="row">'+mark+esc(X.groupName(id))+'</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
+    }).join('');
   }
 
   function render(opts) {
@@ -9335,8 +9402,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL), END = AX + (n + gap) * colW;
-    contentWidth = Math.max(W, END + SIDE + RIGHT);
+    const withTable=p.durations && W>=880;
+    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,780) : W-RIGHT)-AX) :
+      clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const END = AX + (n + gap) * colW;
+    contentWidth = Math.max(W, END + (p.durations ? 0 : SIDE) + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
@@ -9359,18 +9429,19 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // delete controls, clear of the last row of triangles. A deeper tree packs its levels closer and takes more room, so
     // the names below it keep theirs.
     const compact=H-TOP<440;
-    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
+    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=p.durations ? 18 : NODE0+maxD*ROW+(compact ? 36 : 48);
     const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
     const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
-    const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
+    const treeH = p.durations ? 30 : labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
     const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
-    const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
+    const tlH=p.durations ? 0 : clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
-    startActions(p.cols,V,header,W,H);
+    startActions(p,V,header,W,H);
+    durationTable(p.durations,withTable && END+28,V);
     clampZoom(W,H,header);
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);
@@ -12651,6 +12722,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           library.push(doc);active=doc.id;
           X.toast('Opened an empty layout. '+restoreError);
         } else if (restored?.view && (X.layout.resumed || !saved?.layout)) X.applyView(restored.view);
+        if (!restored && !saved?.view && X.layout.pathCount===1 && !Object.keys(X.alignment.spec).length)
+          X.applyView({mode:'ms'});
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
       saveCurrent();render();
@@ -13461,7 +13534,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // Use the same frequency scale and bin boundaries on every panel.
   // Narrow views combine adjacent bins rather than drawing hairline bars.
   function histogram(rc,layout) {
-    const {w,xOfL,HIST,END}=layout, T=X.T;
+    const {w,xOfL,HIST,END,onlyTimes}=layout, T=X.T;
     const groups=rc.groups, stride=w<220 ? 4 : w<470 || !rc.split && groups.length>1 ? 2 : 1;
     rc.stride=stride;
     const nb=rc.NB/stride, width=w/nb;
@@ -13498,6 +13571,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return (out,panel)=>{
       const y=panel.y+HIST-2, count=panel.groups.length;
       const gap=clamp(width*.18,1,3), bw=(width-gap)/Math.max(count,1);
+      const side=panel.groups[0]?.side;
+      const refs=rc.refs.filter(g=>g.marker || !rc.split || S.side[g.g]===side+'Outlines');
       out.push(`<path d="M${x(0)} ${n1(y)}H${END}" stroke="${T.line}"/>`);
       panel.groups.forEach((g,i)=>{
         const row=series.get(g), color=T[g.side];
@@ -13509,28 +13584,41 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         });
         out.push(`<path class="range-bars" data-side="${g.side}" d="${path}" fill="${color}" opacity=".79"/>`);
         if (row.projected) out.push(outline(y,row.projected,count===1 ? T.m3 : color,true));
-        const ly=panel.y+HIST/2+(i-(count-1)/2)*16;
-        const label=X.sideNames(g.side), n=g.units.length.toLocaleString();
-        const room=layout.W-END-40-X.textWidth(n,11,400);
-        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
-        out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
-        out.push(X.txt(END+27,ly,X.fitText(label,11.5,600,room),{base:'central',fill:T.ink,size:11.5,weight:600}));
-        out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
-        out.push('</g>');
       });
+      const legend=onlyTimes ? panel.groups.concat(refs) : panel.groups;
+      const slots=Math.max(2,Math.floor((HIST-4)/16));
+      const rows=Math.min(legend.length,slots);
+      for (let i=0;i<rows;i++) {
+        const ly=panel.y+HIST/2+(i-(rows-1)/2)*16;
+        if (i===slots-1 && legend.length>slots) {
+          out.push(X.txt(END+27,ly,'+'+(legend.length-i)+' more',{base:'central',fill:T.muted,size:11}));
+          break;
+        }
+        const g=legend[i], color=T[g.side || X.sideKey(g.g)];
+        const label=g.side ? X.sideNames(g.side) : X.groupName(g.g), n=g.units.length.toLocaleString();
+        const available=layout.W-END-32, room=available-8-X.textWidth(n,11,400);
+        const name=room<60 ? (g.side ? X.sideNames(g.side,X.report.shortName) : X.report.shortName(g.g)) : label;
+        const showCount=room>=60 || X.textWidth(name,11.5,600)<=room;
+        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
+        if (g.side) out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
+        else out.push(`<g transform="translate(${END+12} ${n1(ly-6)})">${X.glyph(S.side[g.g],color)}</g>`);
+        out.push(X.txt(END+27,ly,X.fitText(name,11.5,600,showCount ? room : available),{base:'central',fill:T.ink,size:11.5,weight:600}));
+        if (showCount) out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
+        out.push('</g>');
+      }
       // Reference datasets stay references. Never fold an outline or a
       // dot into the denominator of either side's phase breakdown.
-      for (const g of rc.refs) {
+      for (const g of refs) {
         const color=T[X.sideKey(g.g)];
         if (g.marker) {
           const ticks=new Set();
           for (const i of g.units) ticks.add(Math.round(xOfL(rc.log(data.units[i].ms))*3)/3);
           for (const px of ticks) out.push(`<circle cx="${n1(px)}" cy="${n1(y)}" r="2.6" fill="${T.surface}" stroke="${color}" stroke-width="1.4"/>`);
-        } else if (!rc.split || S.side[g.g]===panel.groups[0].side+'Outlines') {
+        } else {
           out.push(outline(y,series.get(g).measured,color,false));
         }
       }
-      if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===panel.groups[0].side)) {
+      if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===side || refs.some(g=>g.g===data.units[S.sel].g))) {
         const px=n1(xOfL(rc.log(data.units[S.sel].ms)));
         out.push(`<path d="M${px} ${panel.y}V${n1(y)}" stroke="${T.sel}" stroke-width="2"/>`);
       }
@@ -13578,25 +13666,27 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
     const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
-    const HIST=43, GAP=rc.split ? 13 : 0, N=rc.panels.length;
+    const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const DOMH=clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
+    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
+    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
     const empty=!rc.groups.length, waiting=X.scenarioOn() && !X.proj();
-    if (!empty && !waiting) prepare(rc,limit);
+    if (!onlyTimes && !empty && !waiting) prepare(rc,limit);
     picture.disabled=waiting || !!rc.pending || !!rc.error;
     svg.setAttribute('aria-busy',String(waiting || !!rc.pending));
     const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19;
-    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST});
+    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST,onlyTimes});
     for (const [i,panel] of rc.panels.entries()) {
       panel.y=i*(H+GAP);
       panel.top=panel.y+HIST+5;
       out.push(`<g class="range-plot" data-panel="${i}">`);
       drawHistogram(out,panel);
-      if (panel.dom) {
+      if (DOMH && panel.dom) {
         out.push(...dominanceSvg(panel.dom,xOfL,panel.top,DOMH,W,i));
-      } else {
+      } else if (DOMH) {
         const status=empty ? 'Choose a dataset for the left or right.' :
           rc.error ? 'Breakdown failed. Reopen to retry.' : 'Calculating breakdown…';
         out.push(X.txt(W/2,panel.top+DOMH/2,status,{anchor:'middle',fill:T.muted,size:12}));
@@ -13746,9 +13836,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       hoverBand(-1);
       const b=rc.bin(at.l), first=b-b%rc.stride;
       const atBin=i=>rc.value(rc.lo+(rc.hi-rc.lo)*i/rc.NB);
-      const rows=rc.groups.map(g=>{
+      const rows=[...rc.groups,...rc.refs].map(g=>{
         const n=g.counts.slice(first,first+rc.stride).reduce((a,v)=>a+v,0);
-        return `<div class="part-detail"><span>${esc(X.sideNames(g.side))}</span><b>${n.toLocaleString()} · ${esc(X.fmtPct(n/g.units.length))}</b></div>`;
+        const name=g.side ? X.sideNames(g.side) : X.groupName(g.g);
+        return `<div class="part-detail"><span>${esc(name)}</span><b>${n.toLocaleString()} · ${esc(X.fmtPct(n/g.units.length))}</b></div>`;
       });
       return tip(`<div class="t1">${X.fmtMs(atBin(first))}–${X.fmtMs(atBin(first+rc.stride))}</div>`+rows.join(''));
     }
@@ -17459,6 +17550,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     try { localStorage.setItem(libraryKey, JSON.stringify(exportState())); }
     catch (_) { X.toast('Browser storage is unavailable. Download the page to keep the presets.'); }
   }
+  let prefix='';
+  function shortName(id) {
+    const name=X.groupName(id);
+    return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  }
   function refresh() {
     const state = current();
     const matches = v => sameRoles(v,state) && (v.flameMode === undefined || v.flameMode === state.flameMode);
@@ -17469,6 +17565,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     label.textContent=views.length ? match?.name || 'Custom' : '';
     label.title=label.textContent;
     label.hidden=!views.length;
+    // Abbreviate a repeated preset in tight spaces only when every active
+    // name shares it. Full display names and dataset identities never change.
+    prefix=match ? match.name+' · ' : '';
+    if (prefix && !groups.every(({id})=>X.S.side[id]==='off' ||
+        X.groupName(id).startsWith(prefix) && X.groupName(id).length>prefix.length)) prefix='';
+    if (X.T && X.S.view!=='setup') X.datasetMenu.render();
     menuUI?.render();
   }
   function create(copy) {
@@ -17521,7 +17623,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return {view:matchId,
       layout:X.layoutFiles.encode(X.layouts.current()),rows};
   }
-  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, setRole};
+  X.report = {roles, init, select, audit, groups:() => groups, refresh, exportState, setRole, shortName};
 })();
 </script>
 <script data-v="dataset-menu">
@@ -17583,9 +17685,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       row.style.setProperty('--role-color',color);
       if (total.textContent!==count) total.textContent=count;
       if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
-        X.glyph(role,color)+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
+        X.glyph(role,color)+'<span>'+esc(X.report.shortName(id))+'</span><span class="n">'+count+'</span></span>');
     }
-    const limit=innerWidth<370 ? 2 : innerWidth<620 ? 3 : 5;
+    const limit=innerWidth<420 ? 2 : innerWidth<=620 ? 3 : 5;
     const summary=active.length>limit ? active.slice(0,limit-1).join('')+
       '<span class="active-more">+'+(active.length-limit+1)+' more</span>' : active.join('') || 'No active datasets';
     if (lastSummary!==summary) { $('active-datasets').innerHTML=summary; lastSummary=summary; }
@@ -19225,7 +19327,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   X.render = (opts) => {
     X.tokens();
     X.setup.status();
-    if (S.view!=='setup') X.datasetMenu.render();
     X.range.renderChip();
     renderNameChip();
     X.nav.syncOrder();
@@ -19586,8 +19687,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function start() {
     nameUnit();
     for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML=X.icon(el.dataset.icon);
-    X.report.init();
     X.datasetMenu.init();
+    X.report.init();
     X.find.init();
     X.setup.init();
     if (meta.sampled_cpu) {

@@ -80,7 +80,7 @@
   // Use the same frequency scale and bin boundaries on every panel.
   // Narrow views combine adjacent bins rather than drawing hairline bars.
   function histogram(rc,layout) {
-    const {w,xOfL,HIST,END}=layout, T=X.T;
+    const {w,xOfL,HIST,END,onlyTimes}=layout, T=X.T;
     const groups=rc.groups, stride=w<220 ? 4 : w<470 || !rc.split && groups.length>1 ? 2 : 1;
     rc.stride=stride;
     const nb=rc.NB/stride, width=w/nb;
@@ -117,6 +117,8 @@
     return (out,panel)=>{
       const y=panel.y+HIST-2, count=panel.groups.length;
       const gap=clamp(width*.18,1,3), bw=(width-gap)/Math.max(count,1);
+      const side=panel.groups[0]?.side;
+      const refs=rc.refs.filter(g=>g.marker || !rc.split || S.side[g.g]===side+'Outlines');
       out.push(`<path d="M${x(0)} ${n1(y)}H${END}" stroke="${T.line}"/>`);
       panel.groups.forEach((g,i)=>{
         const row=series.get(g), color=T[g.side];
@@ -128,28 +130,41 @@
         });
         out.push(`<path class="range-bars" data-side="${g.side}" d="${path}" fill="${color}" opacity=".79"/>`);
         if (row.projected) out.push(outline(y,row.projected,count===1 ? T.m3 : color,true));
-        const ly=panel.y+HIST/2+(i-(count-1)/2)*16;
-        const label=X.sideNames(g.side), n=g.units.length.toLocaleString();
-        const room=layout.W-END-40-X.textWidth(n,11,400);
-        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
-        out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
-        out.push(X.txt(END+27,ly,X.fitText(label,11.5,600,room),{base:'central',fill:T.ink,size:11.5,weight:600}));
-        out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
-        out.push('</g>');
       });
+      const legend=onlyTimes ? panel.groups.concat(refs) : panel.groups;
+      const slots=Math.max(2,Math.floor((HIST-4)/16));
+      const rows=Math.min(legend.length,slots);
+      for (let i=0;i<rows;i++) {
+        const ly=panel.y+HIST/2+(i-(rows-1)/2)*16;
+        if (i===slots-1 && legend.length>slots) {
+          out.push(X.txt(END+27,ly,'+'+(legend.length-i)+' more',{base:'central',fill:T.muted,size:11}));
+          break;
+        }
+        const g=legend[i], color=T[g.side || X.sideKey(g.g)];
+        const label=g.side ? X.sideNames(g.side) : X.groupName(g.g), n=g.units.length.toLocaleString();
+        const available=layout.W-END-32, room=available-8-X.textWidth(n,11,400);
+        const name=room<60 ? (g.side ? X.sideNames(g.side,X.report.shortName) : X.report.shortName(g.g)) : label;
+        const showCount=room>=60 || X.textWidth(name,11.5,600)<=room;
+        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
+        if (g.side) out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
+        else out.push(`<g transform="translate(${END+12} ${n1(ly-6)})">${X.glyph(S.side[g.g],color)}</g>`);
+        out.push(X.txt(END+27,ly,X.fitText(name,11.5,600,showCount ? room : available),{base:'central',fill:T.ink,size:11.5,weight:600}));
+        if (showCount) out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
+        out.push('</g>');
+      }
       // Reference datasets stay references. Never fold an outline or a
       // dot into the denominator of either side's phase breakdown.
-      for (const g of rc.refs) {
+      for (const g of refs) {
         const color=T[X.sideKey(g.g)];
         if (g.marker) {
           const ticks=new Set();
           for (const i of g.units) ticks.add(Math.round(xOfL(rc.log(data.units[i].ms))*3)/3);
           for (const px of ticks) out.push(`<circle cx="${n1(px)}" cy="${n1(y)}" r="2.6" fill="${T.surface}" stroke="${color}" stroke-width="1.4"/>`);
-        } else if (!rc.split || S.side[g.g]===panel.groups[0].side+'Outlines') {
+        } else {
           out.push(outline(y,series.get(g).measured,color,false));
         }
       }
-      if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===panel.groups[0].side)) {
+      if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===side || refs.some(g=>g.g===data.units[S.sel].g))) {
         const px=n1(xOfL(rc.log(data.units[S.sel].ms)));
         out.push(`<path d="M${px} ${panel.y}V${n1(y)}" stroke="${T.sel}" stroke-width="2"/>`);
       }
@@ -197,25 +212,27 @@
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
     const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
-    const HIST=43, GAP=rc.split ? 13 : 0, N=rc.panels.length;
+    const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const DOMH=clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
+    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
+    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
     const empty=!rc.groups.length, waiting=X.scenarioOn() && !X.proj();
-    if (!empty && !waiting) prepare(rc,limit);
+    if (!onlyTimes && !empty && !waiting) prepare(rc,limit);
     picture.disabled=waiting || !!rc.pending || !!rc.error;
     svg.setAttribute('aria-busy',String(waiting || !!rc.pending));
     const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19;
-    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST});
+    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST,onlyTimes});
     for (const [i,panel] of rc.panels.entries()) {
       panel.y=i*(H+GAP);
       panel.top=panel.y+HIST+5;
       out.push(`<g class="range-plot" data-panel="${i}">`);
       drawHistogram(out,panel);
-      if (panel.dom) {
+      if (DOMH && panel.dom) {
         out.push(...dominanceSvg(panel.dom,xOfL,panel.top,DOMH,W,i));
-      } else {
+      } else if (DOMH) {
         const status=empty ? 'Choose a dataset for the left or right.' :
           rc.error ? 'Breakdown failed. Reopen to retry.' : 'Calculating breakdown…';
         out.push(X.txt(W/2,panel.top+DOMH/2,status,{anchor:'middle',fill:T.muted,size:12}));
@@ -365,9 +382,10 @@
       hoverBand(-1);
       const b=rc.bin(at.l), first=b-b%rc.stride;
       const atBin=i=>rc.value(rc.lo+(rc.hi-rc.lo)*i/rc.NB);
-      const rows=rc.groups.map(g=>{
+      const rows=[...rc.groups,...rc.refs].map(g=>{
         const n=g.counts.slice(first,first+rc.stride).reduce((a,v)=>a+v,0);
-        return `<div class="part-detail"><span>${esc(X.sideNames(g.side))}</span><b>${n.toLocaleString()} · ${esc(X.fmtPct(n/g.units.length))}</b></div>`;
+        const name=g.side ? X.sideNames(g.side) : X.groupName(g.g);
+        return `<div class="part-detail"><span>${esc(name)}</span><b>${n.toLocaleString()} · ${esc(X.fmtPct(n/g.units.length))}</b></div>`;
       });
       return tip(`<div class="t1">${X.fmtMs(atBin(first))}–${X.fmtMs(atBin(first+rc.stride))}</div>`+rows.join(''));
     }
