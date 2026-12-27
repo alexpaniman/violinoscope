@@ -59,7 +59,6 @@ probe.stream=label=>{
     zoomPhases:()=>box.width, panPhases:()=>box.x, scrollWide:()=>box.x, scrollGroup:()=>box.x,
     zoomTimeline:()=>span(TX.nav.win()), zoomSelected:()=>span(TX.nav.win()), panTimeline:()=>TX.nav.win()[0],
     zoomComparison:()=>span(TX.flame.heavyWindow()), panComparison:()=>TX.flame.heavyWindow()[0],
-    zoomSetup:()=>span(TX.setup.window()),
     scrollPicker:()=>document.querySelector('#v-add .add-list').scrollTop,
     zoomPicker:()=>document.querySelector('#v-add .picker-plot').offsetWidth,
     scrollSetupPaths:()=>document.querySelector('#setup-paths').scrollTop,
@@ -117,7 +116,7 @@ probe.arm=([type,settleOn,label])=>{
           const waiting=settleOn==='picker' ? picker.preparing :
             settleOn==='duration' ? TX.range.preparing :
             settleOn==='view' ? TX.viewLoader?.busy :
-            settleOn==='setup' ? TX.setup.busy || TX.setup.preparing :
+            settleOn==='setup' ? TX.setup.dirty || TX.setup.preparing :
             TX.layouts.suggesting || picker.adding || TX.viewLoader?.busy || !g || g.pts.length!==g.n || document.querySelector('#v-dots').hidden;
           if (waiting) {
             requestAnimationFrame(settle);
@@ -176,9 +175,9 @@ async def exercise(page, args, after_edit=None):
     settle = {'suggestLayout': 'dots', 'openPicker': 'picker', 'searchPicker': 'picker',
               'browsePicker': 'picker', 'broadSearch': 'picker', 'openPickerGraph': 'picker',
               'openGroupPicker': 'picker', 'searchGroup': 'picker', 'addGroup': 'dots', 'undoGroup': 'dots',
-              'addViolin': 'dots', 'undoViolin': 'dots', 'applyRules': 'setup', 'showAllSetupPaths': 'setup',
+              'addViolin': 'dots', 'undoViolin': 'dots', 'showAllSetupPaths': 'setup',
               'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
-              'openSetup': 'setup', 'draftRename': 'setup', 'draftFilter': 'setup',
+              'openSetup': 'setup', 'renameSetup': 'setup',
               'applyFilter': 'setup', 'openProfile': 'view', 'colorThrough': 'view', 'openComparison': 'view',
               'openTimeline': 'view', 'openSpans': 'view', 'openDuration': 'duration'}
 
@@ -440,39 +439,31 @@ async def exercise(page, args, after_edit=None):
     await click('openSetup', '#open-setup')
     assert await page.evaluate("TX.S.view==='setup'")
     if args.extended or args.stress:
-        assert await page.locator('.setup-path-row').count(), 'Use a recording with editable paths'
-    if await page.locator('.setup-path-row').count():
-        if args.extended and await page.locator('#setup-all').is_visible():
-            await click('showAllSetupPaths', '#setup-all')
-        await click('selectSetupPath', '.setup-path-row')
-        assert await page.locator('#setup-name').is_visible()
-        await click('fitSetup', '#ov-fit, #setup-fit')
-        await page.mouse.move(340, 210)
-        await wheel('zoomSetup', 0, -24, True)
-        assert await page.evaluate('TX.setup.window()[1]-TX.setup.window()[0]<1')
-        if args.extended:
-            await page.locator('#setup-name').fill('Benchmark phase')
-            await click('draftRename', '#setup-rename')
-            assert await page.evaluate('TX.setup.dirty')
-            await click('applyRules', '#setup-apply')
-            assert await page.evaluate('!TX.setup.busy && !TX.setup.dirty')
+        await click('showAllSetupPaths', '#setup-expand')
+    label = '.setup-path-row:not(.root,.picked) .setup-path-label'
+    if await page.locator(label).count():
+        await click('selectSetupPath', label)
+    if args.extended or args.stress:
+        assert await page.is_visible('#setup-edit'), 'Use a recording with editable paths'
+    if args.extended:
+        await page.click('#setup-edit')
+        await page.fill('#setup-name', 'Benchmark phase')
+        await click('renameSetup', '#setup-rename')
+        assert await page.evaluate("!TX.setup.dirty && TX.layout.hasName('Benchmark phase')")
     wide = None
     if args.stress:
         # Browse an actual virtualized list before applying a filter.
-        await page.locator('#setup-all').click()
-        await page.wait_for_function('!TX.setup.preparing')
         paths = page.locator('#setup-paths')
         await paths.hover()
         await paths.evaluate('el=>el.scrollTop=0')
         await wheel('scrollSetupPaths', 0, 144)
         assert await paths.evaluate('el=>el.scrollTop>0')
         assert 0 < await page.locator('.setup-path-row').count() < 100
-        await page.click('#setup-limits summary')
-        option = '#setup-limits input:enabled:not(:checked)'
-        assert await page.locator(option).count(), 'The stress workload requires two fills'
-        await click('draftFilter', option)
-        assert await page.evaluate('TX.setup.dirty')
-        await click('applyFilter', '#setup-apply')
+        await page.locator('.setup-heading').first.click()
+        if await page.is_hidden('#setup-recording'):
+            await page.locator('.setup-heading').first.click()
+        assert await page.is_visible('#setup-only:not(:checked)'), 'Use two or more unfiltered recordings'
+        await click('applyFilter', '#setup-only')
         assert await page.evaluate('!TX.setup.dirty && Object.values(TX.alignment.spec).some(s=>s.only)')
 
         # Generate the same wide layout as performance_check.py. Only the
@@ -570,7 +561,7 @@ async def main():
                         help='Chromium diagnostic. Collect garbage and sample memory after the first, last and every Nth undo')
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
     parser.add_argument('--suggest', action='store_true', help='Click Suggest layout on a fresh or unmatched recording')
-    parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a draft and applied path rule')
+    parser.add_argument('--extended', action='store_true', help='Exercise what-if, duration and a path rename through measurement updates')
     parser.add_argument('--stress', action='store_true', help='Browse broad picker matches, zoom their graph, color the profile, scroll Setup, apply a path filter and scroll 75 grouped paths')
     parser.add_argument('--continuous', action='store_true', help='Send consecutive wheel inputs without waiting for paint')
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')

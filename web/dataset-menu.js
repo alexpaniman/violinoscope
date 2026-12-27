@@ -41,7 +41,7 @@
   }
   function render() {
     const {counts}=X.unitsInView(true), active=[];
-    const comparing=S.tab==='setup' || (S.tab==='profile' && S.prof==='compare');
+    const comparing=S.tab==='profile' && S.prof==='compare';
     $('dataset-scope').hidden=!comparing;
     if (timeline!==S.timeline) {
       timeline=S.timeline;

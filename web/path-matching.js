@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   function trie() { return {children:new Map(),target:null}; }
-  // Both the draft and the applied projection walk this trie. Explicit
+  // Both the path preview and the applied calls walk this trie. Explicit
   // translations take precedence over the inherited subtree filter.
   const excluded={keep:false};
   const omit=rule=>rule?.skip || (rule?.keep===false && !rule.target);
@@ -197,7 +197,7 @@
           if (id===undefined) {
             id=~virtual.length;
             groups.set(key,id);
-            virtual.push({name,depth:j,target,parent,flow,at:r,kids:[]});
+            virtual.push({name,parent,flow,at:r,kids:[]});
             if (parent<0) virtual[~parent].kids.push(id);
           }
           parent=id;
@@ -253,19 +253,6 @@
     return parts;
   }
   const duration=part=>Math.round((part.end-part.start)*1000)/1000;
-  // Setup has the recorded durations already. Preview only the additional
-  // ancestors, using exactly the intervals that Apply will materialize.
-  function* derivedSteps(tree,names,plan,add) {
-    const {matches,sameParents}=yield* matchTree(tree,names,plan);
-    if (sameParents) return;
-    const moved=yield* relocate(tree,names,matches);
-    if (!moved) return;
-    for (let j=0;j<moved.parts.length;j++) {
-      if (j && !(j&16383)) yield;
-      const part=moved.parts[j];
-      add(part.group.target,part.group.depth,duration(part));
-    }
-  }
   // A reversed insertion pass preserves sibling order without allocating
   // a node or child array per call. A virtual group takes the position of
   // its first contributing row. Zero terminates each list (the root is
@@ -327,5 +314,5 @@
     }
     return yield* finish(tree,rows,dest.subarray(0,n),tracks,derived);
   }
-  window.ViolinMatching={compile,projectSteps,rulesFor,match,omit,derivedSteps};
+  window.ViolinMatching={compile,projectSteps,rulesFor,match,omit};
 })();

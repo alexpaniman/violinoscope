@@ -69,6 +69,7 @@ async def capture(args):
         await page.evaluate('TX.select(null)')
         await page.set_viewport_size({'width': 1280, 'height': 720})
         await page.click('#open-setup')
+        await page.wait_for_function('!TX.setup.preparing')
         await page.locator('.setup-path-row').first.wait_for()
         await shot('setup')
         assert not errors, errors

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise path alignment gestures on an offline report with two distinct recordings."""
+"""Exercise the shared Setup tree, measured effects and portable recordings."""
+import argparse
 import asyncio
 import json
 import random
@@ -42,6 +43,29 @@ def fixture(folder):
     return target.as_uri()
 
 
+
+SETTLED = '!TX.setup.busy && !TX.setup.dirty && !TX.setup.preparing'
+
+
+async def settled(page):
+    await page.wait_for_function(SETTLED)
+    await page.evaluate('TX.layout.check()')
+
+
+def label(page, path):
+    return page.locator(f'.setup-path-label[title="{path}"]')
+
+
+def row(page, path):
+    return page.locator('.setup-path-row', has=label(page, path))
+
+
+async def rename(page, text):
+    await page.click('#setup-edit')
+    await page.fill('#setup-name', text)
+    await page.press('#setup-name', 'Enter')
+
+
 async def checkout_example(browser, folder, errors):
     """Keep the walkthrough in docs/reports.md executable."""
     report=folder/'checkout.html'
@@ -50,22 +74,19 @@ async def checkout_example(browser, folder, errors):
     page=await opened(browser, report.as_uri(), errors)
     assert await page.evaluate("TX.S.mode==='ms' && TX.report.groups().map(g=>TX.groupName(g.id)).join(',')==='Before,After'")
     await page.click('#open-setup')
-    assert await page.inner_text('#setup-unmatched')=='Unmatched 6'
+    await settled(page)
     payment_count="TX.layout.availability('pay').reduce((n,v)=>n+v,0)"
     assert await page.evaluate(payment_count)==48
-    paths=page.locator('.setup-path-label')
-    await paths.get_by_text('Catalog client',exact=True).click()
+    assert await page.locator('.setup-path-row.related').count()==1
+    await label(page,'Checkout / Catalog client').click()
     await page.click('#setup-skip')
-    assert await page.inner_text('#setup-unmatched')=='Unmatched 3'
-    await paths.get_by_text('Card payment',exact=True).click()
+    await label(page,'Checkout / Card payment').click()
+    await page.click('#setup-edit')
     await page.fill('#setup-name','Pay by card')
     assert await page.inner_text('#setup-rename')=='Merge'
     await page.click('#setup-rename')
-    assert await page.inner_text('#setup-unmatched')=='Unmatched 1'
-    assert await page.evaluate(payment_count)==48
-    await page.click('#setup-pending')
-    await page.click('#setup-apply')
-    await page.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    await settled(page)
+    assert await row(page,'Checkout / Fraud check').locator('.absent').count()==1
     assert await page.evaluate(payment_count)==96
     assert await page.evaluate("""() => {
       const {units}=TX.data, before=new Map(), pay=TX.layout.msOf('pay'), fraud=TX.layout.msOf('fraud');
@@ -139,105 +160,26 @@ async def rename_cases(browser, folder, errors):
     await page.get_by_role('button',name='Find in Setup').click()
     await page.wait_for_function('!TX.setup.preparing')
     assert await page.input_value('#setup-find')=='"Common"'
-    assert await page.input_value('#setup-name')=='Common'
-    assert await page.get_attribute('#setup-all','aria-pressed')=='true'
-    await page.fill('#setup-name','Read / write')
-    await page.press('#setup-name','Enter')
-    assert '“Common phase” will have no matching spans' in await page.inner_text('#setup-phases')
-    # Going back and finding a repeated span keeps the draft intact and
-    # lets the reader choose a caller instead of picking one arbitrarily.
+    assert await page.inner_text('.picked .setup-path-label')=='Common'
+    await rename(page, 'Read / write')
+    await settled(page)
+    assert '“Common phase” has no matching spans' in await page.inner_text('#toast')
     await page.click('[data-tab=violins]')
     await page.evaluate("""()=>{
       const [sql]=TX.layout.add(['~pick:SQL'],TX.ROOT);
       TX.openCard(sql,{left:100});
     }""")
     await page.get_by_role('button',name='Find in Setup').click()
+    await settled(page)
     assert await page.input_value('#setup-find')=='"SQL"'
-    assert await page.locator('.setup-path-row').count()==2
-    assert await page.is_hidden('#setup-actions')
-    assert await page.locator('.setup-path-row[aria-pressed=true]').count()==0
-    assert await page.evaluate('TX.setup.dirty')
-    # A name highlighted in Spans is also searchable from Setup. Resolve
-    # aliases against the current draft. Repeated names need a caller.
-    for name in ('Common','SQL'):
-        await page.click('[data-tab=spans]')
-        await page.locator(f'#spans tr[data-name="{name}"]').first.click()
-        await page.click('#open-setup')
-        assert await page.inner_text('#setup-highlight')==f'Find “{name}”'
-        await page.click('#setup-highlight')
-        assert await page.input_value('#setup-find')==f'"{name}"'
-        assert await page.evaluate('TX.setup.dirty')
-        if name=='Common':
-            assert await page.input_value('#setup-name')=='Read / write'
-            await page.click('#setup-deselect')
-        else:
-            assert await page.locator('.setup-path-row').count()==2
-            assert await page.is_hidden('#setup-actions')
-    await page.evaluate('TX.spans.pick(null)')
-    assert await page.is_hidden('#setup-highlight')
-    for query in ('"Common"', '"Read / write"'):
-        await page.fill('#setup-find',query)
-        assert await page.locator('.setup-path-row').count()==1
-        assert 'Read / write' in await page.locator('.setup-path-row').inner_text()
-    await page.fill('#setup-find','Request / Common')
-    assert await page.input_value('#setup-name')=='Read / write'
-    await page.fill('#setup-find','Read / write')
-    assert await page.locator('.setup-path-row').count()==1
-    await page.fill('#setup-find',r'Request / Read \/ write')
-    assert await page.locator('.setup-path-row').count()==1
-    await page.fill('#setup-name','Common')
-    await page.press('#setup-name','Enter')
-    assert await page.is_hidden('#setup-phases')
-    assert await page.is_disabled('#setup-apply')
-    assert await page.inner_text('#setup-rule-count')=='0'
-    await page.close()
-
-
-async def interrupted_search(browser, folder, errors):
-    """A delayed lookup cannot select stale rows or change a closed draft."""
-    page=await opened(browser,(folder/'report.html').as_uri(),errors)
-    await page.evaluate("""()=>{
-      TX.S.side.C='off'; TX.go('setup');
-      const {batch}=TX.tasks, resume=TX.yieldTask, waiting=[];
-      window.holdSearch=()=>{
-        TX.tasks.batch=()=>({done:false});
-        TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
-      };
-      window.finishSearch=async()=>{
-        TX.tasks.batch=batch; TX.yieldTask=resume;
-        // Complete the current request first, then release all stale jobs.
-        while (waiting.length) {waiting.pop()();await resume();}
-      };
-    }""")
-    await page.wait_for_function('!TX.setup.preparing')
-    await page.evaluate('holdSearch()')
-    await page.fill('#setup-find','Request / Common')
-    await page.press('#setup-find','Enter')
-    await page.fill('#setup-find','"Old"')
-    await page.press('#setup-find','Enter')
-    assert await page.get_attribute('#setup-paths','aria-busy')=='true'
-    assert await page.is_hidden('#setup-actions')
-    await page.evaluate('finishSearch()')
-    assert await page.input_value('#setup-name')=='Old'
-    assert await page.locator('.setup-path-row').count()==1
-    assert await page.inner_text('#setup-count')=='1 path'
-    await page.click('#setup-destination')
-    await page.get_by_role('option').first.wait_for()
-    await page.evaluate('holdSearch()')
-    await page.fill('#setup-search','New')
-    await page.press('#setup-search','Enter')
-    assert await page.get_attribute('#setup-options','aria-busy')=='true'
-    await page.press('#setup-search','Escape')
-    await page.evaluate('finishSearch()')
-    assert not await page.evaluate('TX.setup.dirty')
-    await page.evaluate('holdSearch()')
-    await page.fill('#setup-find','Request / Common')
-    await page.click('[data-tab=violins]')
-    await page.evaluate('finishSearch()')
-    assert not await page.evaluate('TX.setup.preparing')
-    await page.click('#open-setup')
-    assert await page.input_value('#setup-name')=='Old'
-    assert await page.input_value('#setup-find')=='Request / Common'
+    assert await page.locator('.setup-path-label',has_text='SQL').count()==2
+    assert await page.is_hidden('#setup-tools')
+    await page.fill('#setup-find','"Common"')
+    await settled(page)
+    assert await page.inner_text('.picked .setup-path-label')=='Read / write'
+    await page.click('#setup-move')
+    assert await page.input_value('#setup-name')==r'Request / Read \/ write'
+    await page.press('#setup-name','Escape')
     await page.close()
 
 
@@ -278,55 +220,16 @@ async def missing_layout(browser, folder, errors):
     await page.evaluate("TX.layout.rename('name0','Another absent phase')")
     await page.click('#v-start-more')
     await page.fill('#setup-find','Request / Old')
-    await page.click('#setup-use-name')
-    await page.wait_for_selector('#setup-options [role=option]')
-    assert await page.locator('#setup-options [role=option]').count()==40
-    assert await page.is_hidden('#setup-enter-path')
-    await page.fill('#setup-search','Layout label 71')
-    await page.press('#setup-search','Enter')
-    assert await page.input_value('#setup-name')=='Required 71'
-    assert not await page.evaluate('TX.setup.dirty')
-    await page.press('#setup-name','Enter')
-    await page.click('#setup-apply')
-    await page.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
+    await rename(page,'Required 71')
+    await settled(page)
     assert await page.evaluate("TX.layout.availability('name71').includes(1)")
     await page.click('[data-tab=violins]')
     assert await page.is_hidden('#v-start')
     await page.close()
 
 
-async def download_cases(browser, folder, errors):
-    """Portable reports contain exactly the rules the reader chose."""
-    page=await opened(browser,(folder/'report.html').as_uri(),errors)
-    await page.set_viewport_size({'width':320,'height':568})
-    await page.click('#open-setup')
-    await page.fill('#setup-find','Request / Old')
-    await page.fill('#setup-name','Revised')
-    await page.click('#setup-rename')
-    await page.evaluate("TX.go('spans')")
-    await page.click('#download')
-    await page.wait_for_selector('#download-choice:modal')
-    assert await page.locator('#download-choice').evaluate(
-        'el=>el.scrollWidth===el.clientWidth && el.getBoundingClientRect().bottom<=innerHeight')
-    await page.keyboard.press('Escape')
-    assert await page.evaluate('TX.setup.dirty && !TX.alignment.spec.A')
-    for action in ('current','apply'):
-        await page.click('#download')
-        async with page.expect_download() as exported:
-            await page.click(f'#download-choice [value="{action}"]')
-        target=folder/f'draft-{action}.html'
-        await (await exported.value).save_as(str(target))
-        check=await opened(browser,target.as_uri(),errors)
-        name=await check.evaluate('TX.alignment.spec.A?.rules[0].to.at(-1)')
-        assert name==('Revised' if action=='apply' else None), name
-        assert await page.evaluate('TX.setup.dirty')==(action=='current')
-        assert await check.evaluate('!TX.setup.dirty')
-        await check.close()
-    await page.close()
-
-
 async def grouped_cases(browser, folder, errors):
-    """Compare two fills from one dataset and reopen its compact path filter."""
+    """Two display groups from one recording share one editable column."""
     data=folder/'groups.jsonl'
     rnd=random.Random(926)
     with data.open('w') as stream:
@@ -344,50 +247,16 @@ async def grouped_cases(browser, folder, errors):
                    check=True,capture_output=True)
     p=await opened(browser,target.as_uri(),errors)
     await p.click('#open-setup')
-    assert await p.locator('.setup-key b').all_text_contents()==['Stable','Preview']
-    assert (await p.locator('#setup-columns > span').all_text_contents())[1:]==['Stable','Preview']
-    first=p.locator('.setup-path-row').first
-    await p.click('#setup-columns [data-sort=right]')
-    assert 'Preview work' in await first.inner_text()
-    await p.press('#setup-columns [data-sort=right]', 'Enter')
-    assert 'Child' in await first.inner_text() and await first.get_attribute('data-fill')=='2'
-    await p.click('#setup-columns [data-sort=left]')
-    assert 'Stable work' in await first.inner_text()
-    assert not await p.evaluate('TX.setup.dirty')
-    await p.fill('#setup-find','Request / Common')
-    assert await p.inner_text('.setup-sources')=='Applies to all groups in Build'
-    assert await p.locator('#setup-selected .setup-side').all_text_contents()==[
-        'Left 500 µs (25%)','Right 500 µs (25%)']
-    await p.click('#setup-limits summary')
-    await p.check('#setup-limits input')
-    await p.click('#setup-apply')
-    await p.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
-    assert await p.evaluate('TX.alignment.spec.Build.subtrees.length')==2
-    assert await p.evaluate('TX.layout.pathCount')==2
-    saved=folder/'filtered.html'
-    saved.write_text(await p.evaluate('async()=>(await TX.download.build()).text()'))
-    await p.close()
-    p=await opened(browser,saved.as_uri(),errors)
-    assert await p.evaluate('TX.layout.pathCount')==2
-    await p.click('#open-setup')
-    assert 'Every path is shared' in await p.inner_text('#setup-selected')
-    assert await p.is_hidden('#setup-help')
-    assert await p.is_hidden('#setup-longest')
-    await p.locator('.setup-path-row').first.click()
-    assert await p.is_hidden('#setup-destination')
-    assert await p.is_hidden('#setup-extend')
-    assert await p.is_visible('#setup-move')
-    await p.click('#setup-move')
-    await p.keyboard.press('Escape')
-    assert await p.evaluate("document.activeElement.id==='setup-move'")
-    await p.click('#setup-skip')
-    assert await p.inner_text('#setup-hint')=='Span skipped in the preview.'
-    await p.click('#setup-undo')
-    await p.click('#setup-limits summary')
-    await p.uncheck('#setup-limits input')
-    await p.click('#setup-apply')
-    await p.wait_for_function('!TX.setup.busy && !TX.setup.dirty')
-    assert await p.evaluate('TX.layout.pathCount')==124
+    await settled(p)
+    assert await p.locator('.setup-heading').all_text_contents()==['Build']
+    await label(p,'Request / Common').click()
+    await rename(p,'Shared')
+    await settled(p)
+    assert await p.evaluate("Object.keys(TX.alignment.spec).join()==='Build'")
+    assert await p.evaluate("TX.data.units.every((u,i)=>TX.rawSpans(i).names.includes('Shared'))")
+    await p.click('#setup-reset')
+    await settled(p)
+    assert await p.evaluate('TX.chunk(0)===TX.recordedChunk(0)')
     await p.close()
 
 
@@ -420,7 +289,8 @@ async def scale_cases(browser, folder, errors):
     p = await opened(browser, target.as_uri(), errors)
     await p.set_viewport_size({'width': 1030, 'height': 605})
     await p.click('#open-setup')
-    assert await p.evaluate('TX.chunkCount > 1 && TX.setup.model().nodes.length > 3000')
+    await settled(p)
+    assert await p.evaluate('TX.chunkCount > 1 && TX.layout.pathCount > 3000')
     # Even a series of instant dictionary changes must return to the
     # browser once the shared budget is exhausted between two parts.
     assert await p.evaluate("""async()=>{
@@ -438,673 +308,470 @@ async def scale_cases(browser, folder, errors):
         delete performance.now;TX.recordedChunk=recordedChunk;TX.yieldTask=yieldTask;
       }
     }""")
-    await p.evaluate("TX.setRange([0,4])")
-    assert 'hides one side' in await p.inner_text('#setup-selected')
-    assert await p.inner_text('#setup-datasets')=='Clear time range'
-    await p.click('#setup-datasets')
-    assert await p.evaluate('!TX.S.range && TX.setup.model().items.some(n=>n.mask===3)')
-    assert 0 < await p.locator('.setup-frame').count() < 60
-    assert 0 < await p.locator('.setup-path-row').count() < 30
-    assert await p.locator('#setup-review').is_hidden()
-    # Equal, subpixel paths use the same tie break as the duration list.
-    # Inspecting one must leave the saved report and draft unchanged.
-    assert await p.inner_text('#setup-longest')=='Inspect longest unmatched path · 1 µs (<0.1%)'
-    first=await p.locator('.setup-path-row').first.get_attribute('title')
-    await p.press('#setup-longest','Enter')
-    assert first.startswith(await p.get_attribute('.setup-full','title')+' · ')
-    assert await p.evaluate("!TX.setup.dirty && document.activeElement.id==='setup-deselect'")
-    assert await p.is_hidden('#setup-longest')
-    await p.press('#setup-deselect','Enter')
-    await p.click('#ov-fit')
-    assert await p.locator('#setup-apply').evaluate('el=>el.getBoundingClientRect().bottom<=innerHeight')
-    ruler=await p.locator('#setup-axis').bounding_box()
-    await p.hover('#setup-chart-scroll')
-    await p.mouse.wheel(0, 360)
-    await p.wait_for_function("document.querySelector('#setup-chart-scroll').scrollTop > 0")
-    assert ruler and await p.locator('#setup-axis').bounding_box()==ruler
-    assert await p.evaluate('TX.setup.window()') == [0, 1]
-    await p.keyboard.down('Control')
-    await p.mouse.wheel(0, -180)
-    await p.keyboard.up('Control')
-    await p.wait_for_function("TX.setup.window()[1]-TX.setup.window()[0] < 1")
-    await p.keyboard.press('f')
-    assert await p.evaluate('TX.setup.window()') == [0, 1]
-    deep = 'Request / ' + 'Recursive / ' * 64 + 'Leaf'
-    await p.fill('#setup-find', deep)
-    assert 'Recursive ×64' in await p.inner_text('#setup-selected')
-    assert await p.get_attribute('.setup-full', 'title') == deep
-    assert await p.locator('.setup-frame[aria-pressed=true]').evaluate("""el=>{
-      const box=el.closest('#setup-chart-scroll').getBoundingClientRect(), r=el.getBoundingClientRect();
-      return box.top<=r.top && r.bottom<=box.bottom+1;
+    await p.click('#setup-expand')
+    await settled(p)
+    # Scroll through overlapping windows in both directions. Keep a
+    # focused button mounted and the logical rows in exact screen order.
+    assert await p.evaluate("""async()=>{
+      const box=document.querySelector('#setup-paths'), body=document.querySelector('#setup-rows');
+      const name=body.children[10].querySelector('.setup-path-label');
+      name.focus();
+      for (const y of [136,238,102,0,204,68,0]) {
+        box.scrollTop=y;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        if (document.activeElement!==name || !name.isConnected) return false;
+        const rows=Array.from(body.children);
+        if (!rows.every((r,i)=>+r.dataset.i===+rows[0].dataset.i+i && r.offsetTop===+r.dataset.i*34))
+          return false;
+      }
+      return true;
     }""")
-    await p.fill('#setup-find', 'Request / 0 task 1499')
-    assert await p.input_value('#setup-name') == '0 task 1499'
-    await p.click('#setup-destination')
-    await p.locator('#setup-options [role=option]').first.wait_for()
-    assert await p.locator('#setup-options [role=option]').count() == 40
-    await p.keyboard.press('PageDown')
-    assert await p.get_attribute('#setup-search', 'aria-activedescendant') == 'setup-option-40'
-    await p.keyboard.press('Escape')
-    await p.click('#ov-fit')
-    await p.fill('#setup-find', '')
-    await p.press('#setup-find', 'ArrowDown')
-    await p.keyboard.press('End')
-    assert '1499' in await p.evaluate('document.activeElement.title')
-    await p.keyboard.press('Enter')
-    assert await p.input_value('#setup-name') == '1 task 1499'
-    await p.evaluate("""async id=>{
-      const rules=Array.from({length:75},(_,n)=>({from:['Request','0 task '+String(n).padStart(4,'0')],to:['Request','Renamed '+n]}));
-      await TX.alignment.apply({[id]:{rules}});
-      const {names}=TX.chunk(0), raw=TX.recordedChunk(0).names;
-      if (names===raw || names.length!==raw.length+rules.length ||
-          rules.some(({to})=>!names.includes(to[1]) || raw.includes(to[1])))
-        throw Error('Each new projected name should be interned exactly once in the display dictionary.');
-      TX.render();
-    }""", datasets[0])
-    assert await p.inner_text('#setup-rule-count') == '75'
-    assert await p.locator('.setup-rule').count() == 20
-    editor=p.locator('.setup-editor')
-    await editor.evaluate('el=>el.scrollTop=el.scrollHeight')
-    assert await editor.evaluate('el=>el.scrollTop>0')
-    await p.locator('.setup-path-row').first.click()
-    assert await editor.evaluate('el=>el.scrollTop===0')
-    await p.click('#setup-rule-nav button:last-child')
-    assert 'Renamed 20' in await p.locator('.setup-rule').first.inner_text()
-    await p.fill('#setup-rule-nav input', 'Renamed 74')
-    assert await p.locator('.setup-rule').count() == 1
-    await p.click('.setup-rule [data-rule]')
-    assert await p.inner_text('#setup-rule-count') == '74'
-    await p.click('#setup-apply')
-    await p.wait_for_function("document.querySelector('#setup-hint').textContent.startsWith('Rules applied.')")
-    rules = await p.evaluate('id=>TX.alignment.spec[id].rules', datasets[0])
-    assert len(rules) == 74 and rules[-1]['to'][-1] == 'Renamed 73'
-    for width,height in ((320,568),(390,568),(800,568),(801,568),(844,390),(920,540),(980,568),(1280,568)):
-        await p.set_viewport_size({'width': width, 'height': height})
-        await p.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
-        assert await p.evaluate("""()=>['#setup','#controls','.setup-browse','.setup-footer'].every(selector=>{
-          const el=document.querySelector(selector);
-          return el.scrollWidth<=el.clientWidth+1;
-        })"""), width
-        assert await p.locator('#setup-apply').evaluate("""el=>{
-          const r=el.getBoundingClientRect();
-          return r.bottom<=innerHeight && r.top>=0 && document.elementFromPoint(r.x+5,r.y+5)===el;
-        }"""), (width,height)
-        if (width,height)==(844,390):
-            assert await p.locator('#setup').evaluate('el=>el.scrollHeight<=el.clientHeight+1')
-            await p.click('#setup-jump-rules')
-            assert await p.evaluate("document.activeElement.id==='setup-rules-title'")
+    await p.locator('#setup-paths').evaluate('el=>el.scrollTop=el.scrollHeight')
+    await label(p, 'Request / 1 task 1499').wait_for()
+    assert await p.locator('.setup-path-row').count()<40
+    await p.fill('#setup-find','"Leaf"')
+    await settled(p)
+    await p.press('#setup-find','Enter')
+    assert await p.locator('.picked .setup-path-label').inner_text()=='Leaf'
+    await p.fill('#setup-find','1 task 1421')
+    await settled(p)
+    assert await p.locator('.picked .setup-path-label').inner_text()=='1 task 1421'
+    await rename(p,'Moved')
+    await settled(p)
+    await p.fill('#setup-find','"1 task 1421"')
+    await settled(p)
+    assert await p.locator('.picked .setup-path-label').inner_text()=='Moved'
+    await p.click('#setup-undo')
+    await settled(p)
+    assert await p.evaluate('!Object.keys(TX.alignment.spec).length')
     await p.close()
 
 
-async def run():
+async def transaction(browser, folder, errors):
+    other=await opened(browser,(folder/'report.html').as_uri(),errors)
+    # Keep the old recording, phase state and prepared distributions
+    # consistent until the replacement index can be committed.
+    transaction=await other.evaluate("""async()=>{
+      const L=TX.layout, old=TX.alignment.spec;
+      const config={A:{rules:[{from:['Request','Old'],to:['Request','Renamed']}]}};
+      const i=TX.data.units.findIndex(u=>u.ds==='A');
+      // Abort after the private index is complete, at the last
+      // point before the new measurements could be published.
+      const request=new AbortController();
+      const stopped=await TX.alignment.apply(config,message=>{
+        if (message.includes('measurements')) request.abort();
+      },request.signal).then(()=>false,e=>e.name==='AbortError');
+      const canceled=stopped && TX.layout===L && TX.alignment.spec===old;
+      L.fresh();
+      const [id]=L.add(['~pick:Old'],L.rootKey());
+      const distribution=()=>TX.prepare('share',false).model.cols[1].halves.left.v[0];
+      const before=distribution(), spans=TX.rawSpans(i), change=TX.alignment.apply(config);
+      const stable=TX.alignment.spec===old && TX.rawSpans(i).flat===spans.flat && TX.layout===L;
+      L.rename(id,'Work');
+      L.setFactor(id,.5);
+      const busy=await TX.alignment.apply({}).then(()=>false,()=>true);
+      await change;
+      const next=TX.layout, after=distribution(), kept=next.label(id)==='Work' && TX.S.factors.get(id)===.5;
+      const undone=next.undo() && !TX.S.factors.has(id) && next.undo() && next.label(id)==='Old';
+      const state=next.state();
+      state.main.children=['x','y'].map(id=>({group:id,id,children:[{id:id+'z',span:'Conflict',children:[]}]}));
+      next.load(state);
+      const failure=await TX.alignment.apply({A:{rules:[{from:['Request','Old'],to:['Request','Conflict']}]}})
+        .then(()=>false,()=>true);
+      const intact=TX.layout===next && TX.alignment.spec===config && TX.rawSpans(i).names.includes('Renamed');
+      return {canceled,stable,busy,kept,undone,before,missing:!Number.isFinite(after),failure,intact};
+    }""")
+    assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
+    await other.close()
+
+
+async def compiler_example(browser, folder, errors):
+    """Four input columns, three placements, one measured comparison."""
+    report = folder / 'compilers.html'
+    subprocess.run([sys.executable, ROOT/'examples/setup/compilers.py', '-o', report],
+                   check=True, capture_output=True)
+    page = await opened(browser, report.as_uri(), errors)
+    raw = await page.evaluate('JSON.stringify(TX.recordedChunk(0))')
+    await page.click('#open-setup')
+    await settled(page)
+    assert await page.locator('.setup-heading').all_text_contents() == ['Main', 'Next', 'Lab', 'Fork']
+    assert await page.locator('#overview').is_hidden()
+    assert await page.locator('#comparison-presets').is_hidden()
+    assert await page.locator('.setup-path-row.related').count() == 2
+    assert await page.locator('.setup-path-row.split').count() == 4
+    assert not await page.locator('.setup-path-label', has_text='Push predicates').count()
+    calls = """name=>TX.comparison.paths().nodes.filter(n=>n.name===name)
+        .map(n=>[n.value.count,TX.comparison.speed(n.value)])"""
+    assert await page.evaluate(calls, 'Run rules') == [[0, 'N/A']] * 3
+
+    # Adopt any of the three routes and commit all its changes together.
+    rules = page.locator('.setup-path-label', has_text='Run rules')
+    for i in (0, 1, 2):
+        target = rules.nth(i)
+        if await target.get_attribute('aria-pressed') != 'true':
+            await target.click()
+        await page.click('#setup-merge')
+        await settled(page)
+        assert await rules.count() == 1
+        assert await page.evaluate(calls, 'Run rules') == [[64, '1.29×']]
+        assert await page.evaluate(calls, 'Push predicates') == [[64, '2.05×']]
+        assert await row(page, 'Compile query / Verify plan').locator('button.setup-cell').count() == 1
+        assert await page.evaluate('JSON.stringify(TX.recordedChunk(0))') == raw
+        await page.keyboard.press('Control+z')
+        await settled(page)
+        assert await rules.count() == 3
+        assert await page.evaluate(calls, 'Run rules') == [[0, 'N/A']] * 3
+
+    # A shared parent remains editable. First lift just one dataset.
+    parent = 'Compile query / Optimize / Rewrite'
+    middle = 'Compile query / Optimize / Run rules'
+    inner = parent + ' / Run rules'
+    outer = 'Compile query / Run rules'
+    await row(page, parent).locator('button.setup-cell').first.click()
+    assert await page.inner_text('.setup-source') == 'Main'
+    await page.click('#setup-skip')
+    await settled(page)
+    assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['Main']
+    assert await row(page, middle).locator('button.setup-cell').count() == 2
+    assert await row(page, parent).locator('button.setup-cell').count() == 3
+    await page.click('#setup-undo')
+    await settled(page)
+    await label(page, parent).click()
+    await page.click('#setup-skip')
+    await settled(page)
+    assert await page.evaluate('Object.keys(TX.alignment.spec).length') == 4
+    assert await row(page, middle).locator('button.setup-cell').count() == 3
+    await page.click('#setup-reset')
+    await settled(page)
+    await page.click('#setup-undo')
+    await settled(page)
+    assert await rules.count() == 2
+    await page.click('#setup-redo')
+    await settled(page)
+    assert await rules.count() == 3
+
+    # A mark carries one contributor, a label carries the remaining branch.
+    await row(page, inner).locator('button.setup-cell').first.drag_to(label(page, middle))
+    await settled(page)
+    assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['Main']
+    await label(page, inner).drag_to(label(page, middle))
+    await settled(page)
+    assert await row(page, middle).locator('button.setup-cell').count() == 3
+    await label(page, outer).click()
+    await label(page, middle).press('Shift+Enter')
+    await settled(page)
+    assert await page.evaluate(calls, 'Run rules') == [[64, '1.29×']]
+    assert await page.evaluate('JSON.stringify(TX.recordedChunk(0))') == raw
+    assert '/ Rewrite / Run rules' in await row(page, middle).locator('button.setup-cell').first.get_attribute('title')
+
+    await page.click('[data-tab=profile]')
+    await page.click('[data-prof=compare]')
+    await page.wait_for_function('!TX.viewLoader.busy')
+    assert await page.evaluate("""()=>TX.flame.profileModel().sync.rects
+      .filter(r=>r.node.name==='Run rules').map(r=>TX.comparison.speed(r.node.value))""") == ['1.29×']
+    await page.click('[data-tab=timeline]')
+    await page.wait_for_function('!TX.viewLoader.busy')
+    assert await page.evaluate("""()=>{
+      const i=TX.data.units.findIndex(u=>u.ds==='Main');
+      function caller({flat,names}) {
+        for(let r=0;r<flat.length;r+=5) if(names[flat[r]]==='Run rules')
+          return names[flat[5*flat[r+1]]];
+      }
+      return [caller(TX.recordedSpans(i)),caller(TX.rawSpans(i))];
+    }""")==['Rewrite','Optimize']
+
+    # A persisted alignment survives reopening. Unrelated query filters
+    # and display roles still use the same tree and dataset identities.
+    await page.reload()
+    await page.wait_for_function('TX.layout.ready')
+    await page.evaluate("""()=>{
+      TX.S.side.Main='off';TX.S.side.Next='marker';TX.setRange([0,.001]);TX.go('setup');
+    }""")
+    await settled(page)
+    await page.click('#setup-expand')
+    assert await row(page, middle).locator('button.setup-cell').count() == 4
+    await page.locator('.setup-heading').first.click()
+    await page.click('#setup-restore')
+    await settled(page)
+    assert await row(page, inner).locator('button.setup-cell').count() == 1
+    assert await page.evaluate("TX.S.side.Main==='off' && TX.S.range[1]===.001")
+    await page.close()
+
+
+async def edit_cases(browser, folder, errors):
+    page = await opened(browser, (folder/'report.html').as_uri(), errors)
+    await page.click('#open-setup')
+    await settled(page)
+    before = await page.evaluate('JSON.stringify(TX.recordedChunk(0))')
+    old = label(page, 'Request / Old')
+    new = label(page, 'Request / New')
+    picked = await page.locator('.picked .setup-path-label').get_attribute('title')
+    await row(page,'Request / Old').locator('.absent').first.click()
+    assert await page.locator('.picked .setup-path-label').get_attribute('title') == picked
+    # A canceled pointer has no effect, even when released on a valid target.
+    start, end = await old.bounding_box(), await new.bounding_box()
+    await page.mouse.move(start['x']+8, start['y']+12)
+    await page.mouse.down()
+    await page.mouse.move(end['x']+8, end['y']+12, steps=6)
+    assert await page.locator('.setup-path-row[data-over]').count() == 1
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    assert not await page.evaluate('TX.setup.dirty')
+    await old.drag_to(new)
+    await settled(page)
+    assert await page.evaluate("!TX.layout.hasName('Old') && TX.layout.hasName('New')")
+    await page.click('#setup-undo')
+    await settled(page)
+    assert await page.evaluate("TX.layout.hasName('Old')")
+    # A destination that doesn't exist in any recording creates a new parent.
+    await old.click()
+    await page.click('#setup-move')
+    await page.fill('#setup-name', 'Wrong unit / Name')
+    assert await page.is_disabled('#setup-rename')
+    await page.fill('#setup-name', r'Request / Shared \/ parent / Analyze')
+    await page.press('#setup-name', 'Enter')
+    await settled(page)
+    assert await page.evaluate("TX.layout.hasName('Shared / parent') && TX.layout.hasName('Analyze')")
+    await page.click('#setup-expand')
+    await page.locator('.setup-path-label', has_text='Shared / parent').click()
+    await rename(page, 'Planning')
+    await settled(page)
+    assert await page.evaluate("TX.alignment.spec.A.rules[0].to.join('/')==='Request/Planning/Analyze'")
+    await label(page, 'Request / Planning').click()
+    await page.click('#setup-skip')
+    await settled(page)
+    assert await page.evaluate("TX.alignment.spec.A.rules[0].to.join('/')==='Request/Analyze'")
+    await page.click('#setup-reset')
+    await settled(page)
+    # Strict mode snapshots all recordings even when one is off.
+    await page.evaluate("TX.S.side.C='off';TX.render()")
+    await page.locator('.setup-heading').first.click()
+    await page.check('#setup-only')
+    await settled(page)
+    assert await page.evaluate("TX.alignment.spec.A.only && !TX.layout.hasName('Wrapper')")
+    await page.uncheck('#setup-only')
+    await settled(page)
+    assert await page.evaluate("TX.layout.hasName('Wrapper') && TX.chunk(0)===TX.recordedChunk(0)")
+    assert await page.evaluate('JSON.stringify(TX.recordedChunk(0))') == before
+    await page.close()
+
+
+async def narrow_screen(browser, folder, errors):
+    """Keep groups stable and reach individual recordings on a touch screen."""
+    inputs = [f'D{i+1}={folder/("A" if i%2==0 else "B")}.jsonl' for i in range(14)]
+    target = folder/'many.html'
+    subprocess.run([sys.executable, ROOT/'violinoscope.py', *inputs,
+                    '--group-by', 'dataset', '--unit', 'Request', '-o', target],
+                   check=True, capture_output=True)
+    page = await browser.new_page(viewport=dict(width=320, height=568), has_touch=True,
+                                  color_scheme='dark')
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    await page.goto(target.as_uri())
+    await page.wait_for_function('window.TX?.layout?.ready')
+    await page.tap('#open-setup')
+    await settled(page)
+    headings = page.locator('.setup-heading')
+    common = row(page, 'Request / Common')
+    assert await headings.all_text_contents() == ['D1 +6', 'D2 +6']
+    await page.fill('#setup-find','Common')
+    await settled(page)
+    assert await headings.all_text_contents() == ['D1 +6', 'D2 +6']
+    await common.locator('button.setup-cell').first.tap()
+    assert await page.inner_text('.setup-source') == 'D1 +6'
+    await rename(page, 'Batch')
+    await settled(page)
+    assert await page.evaluate('Object.keys(TX.alignment.spec)') == [f'D{i}' for i in range(1,15,2)]
+    await page.tap('#setup-undo')
+    await settled(page)
+    await headings.first.tap()
+    await settled(page)
+    assert await headings.all_text_contents() == ['D1','D2','D3']
+    for width,height in [(320,568),(375,667),(844,390),(1280,720),(320,568)]:
+        await page.set_viewport_size(dict(width=width,height=height))
+        await page.wait_for_function("""()=>{
+          const box=document.querySelector('#setup-paths');
+          const head=document.querySelector('#setup-headings');
+          const pager=document.querySelector('#setup-pages');
+          const valid=el=>{
+            const r=el.getBoundingClientRect();
+            return !r.width || (r.x>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+              document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el);
+          };
+          return box.scrollWidth===box.clientWidth &&
+            pager.getBoundingClientRect().right<=head.getBoundingClientRect().left+1 &&
+            [...document.querySelectorAll('#setup-columns button')].every(valid);
+        }""")
+    await headings.first.tap()
+    assert await page.inner_text('#setup-recording strong') == 'D1'
+    await page.tap('#setup-next')
+    assert await page.is_hidden('#setup-recording')
+    assert await headings.all_text_contents() == ['D4','D5','D6']
+    await common.locator('button.setup-cell').nth(1).tap()
+    assert await page.inner_text('.setup-source') == 'D5'
+    assert await page.inner_text('.setup-where') == 'Common'
+    await rename(page, 'Single')
+    await settled(page)
+    assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['D5']
+    await page.tap('#setup-group')
+    await settled(page)
+    assert await headings.all_text_contents() == ['D1 +5','D2 +6','D5']
+    await page.tap('#setup-reset')
+    await settled(page)
+    assert await headings.all_text_contents() == ['D1 +6','D2 +6']
+    await page.close()
+
+
+async def pending_edits(browser, folder, errors):
+    """Controls, exports and other views always see the last complete report."""
+    page = await opened(browser, (folder/'report.html').as_uri(), errors)
+    await page.click('#open-setup')
+    await settled(page)
+    # Hold a preparation in flight while the tree remains available for edits.
+    async def hold():
+        await page.evaluate("""()=>{
+          const apply=TX.alignment.apply;
+          TX.alignment.apply=async (...args)=>{
+            TX.alignment.apply=apply;
+            await new Promise(resolve=>window.release=()=>{delete window.release;resolve();});
+            return apply(...args);
+          };
+        }""")
+
+    await hold()
+    await label(page, 'Request / Old').click()
+    await rename(page, 'Pending')
+    await page.wait_for_function('!!window.release')
+    assert await page.evaluate("TX.setup.dirty && TX.layout.hasName('Old')")
+    await page.click('#setup-stop')
+    await page.evaluate('release()')
+    await settled(page)
+    assert await page.is_disabled('#setup-undo') and await page.is_disabled('#setup-redo')
+    assert await label(page, 'Request / Old').count() == 1
+
+    # A second edit supersedes an unfinished update. Navigation waits for
+    # both the abort and the complete replacement, including the layout.
+    await hold()
+    await label(page, 'Request / Old').click()
+    await rename(page, 'First')
+    await page.wait_for_function('!!window.release')
+    await label(page, 'Request / First').click()
+    await rename(page, 'Second')
+    await page.click('[data-tab=violins]')
+    assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Old')")
+    await page.click('#open-setup')
+    await page.evaluate('release()')
+    await settled(page)
+    assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
+    await hold()
+    await page.click('#setup-undo')
+    await page.click('[data-tab=violins]')
+    await page.wait_for_function('!!window.release')
+    assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
+    await page.evaluate('release()')
+    await settled(page)
+    assert await page.evaluate("TX.S.view==='violins' && TX.layout.hasName('First') && !TX.layout.hasName('Second')")
+    await page.click('#open-setup')
+
+    # Simulate a rejected layout. Redo still points at Second.
+    await page.evaluate("""()=>{
+      const apply=TX.alignment.apply;
+      TX.alignment.apply=async()=>{TX.alignment.apply=apply;throw Error('Rejected update');};
+    }""")
+    await page.click('#setup-reset')
+    await settled(page)
+    assert 'Rejected update' in await page.inner_text('#toast')
+    assert await label(page, 'Request / First').count() == 1
+    assert await page.evaluate("TX.layout.hasName('First')")
+
+    # Click download in the same task as the edit, before its debounce.
+    async with page.expect_download() as download:
+        assert await page.evaluate("""()=>{
+          document.querySelector('#setup-redo').click();
+          document.querySelector('#download').click();
+          return TX.setup.dirty;
+        }""")
+    file = folder/'portable.html'
+    await (await download.value).save_as(file)
+    await settled(page)
+    original = await page.evaluate('JSON.stringify(TX.recordedChunk(0))')
+    await page.close()
+    saved = await opened(browser, file.as_uri(), errors)
+    assert await saved.evaluate("TX.layout.hasName('Second') && !TX.layout.hasName('Old')")
+    assert await saved.evaluate('JSON.stringify(TX.recordedChunk(0))') == original
+    await saved.click('#open-setup')
+    await saved.click('#setup-reset')
+    await settled(saved)
+    assert await saved.evaluate("TX.layout.hasName('Old') && TX.recordedChunk(0)===TX.chunk(0)")
+    await saved.close()
+
+
+async def slow_tree(browser, folder, errors):
+    """Navigate away from a cold preview, retry a failed one and supersede a search."""
+    page = await opened(browser, (folder/'report.html').as_uri(), errors)
+    await page.evaluate("""()=>{
+      const {batch}=TX.tasks, {yieldTask}=TX;
+      TX.tasks.batch=steps=>steps.next();
+      TX.yieldTask=()=>new Promise(resolve=>window.resume=()=>{
+        TX.tasks.batch=batch;TX.yieldTask=yieldTask;delete window.resume;resolve();
+      });
+      TX.go('setup');
+    }""")
+    await page.wait_for_function('TX.setup.preparing && !!window.resume')
+    await page.click('[data-tab=violins]')
+    await page.evaluate('resume()')
+    assert await page.evaluate("!TX.setup.preparing && TX.S.view==='violins'")
+    await page.evaluate("""()=>{
+      const {build}=TX.setupTree;
+      TX.setupTree.build=function*(){TX.setupTree.build=build;throw Error('Index unavailable');};
+      TX.go('setup');
+    }""")
+    await page.wait_for_selector('#setup-retry')
+    assert 'Index unavailable' in await page.inner_text('#setup-loading')
+    assert await page.locator('.setup-toolbar').evaluate('el=>el.inert')
+    await page.click('#setup-retry')
+    await settled(page)
+    await page.evaluate("""()=>{
+      const {visible}=TX.setupTree,{batch}=TX.tasks,{yieldTask}=TX;
+      TX.setupTree.visible=function*(...args){
+        TX.setupTree.visible=visible;
+        yield;
+        yield* visible(...args);
+      };
+      TX.tasks.batch=steps=>{TX.tasks.batch=batch;return steps.next();};
+      TX.yieldTask=()=>new Promise(resolve=>{TX.yieldTask=yieldTask;window.resume=resolve;});
+    }""")
+    await page.fill('#setup-find','Old')
+    await page.wait_for_function('TX.setup.preparing && !!window.resume')
+    await page.fill('#setup-find','New')
+    await page.evaluate('resume()')
+    await settled(page)
+    assert await page.inner_text('.picked .setup-path-label')=='New'
+    assert not await page.locator('#setup-rows').evaluate('el=>el.inert')
+    await page.fill('#setup-find','"SQL"')
+    await page.press('#setup-find','Enter')
+    assert await page.locator('.picked .setup-path-label').get_attribute('title') == 'Request / Wrapper / Middle / SQL'
+    await page.locator('.picked .setup-fold').click()
+    assert await page.locator('.setup-path-label',has_text='Parse').count() == 1
+    await page.close()
+
+
+async def run(engine):
     with tempfile.TemporaryDirectory() as tmp:
-        folder=Path(tmp)
-        async with async_playwright() as pw:
-            browser=await pw.chromium.launch(args=ARGS)
-            errors=[]
-            p=await opened(browser,fixture(folder),errors)
-            # Exercise user controls with C disabled.
-            await p.evaluate("TX.S.side.C='off'; TX.render()")
-            original=await p.evaluate('JSON.stringify(TX.recordedChunk(0))')
-            # Hold the first batch in each preview. Finish the most recent
-            # request first, then release two obsolete previews.
-            assert await p.evaluate("""async ()=>{
-              const {batch}=TX.tasks, resume=TX.yieldTask, waiting=[];
-              try {
-                TX.tasks.batch=steps=>steps.next();
-                TX.yieldTask=()=>new Promise(resolve=>waiting.push(resolve));
-                TX.go('setup');
-                if (!TX.setup.preparing || document.querySelector('#setup-loading').hidden) return false;
-                // Leave for a synchronous view. Spans also stages a job
-                // on the shared queue when this test forces a yield.
-                TX.go('timeline','chart');
-                if (TX.setup.preparing) return false;
-                TX.go('setup');
-                TX.setRange([0,.001]);
-                if (waiting.length!==3) return false;
-                TX.yieldTask=resume;
-                waiting.pop()();
-                while (TX.setup.preparing) await resume();
-                const current=TX.setup.model();
-                for (const resolve of waiting) resolve();
-                await resume();
-                return current.totalMs===0 && TX.setup.model()===current && document.querySelector('#setup-loading').hidden;
-              } finally {
-                TX.tasks.batch=batch; TX.yieldTask=resume;
-                TX.go('violins'); TX.setRange(null);
-              }
-            }""")
-            await p.click('#open-setup')
-            assert await p.locator('#open-setup').get_attribute('aria-pressed')=='true'
-            assert await p.locator('#overview').is_visible()
-            def slab(path):
-                return p.locator('.setup-frame').and_(p.get_by_role('button',name=path+' · '))
-            async def drag(source,target,cancel=False):
-                a=await slab(source).bounding_box();b=await slab(target).bounding_box()
-                x=a['x']+a['width']/2;y=a['y']+a['height']/2
-                await p.mouse.move(x,y);await p.mouse.down()
-                await p.mouse.move(x+6,y,steps=2)
-                await p.mouse.move(b['x']+b['width']/2,b['y']+b['height']/2,steps=8)
-                if cancel:
-                    assert await p.locator('#setup-preview').is_visible()
-                    assert await p.locator('[data-over]').count()==1
-                    await p.keyboard.press('Escape')
-                await p.mouse.up()
-            async def apply():
-                await p.click('#setup-apply')
-                await p.wait_for_function("document.querySelector('#setup-apply').textContent==='Apply rules'")
-                hint=await p.inner_text('#setup-hint')
-                assert hint=='Rules applied. Timeline keeps the original calls.',hint
-            sql='Request / SQL'
-            inner='Request / Wrapper / Middle / SQL'
-            assert await slab('Request / Old').get_attribute('data-fill')=='1'
-            assert await slab('Request / New').get_attribute('data-fill')=='2'
-            assert await slab('Request / Common').get_attribute('data-fill')=='3'
-            assert await p.get_attribute('#setup-unmatched','aria-pressed')=='true'
-            await slab('Request / Common').click()
-            assert await p.get_attribute('#setup-all','aria-pressed')=='true'
-            assert 'Common' in await p.inner_text('.setup-path-row[aria-pressed=true]')
-            assert await p.locator('.setup-summary .setup-side').count()==2
-            assert await p.is_disabled('#setup-rename')
-            await p.fill('#setup-name','New')
-            assert await p.is_visible('#setup-combine')
-            assert await p.inner_text('#setup-rename')=='Merge'
-            await p.press('#setup-name','Escape')
-            assert await p.is_hidden('#setup-combine')
-            assert await p.inner_text('#setup-rename')=='Rename'
-            await p.click('#setup-deselect')
-            # Keep the current preview visible during a long update, with
-            # both the mouse and keyboard locked out of the old mapping.
-            assert await p.evaluate("""async ()=>{
-              const {batch}=TX.tasks;
-              TX.tasks.batch=steps=>steps.next();
-              try {
-                const panel=document.querySelector('#setup'), rows=panel.querySelector('#setup-paths');
-                const old=rows.innerText;
-                TX.setRange([0,1e9]);
-                if (!TX.setup.preparing || rows.innerText!==old || !old ||
-                    !rows.closest('[inert]') || !panel.querySelector('.setup-editor').inert) return false;
-                while (TX.setup.preparing) await TX.yieldTask();
-                return !rows.closest('[inert]') && !panel.querySelector('.setup-editor').inert;
-              } finally {TX.tasks.batch=batch; TX.setRange(null);}
-            }""")
-            # A duration filter changes the graph and badge, never the saved rules.
-            await p.evaluate("TX.setRange([0,0.001])")
-            assert await p.locator('#setup-clear').is_visible()
-            assert await p.locator('#setup-review').is_hidden()
-            assert await p.locator('#setup-badge').is_hidden()
-            assert await p.evaluate('TX.setup.model().totalMs')==0
-            assert not await p.locator('.setup-frame').count()
-            await p.click('#setup-clear')
-            assert await p.locator('#setup-badge').is_visible()
-            await p.click('#setup-limits summary')
-            assert await p.is_disabled('#setup-limits [data-id=C]')
-            # A large matched-path search may still be scanning the old
-            # comparison when the user leaves Setup. It cannot stage a
-            # hidden edit or leave the filter checkbox out of sync.
-            assert await p.evaluate("""async ()=>{
-              const {batch}=TX.tasks, resume=TX.yieldTask;
-              let release;
-              const input=()=>document.querySelector('#setup-limits [data-id=A]');
-              try {
-                TX.tasks.batch=steps=>steps.next();
-                TX.yieldTask=()=>new Promise(resolve=>{release=resolve;});
-                input().click();
-                if (!release || !TX.setup.preparing || TX.setup.dirty || !input().closest('[inert]')) return false;
-                TX.tasks.batch=batch; TX.yieldTask=resume;
-                TX.go('timeline','chart');
-                TX.go('setup');
-                release();
-                await resume();
-                return !TX.setup.preparing && !TX.setup.dirty && !input().checked;
-              } finally {TX.tasks.batch=batch; TX.yieldTask=resume;}
-            }""")
-            # Resolving the last difference temporarily disables the
-            # Unmatched filter. Undo restores the previous browse mode.
-            await p.click('#setup-unmatched')
-            for side in ('A','B'):
-                await p.check(f'#setup-limits [data-id={side}]')
-            assert await p.is_disabled('#setup-unmatched')
-            assert await p.get_attribute('#setup-all','aria-pressed')=='true'
-            await p.click('#setup-undo')
-            assert await p.get_attribute('#setup-unmatched','aria-pressed')=='true'
-            await p.click('#setup-undo')
-            assert not await p.evaluate('TX.setup.dirty')
-            await p.evaluate("TX.S.side.B='off'; TX.render()")
-            assert await p.is_disabled('#setup-limits [data-id=A]')
-            await p.evaluate("TX.S.side.B='right'; TX.render()")
-            await p.click('#setup-limits summary')
-            # Inspect both possible matches. Switching direction and moving
-            # between pairs never modifies the draft or saved report.
-            assert await p.inner_text('#setup-review')=='Review 2 possible matches'
-            assert await p.locator('#setup-longest').is_hidden()
-            await p.click('#setup-review')
-            assert await p.evaluate("document.activeElement.id==='setup-use-match'")
-            assert await p.get_attribute('.setup-full','title')==sql
-            assert await p.inner_text('#setup-match strong')==inner
-            assert await p.inner_text('#setup-match .setup-side')=='Possible match in A'
-            assert await p.inner_text('#setup-selected .setup-side')=='Right 30 µs (30%)'
-            assert await p.inner_text('#setup-match .setup-side + span')=='30 µs (30%)'
-            await p.click('#setup-reverse')
-            assert await p.evaluate("document.activeElement.id==='setup-reverse'")
-            assert await p.get_attribute('.setup-full','title')==inner
-            assert await p.inner_text('#setup-match strong')==sql
-            assert await p.inner_text('#setup-match .setup-side')=='Possible match in B'
-            await p.click('#setup-next')
-            assert await p.get_attribute('.setup-full','title')==sql+' / Parse'
-            assert await p.is_disabled('#setup-apply')
-            await p.click('#setup-deselect')
-            # Search both sides, narrow without throwing away the query, and
-            # preview an unambiguous same-name candidate across branches.
-            await p.fill('#setup-find','Request / Common')
-            await p.click('#setup-unmatched')
-            assert await p.input_value('#setup-find')=='Request / Common'
-            assert await p.locator('.setup-path-row').count()==0
-            await p.click('#setup-all')
-            assert await p.locator('.setup-path-row').count()==1
-            await p.fill('#setup-find',inner)
-            assert await p.locator('#setup-match strong').inner_text()==sql
-            await p.press('#setup-use-match','Enter')
-            assert await p.evaluate("document.activeElement.id==='setup-pending'")
-            assert await slab(sql).get_attribute('data-fill')=='3'
-            assert await slab(sql+' / Parse').get_attribute('data-fill')=='3'
-            assert await p.inner_text('#setup-impact')=='Unmatched 9 → 5 · Shared 2 → 4'
-            assert await p.inner_text('#setup-effect')=='Unmatched 9 → 5'
-            assert await p.evaluate('Object.keys(TX.alignment.spec)')==[]
-            assert await p.locator('#setup-match').is_hidden()
-            await p.keyboard.press('Control+z')
-            assert await p.is_disabled('#setup-apply')
-            assert await p.is_hidden('#setup-impact')
-            assert await p.is_hidden('#setup-effect')
-            await p.keyboard.press('Control+Shift+z')
-            assert await p.is_enabled('#setup-apply')
-            for key in ('button', 'Escape'):
-                await p.evaluate("""()=>{
-                  const old=TX.yieldTask;
-                  window.priorLayout=TX.layout;
-                  TX.yieldTask=()=>new Promise(resolve=>{
-                    TX.yieldTask=old;window.resumeApply=resolve;
-                  });
-                }""")
-                await p.click('#setup-apply')
-                assert await p.is_visible('#setup-stop')
-                if key=='button':
-                    await p.click('#setup-stop')
-                else:
-                    await p.keyboard.press(key)
-                await p.evaluate('resumeApply()')
-                await p.wait_for_function('!TX.setup.busy')
-                assert await p.evaluate('TX.layout===priorLayout && TX.setup.dirty && !Object.keys(TX.alignment.spec).length')
-                assert await p.is_hidden('#setup-stop')
-                assert await p.is_enabled('#setup-apply')
-                assert 'draft' in await p.inner_text('#setup-hint')
-            await p.click('#setup-discard')
-            assert await p.is_disabled('#setup-apply')
-            await p.click('#ov-fit')
-            await slab('Request / Old').click()
-            assert await p.locator('#setup-match').is_hidden()
-            await p.fill('#setup-name','This is a draft')
-            await p.press('#setup-name','Escape')
-            assert await p.input_value('#setup-name')=='Old'
-            await p.keyboard.press('?')
-            assert await p.locator('#keys').is_visible()
-            assert await p.inner_text('#keys details[open] summary')=='Setup'
-            await p.keyboard.press('Delete')
-            await p.keyboard.press('Escape')
-            assert await p.locator('#keys').is_hidden()
-            assert not await p.evaluate('TX.setup.dirty')
-            assert await slab('Request / Old').get_attribute('aria-pressed')=='true'
-            await slab('Request / Wrapper').click()
-            await p.click('#setup-extend')
-            # Reject an unrelated chain endpoint without zooming away from
-            # the selection or silently ending chain mode.
-            await p.locator('.setup-path-row').filter(has_text='New').first.click()
-            assert 'ancestor' in await p.inner_text('#setup-hint')
-            assert await p.evaluate('TX.setup.window()')==[0,1]
-            assert await slab('Request / Wrapper').get_attribute('aria-pressed')=='true'
-            assert await p.get_attribute('#setup-extend','aria-pressed')=='true'
-            # Delete on the rejected frame must not skip the old selection.
-            await slab('Request / New').press('Delete')
-            assert not await p.evaluate('TX.setup.dirty')
-            await drag('Request / Old','Request / New')
-            assert 'Request / Old' in await p.locator('.setup-rule[data-pending]').inner_text()
-            assert 'A (1)' in await p.locator('#setup-pending').inner_text()
-            await p.click('#setup-undo')
-            await drag('Request / Old','Request / New',cancel=True)
-            assert not await p.locator('[data-target],[data-over],.setup-rule').count()
-            assert await p.locator('#setup-preview').is_hidden()
-            # Clip New to four pixels. It has no DOM control, but the
-            # preview and the actual drop must hit the same painted bar.
-            await p.evaluate("""()=>{
-              const {x1}=TX.setup.model().find(['Request','New']).bar;
-              const w=document.querySelector('#setup-frames').clientWidth;
-              TX.setup.setWindow((w*x1-4)/(w-4),1);
-            }""")
-            assert not await slab('Request / New').count()
-            source=await slab('Request / Old').bounding_box()
-            box=await p.locator('#setup-frames').bounding_box()
-            y=source['y']+source['height']/2
-            await p.mouse.move(source['x']+source['width']/2,y)
-            await p.mouse.down()
-            await p.mouse.move(box['x']+2,y,steps=6)
-            assert '→ Request / New' in await p.inner_text('#setup-preview')
-            await p.mouse.up()
-            assert 'Request / New' in await p.inner_text('.setup-rule')
-            await p.click('#setup-undo')
-            await p.click('#ov-fit')
-            # Sample the drawn frame under its pointer target in both themes.
-            for theme in ('light','dark'):
-                await p.emulate_media(color_scheme=theme)
-                for name,token in [('Old','left'),('New','right'),('Common','flameRoot')]:
-                    await p.wait_for_function("""([name,token,theme])=>{
-                      const b=[...document.querySelectorAll('.setup-frame')].find(el=>el.textContent===name);
-                      const c=document.querySelector('#setup-canvas'), box=c.getBoundingClientRect(), r=b.getBoundingClientRect();
-                      const x=Math.floor((r.right-box.left-4)*c.width/box.width);
-                      const y=Math.floor((r.bottom-box.top-3)*c.height/box.height);
-                      const pixel=c.getContext('2d').getImageData(x,y,1,1).data;
-                      const rgb=Array.from(pixel.slice(0,3),v=>v.toString(16).padStart(2,'0')).join('');
-                      return TX.T.scheme===theme && TX.T[token]==='#'+rgb && pixel[3]===255;
-                    }""",arg=[name,token,theme])
-            # Navigate the graph from the keyboard, then merge by touch without a drag.
-            await slab('Request / Wrapper').focus()
-            await p.keyboard.press('ArrowDown')
-            assert await p.evaluate("document.activeElement.title.startsWith('Request / Wrapper / Middle ·')")
-            assert 'Wrapper / Middle' in await p.locator('#setup-selected').inner_text()
-            await p.keyboard.press('Backspace')
-            assert 'Wrapper / Middle' in await p.locator('.setup-rule').inner_text()
-            assert await slab('Request / Wrapper / SQL').count()==1
-            await p.click('#setup-undo')
-            await p.fill('#setup-find',sql)
-            old_window=await p.evaluate('TX.setup.window()')
-            await p.click('#setup-destination')
-            assert 'Middle / SQL' in await p.get_by_role('option').first.inner_text()
-            await p.click('#setup-destination')
-            assert await p.locator('#setup-search').is_hidden()
-            await p.click('#setup-destination')
-            await p.fill('#setup-search','Middle')
-            await p.keyboard.press('Escape')
-            assert await p.locator('#setup-search').is_hidden()
-            assert await p.is_disabled('#setup-apply')
-            await p.click('#setup-destination')
-            await p.fill('#setup-search','Middle / SQL')
-            await p.keyboard.press('Enter')
-            assert await slab(inner).get_attribute('aria-pressed')=='true'
-            assert await p.input_value('#setup-find')==''
-            await p.click('#setup-undo')
-            assert await p.evaluate('TX.setup.window()')==old_window
-            assert await slab(sql).get_attribute('aria-pressed')=='true'
-            await p.click('#ov-fit')
-            touch=await browser.new_page(has_touch=True,is_mobile=True,viewport={'width':320,'height':568})
-            touch.on('pageerror',lambda e: errors.append(str(e)))
-            await touch.goto(p.url)
-            await touch.wait_for_function('TX.layout.ready')
-            await touch.evaluate("TX.S.side.C='off'; TX.render()")
-            await touch.tap('#open-setup')
-            assert await touch.locator('#open-setup').evaluate('(e)=>e.getBoundingClientRect().right<=innerWidth')
-            def touch_slab(path):
-                return touch.locator('.setup-frame').and_(touch.get_by_role('button',name=path+' · '))
-            assert await touch_slab(sql).evaluate('n=>n.getBoundingClientRect().height>=24')
-            assert await touch.evaluate('document.body.scrollWidth===innerWidth')
-            # A native vertical swipe on a selectable bar scrolls without
-            # picking the bar before the browser delivers pointercancel.
-            cdp=await touch.context.new_cdp_session(touch)
-            bar=await touch_slab('Request / Wrapper').bounding_box()
-            x,y=bar['x']+bar['width']/2,bar['y']+bar['height']/2
-            for dy in range(0,61,6):
-                await cdp.send('Input.dispatchTouchEvent', {
-                    'type':'touchMove' if dy else 'touchStart','touchPoints':[{'x':x,'y':y-dy}]})
-            await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-            await cdp.detach()
-            await touch.wait_for_function("document.querySelector('#setup-chart-scroll').scrollTop>0")
-            assert await touch.is_hidden('#setup-actions')
-            await touch.tap('#ov-fit')
-            await touch.tap('#setup-jump-find')
-            assert await touch.evaluate("document.activeElement.id==='setup-find'")
-            await touch.tap('#setup-jump-rules')
-            assert await touch.evaluate("document.activeElement.id==='setup-rules-title'")
-            # Fit stays outside the scrolled editor and brings back the graph.
-            await touch.tap('#ov-fit')
-            assert await touch.evaluate("document.querySelector('#setup').scrollTop===0 && TX.setup.window().join()==='0,1'")
-            # Never scroll the source path out of view to expose the match.
-            await touch.set_viewport_size({'width':568,'height':320})
-            for button in ('review','reverse','use-match'):
-                await touch.tap('#setup-'+button)
-                assert await touch.evaluate("""()=>['.setup-full','#setup-match'].every(selector=>{
-                  const el=document.querySelector(selector), r=el.getBoundingClientRect();
-                  return el.hidden || (r.top>=document.querySelector('#setup').getBoundingClientRect().top &&
-                    r.bottom<=document.querySelector('.setup-footer').getBoundingClientRect().top);
-                })"""),button
-            assert await touch.inner_text('#setup-effect')=='Unmatched 9 → 5'
-            await touch.tap('#setup-undo')
-            await touch.tap('#setup-deselect')
-            # On short screens the action row can start below the sticky
-            # footer. A tap must expose it without another swipe, and chain
-            # selection must lead back to the graph.
-            for width,height in [(568,320),(568,390),(667,375)]:
-                await touch.set_viewport_size({'width':width,'height':height})
-                await touch.evaluate("document.querySelector('#setup').scrollTop=0")
-                await touch.tap('#ov-fit')
-                await touch_slab('Request / Wrapper').tap()
-                assert await touch.evaluate("""()=>['deselect','destination','extend','skip'].every(id=>{
-                  const el=document.querySelector('#setup-'+id), r=el.getBoundingClientRect();
-                  return r.top>=document.querySelector('#setup').getBoundingClientRect().top &&
-                    r.bottom<=document.querySelector('.setup-footer').getBoundingClientRect().top &&
-                    el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-                })"""), (width,height)
-                await touch.tap('#setup-extend')
-                assert await touch.evaluate("document.querySelector('#setup').scrollTop===0")
-                await touch.tap('#setup-deselect')
-            await touch.set_viewport_size({'width':320,'height':568})
-            await touch.tap('#setup-jump-find')
-            await touch.fill('#setup-find','Wrapper')
-            await touch.press('#setup-find','Enter')
-            assert await touch.evaluate("document.activeElement.id==='setup-deselect'")
-            await touch.tap('#setup-deselect')
-            assert await touch.evaluate("document.activeElement.matches('.setup-path-row')")
-            assert await touch.input_value('#setup-find')=='Wrapper'
-            await touch.fill('#setup-find','')
-            await touch.evaluate("document.querySelector('#setup').scrollTop=0")
-            await touch.tap('#ov-fit')
-            await touch_slab('Request / Wrapper').tap()
-            await touch.tap('#setup-extend')
-            await touch_slab(inner).tap()
-            assert await touch.locator('.setup-frame[aria-pressed=true]').count()==3
-            await touch.tap('#setup-destination')
-            await touch.get_by_role('option',name='SQL Right',exact=True).tap()
-            assert await touch_slab(sql).get_attribute('data-fill')=='3'
-            await touch.tap('#setup-pending')
-            assert 'Added' in await touch.inner_text('.setup-rule')
-            assert 'Pending changes' in await touch.inner_text('#setup-rules-title')
-            assert await touch.locator('#setup-rules-title').evaluate("""el=>{
-              const {top,bottom}=el.getBoundingClientRect();
-              return top>=0 && bottom<=document.querySelector('.setup-footer').getBoundingClientRect().top;
-            }""")
-            await touch.tap('#setup-show-rules')
-            assert await touch.locator('#setup-rules [data-rule]').count()==1
-            await touch.tap('#setup-undo')
-            assert await touch.locator('#setup-apply').is_disabled()
-            await touch_slab(sql).tap()
-            await touch.tap('#setup-destination')
-            await touch.fill('#setup-search','Middle')
-            await touch.get_by_role('option',name='Wrapper / Middle / SQL Left',exact=True).tap()
-            assert await touch_slab(inner).get_attribute('data-fill')=='3'
-            await touch.close()
-            # The shallow path in B can move through both wrappers in A in one drop.
-            # The projected child inherits the new full path. C is outside the fills.
-            await drag(sql,inner)
-            assert not await slab(sql).count()
-            assert await slab(inner).get_attribute('data-fill')=='3'
-            assert await slab(inner+' / Parse').get_attribute('data-fill')=='3'
-            assert await slab('Request / Wrapper / Independent').get_attribute('data-fill')=='1'
-            assert await p.locator('#setup-rules [data-rule]').count()==1
-            await drag('Request / Wrapper','Request / Wrapper / Independent')
-            assert await p.locator('#setup-rules [data-rule]').count()==1
-            await apply()
-            assert await p.evaluate("TX.alignment.spec.B.rules")==[{
-                'from':['Request','SQL'],'to':['Request','Wrapper','Middle','SQL']}]
-            assert await p.evaluate("TX.alignment.spec.C===undefined")
-            assert await p.evaluate("""()=>{
-              const i=TX.data.units.findIndex(u=>u.ds==='B'), {flat,names}=TX.rawSpans(i), paths=[];
-              for(let j=0;j<flat.length;j+=5) paths.push([...(paths[flat[j+1]] || []),names[flat[j]]]);
-              return paths.some(p=>p.join('/')==='Request/Wrapper/Middle/SQL/Parse');
-            }""")
-            assert await p.evaluate('JSON.stringify(TX.recordedChunk(0))')==original
-            # After a move, skipping the shared wrapper keeps both children together.
-            await slab(inner).click()
-            await p.click('#setup-skip')
-            promoted='Request / Wrapper / Middle / Parse'
-            assert await slab(promoted).get_attribute('data-fill')=='3'
-            await apply()
-            assert await p.evaluate("TX.alignment.spec.B.rules[0].promoteTo")==['Request','Wrapper','Middle']
-            assert await p.evaluate('''()=>{
-              const i=TX.data.units.findIndex(u=>u.ds==='B'), {flat,names}=TX.rawSpans(i), paths=[];
-              for(let j=0;j<flat.length;j+=5) paths.push([...(paths[flat[j+1]] || []),names[flat[j]]]);
-              return paths.some(p=>p.join('/')==='Request/Wrapper/Middle/Parse');
-            }''')
-            portable=folder/'promoted.html'
-            portable.write_text(await p.evaluate('async()=>(await TX.download.build()).text()'))
-            check=await opened(browser,portable.as_uri(),errors)
-            await check.click('#open-setup')
-            assert await check.get_by_role('button',name=promoted+' · Both').count()==1
-            await check.close()
-            await p.click('#setup-undo')
-            await p.click('#setup-undo')
-            await apply()
-            assert await slab(sql).get_attribute('data-fill')=='2'
-            await drag('Request / Old','Request / New')
-            assert await slab('Request / New').get_attribute('data-fill')=='3'
-            assert not await slab('Request / Old').count()
-            await p.click('#setup-undo')
-            await drag('Request / Old','Request / Common')
-            assert await slab('Request / Common').get_attribute('data-fill')=='3'
-            await p.click('#setup-undo')
-            await drag('Request / Old','Request / Wrapper')
-            assert await p.locator('#setup-apply').is_disabled()
-            # A custom destination creates a virtual parent. Editing that parent
-            # rewrites the original mapping without introducing recorded spans.
-            await slab('Request / Old').click()
-            await p.click('#setup-destination')
-            await p.click('#setup-enter-path')
-            await p.fill('#setup-path','Request / Planning / Old')
-            await p.press('#setup-path','Enter')
-            await slab('Request / Planning').click()
-            await p.fill('#setup-name','Build')
-            await p.press('#setup-name','Enter')
-            assert await slab('Request / Build / Old').count()==1
-            await slab('Request / Build').click()
-            await p.keyboard.press('Backspace')
-            assert await slab('Request / Old').count()==1
-            for _ in range(3):
-                await p.click('#setup-undo')
-            assert await p.locator('#setup-apply').is_disabled()
-            await slab('Request / Wrapper').click()
-            await slab(inner).click(modifiers=['Shift'])
-            assert await p.locator('.setup-frame[aria-pressed=true]').count()==3
-            await drag(inner,sql)
-            assert await slab(sql).get_attribute('data-fill')=='3'
-            assert await slab(sql+' / Parse').get_attribute('data-fill')=='3'
-            assert await slab('Request / Wrapper / Independent').count()==1
-            assert await p.locator('#setup-rules [data-rule]').count()==1
-            await slab('Request / Wrapper').click()
-            await p.keyboard.press('Backspace')
-            assert await slab('Request / Independent').is_visible()
-            await slab('Request / Common').click()
-            await p.fill('#setup-name','Read / validate')
-            await p.press('#setup-name','Enter')
-            assert await p.locator('.setup-frame').get_by_text('Read / validate',exact=True).count()==1
-            assert await p.locator('#setup-rules [data-rule]').count()==4
-            await apply()
-            projected="""()=>{const r=TX.alignment.review(TX.alignment.spec,TX.S.side);
-              return Object.fromEntries([...r.paths].map(([id,rows])=>[id,[...rows.values()].map(s=>s.to)]));}"""
-            paths=await p.evaluate(projected)
-            assert ['Request','Independent'] in paths['A']
-            assert ['Request','SQL','Parse'] in paths['A']
-            assert ['Request','Read / validate'] in paths['B']
-            assert ['Request','Common'] in paths['C']
-            assert await p.evaluate('JSON.stringify(TX.recordedChunk(0))')==original
-            await p.click('[data-tab=profile]')
-            assert await p.evaluate("[...TX.comparison.paths().nodes.values()].some(n=>n.name==='Read / validate')")
-            await p.reload()
-            await p.wait_for_function('TX.layout.ready')
-            assert await p.evaluate(projected)==paths
-            saved=folder/'saved.html'
-            saved.write_text(await p.evaluate('async()=>(await TX.download.build()).text()'))
-            other=await opened(browser,saved.as_uri(),errors)
-            assert await other.evaluate(projected)==paths
-            await other.click('#open-setup')
-            await other.locator('#setup-rules [data-rule]').first.click()
-            assert await other.locator('#setup-rules [data-rule]').count()==3
-            await other.click('#setup-pending')
-            assert await other.locator('.setup-rule').count()==1
-            assert 'Removed' in await other.inner_text('.setup-rule')
-            assert await other.locator('.setup-rule del').count()==1
-            await other.click('#setup-undo')
-            assert await other.is_hidden('#setup-pending')
-            await p.click('#open-setup')
-            await p.click('#setup-limits summary')
-            await p.check('#setup-limits [data-id=A]')
-            await p.click('#setup-pending')
-            assert 'Filter enabled' in await p.inner_text('.setup-rule')
-            await p.click('#setup-show-rules')
-            await p.evaluate("TX.S.side.B='off'; TX.render()")
-            assert await p.is_enabled('#setup-limits [data-id=A]')
-            await p.uncheck('#setup-limits [data-id=A]')
-            assert await p.is_disabled('#setup-limits [data-id=A]')
-            assert await p.is_disabled('#setup-apply')
-            await p.click('#setup-undo')
-            assert await p.is_checked('#setup-limits [data-id=A]')
-            await p.evaluate("TX.S.side.B='right'; TX.render()")
-            await apply()
-            assert await p.evaluate('TX.alignment.spec.A.only')
-            await p.fill('#setup-find','Request / Zero')
-            assert 'Zero' in await p.locator('#setup-selected').inner_text()
-            assert (await p.evaluate('TX.setup.window()'))!=[0,1]
-            await p.click('#ov-fit')
-            assert await p.evaluate('TX.setup.window()')==[0,1]
-            # Keep the old recording, phase state and prepared distributions
-            # consistent until the replacement index can be committed.
-            transaction=await other.evaluate("""async()=>{
-              const L=TX.layout, old=TX.alignment.spec;
-              const config={A:{rules:[{from:['Request','Old'],to:['Request','Renamed']}]}};
-              const i=TX.data.units.findIndex(u=>u.ds==='A');
-              // Abort after the private index is complete, at the last
-              // point before the new measurements could be published.
-              const request=new AbortController();
-              const stopped=await TX.alignment.apply(config,message=>{
-                if (message.includes('measurements')) request.abort();
-              },request.signal).then(()=>false,e=>e.name==='AbortError');
-              const canceled=stopped && TX.layout===L && TX.alignment.spec===old;
-              L.fresh();
-              const [id]=L.add(['~pick:Old'],L.rootKey());
-              const distribution=()=>TX.prepare('share',false).model.cols[1].halves.left.v[0];
-              const before=distribution(), spans=TX.rawSpans(i), change=TX.alignment.apply(config);
-              const stable=TX.alignment.spec===old && TX.rawSpans(i).flat===spans.flat && TX.layout===L;
-              L.rename(id,'Work');
-              L.setFactor(id,.5);
-              const busy=await TX.alignment.apply({}).then(()=>false,()=>true);
-              await change;
-              const next=TX.layout, after=distribution(), kept=next.label(id)==='Work' && TX.S.factors.get(id)===.5;
-              const undone=next.undo() && !TX.S.factors.has(id) && next.undo() && next.label(id)==='Old';
-              const state=next.state();
-              state.main.children=['x','y'].map(id=>({group:id,id,children:[{id:id+'z',span:'Conflict',children:[]}]}));
-              next.load(state);
-              const failure=await TX.alignment.apply({A:{rules:[{from:['Request','Old'],to:['Request','Conflict']}]}})
-                .then(()=>false,()=>true);
-              const intact=TX.layout===next && TX.alignment.spec===config && TX.rawSpans(i).names.includes('Renamed');
-              return {canceled,stable,busy,kept,undone,before,missing:!Number.isFinite(after),failure,intact};
-            }""")
-            assert all(transaction.values()) and abs(transaction['before']-.18)<1e-6,transaction
-            await rename_cases(browser, folder, errors)
-            await checkout_example(browser, folder, errors)
-            await interrupted_search(browser, folder, errors)
-            await missing_layout(browser, folder, errors)
-            await download_cases(browser, folder, errors)
-            await grouped_cases(browser, folder, errors)
-            await scale_cases(browser, folder, errors)
-            assert not errors,errors
+        folder = Path(tmp)
+        fixture(folder)
+        async with async_playwright() as driver:
+            browser = await getattr(driver, engine).launch(args=ARGS if engine=='chromium' else [])
+            for test in (narrow_screen, pending_edits, slow_tree, compiler_example, checkout_example, edit_cases,
+                         rename_cases, transaction, grouped_cases, missing_layout, scale_cases):
+                print(test.__name__, flush=True)
+                errors = []
+                await test(browser, folder, errors)
+                assert not errors, errors
             await browser.close()
-    print('Setup flame graph: presence, drag, chain merge, shared rename, promotion, strict filtering, undo, zoom, reload and offline export passed')
+    print('Shared alignment tree, multi-recording edits, measured comparisons and restoration passed')
 
 
-if __name__=='__main__':
-    asyncio.run(run())
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--engine', choices=('chromium', 'webkit', 'firefox'), default='chromium')
+    asyncio.run(run(parser.parse_args().engine))

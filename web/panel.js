@@ -214,7 +214,7 @@
     } else {
       if (name && X.layout.hasName(name)) {
         html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
-          `<button type="button" class="text-btn small" data-act="paths" title="Find the paths to ${esc(name)} and their durations including child calls">Find in Setup</button></div>`;
+          `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} across all recordings">Find in Setup</button></div>`;
       }
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';

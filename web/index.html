@@ -46,121 +46,49 @@
     </div>
 
     <div class="view list" id="phase-overview" hidden></div>
-    <section class="view list" id="setup" aria-label="Set up span paths" hidden>
-      <div id="setup-loading" role="status" hidden>
-        <span></span>
+    <section class="view list" id="setup" aria-labelledby="setup-title" hidden>
+      <div class="setup-toolbar">
+        <h2 id="setup-title">Align recordings</h2>
+        <input type="search" id="setup-find" aria-label="Find a path" aria-controls="setup-paths" placeholder="Find a path…" autocomplete="off" spellcheck="false">
+        <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
+        <div class="spacer"></div>
+        <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset</button>
+        <button type="button" class="quiet-btn" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" aria-label="Undo" disabled><i data-icon="undo"></i></button>
+        <button type="button" class="quiet-btn" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" aria-label="Redo" disabled><i data-icon="redo"></i></button>
+      </div>
+      <div id="setup-columns">
+        <div class="setup-label">
+          <span>Call tree</span>
+          <div class="setup-folds">
+            <button type="button" class="quiet-btn" id="setup-collapse" aria-label="Collapse to differences" title="Collapse to differences"><i data-icon="chevrons-up"></i></button>
+            <button type="button" class="quiet-btn" id="setup-expand" aria-label="Expand all" title="Expand all"><i data-icon="chevrons-down"></i></button>
+          </div>
+          <button type="button" class="text-btn small" id="setup-group" title="Group recordings with identical call trees" hidden>Group</button>
+          <div id="setup-pages" hidden>
+            <button type="button" class="quiet-btn" id="setup-prev" aria-label="Previous recordings"><i data-icon="chevron-right"></i></button>
+            <span></span>
+            <button type="button" class="quiet-btn" id="setup-next" aria-label="Next recordings"><i data-icon="chevron-right"></i></button>
+          </div>
+        </div>
+        <div id="setup-headings"></div>
+      </div>
+      <div id="setup-recording" hidden>
+        <strong></strong>
+        <label><input type="checkbox" id="setup-only"> Only shared paths</label>
+        <button type="button" class="text-btn small" id="setup-restore" title="Restore original paths in this recording">Restore</button>
+        <button type="button" class="quiet-btn" id="setup-dismiss" aria-label="Close recording controls"><i data-icon="x"></i></button>
+      </div>
+      <div id="setup-paths" role="group" aria-label="Call tree across all recordings">
+        <div id="setup-rows"></div>
+        <p id="setup-empty" hidden></p>
+      </div>
+      <div id="setup-tools" role="group" hidden></div>
+      <div id="setup-loading" hidden>
+        <span role="status"></span>
+        <button type="button" class="text-btn small" id="setup-stop" hidden>Cancel</button>
         <button type="button" class="text-btn small" id="setup-retry" hidden>Retry</button>
       </div>
-      <div class="setup-chart">
-        <div class="setup-heading">
-          <h2 id="setup-title">Match span paths</h2>
-          <div class="setup-key" aria-label="Path presence"></div>
-          <button type="button" class="text-btn small" id="setup-jump-find" aria-controls="setup-find">Find</button>
-          <button type="button" class="text-btn small" id="setup-jump-rules" aria-controls="setup-rules">Rules</button>
-        </div>
-        <canvas id="setup-axis" height="32" aria-hidden="true" title="Total duration across the displayed groups. Overlapping calls share the width of their parent."></canvas>
-        <div id="setup-chart-scroll">
-          <div id="setup-frames" role="group" aria-label="Span paths by dataset"><canvas id="setup-canvas" aria-hidden="true"></canvas><div id="setup-hits"></div></div>
-        </div>
-        <div id="setup-preview" hidden></div>
-      </div>
-      <div class="setup-browse">
-        <div class="setup-heading">
-          <div id="setup-filters" class="seg" role="group" aria-label="Paths to review">
-            <button type="button" id="setup-unmatched" aria-pressed="true">Unmatched</button>
-            <button type="button" id="setup-all" aria-pressed="false">All paths</button>
-          </div>
-          <input type="search" id="setup-find" aria-label="Find a span path" aria-controls="setup-paths" title="Search a path or put an exact span name in double quotes" placeholder="Find a path…" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="setup-columns" id="setup-columns"></div>
-        <div id="setup-paths" role="group" aria-label="Paths by total duration"></div>
-      </div>
-      <div class="setup-editor">
-        <div class="setup-selection">
-          <div class="setup-heading">
-            <h2 id="setup-edit-title">Path editor</h2>
-            <button type="button" id="setup-deselect" class="quiet-btn" title="Clear selection (Esc)" aria-label="Clear path selection" hidden><i data-icon="x"></i></button>
-          </div>
-          <div id="setup-selected"></div>
-          <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
-          <button type="button" class="text-btn small" id="setup-review" hidden></button>
-          <button type="button" class="text-btn small setup-side" id="setup-longest" hidden></button>
-          <button type="button" id="setup-datasets" class="text-btn small" hidden>Choose datasets…</button>
-          <div class="setup-actions" id="setup-actions" hidden>
-            <div id="setup-match" hidden aria-live="polite">
-              <p><span class="setup-side"></span><span></span></p>
-              <strong></strong>
-              <div class="setup-buttons">
-                <button type="button" class="text-btn small" id="setup-use-match" title="Move the selected span and its children to this path in the preview">Preview merge</button>
-                <button type="button" class="text-btn small" id="setup-reverse" aria-label="Switch source and destination" title="Switch source and destination">Swap</button>
-                <button type="button" class="text-btn small" id="setup-next" aria-label="Next possible match">Next</button>
-              </div>
-            </div>
-            <div class="setup-rename">
-              <input id="setup-name" aria-label="Span name" aria-describedby="setup-combine" autocomplete="off" spellcheck="false">
-              <button type="button" class="text-btn small" id="setup-rename">Rename</button>
-            </div>
-            <p id="setup-combine" role="status" hidden></p>
-            <div class="setup-buttons">
-              <button type="button" class="text-btn small" id="setup-destination" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false">Merge into…</button>
-              <button type="button" class="text-btn small" id="setup-move">Set path…</button>
-              <button type="button" class="text-btn small" id="setup-extend" aria-pressed="false" title="Select a parent and descendant together (Shift-click)">Select chain</button>
-              <button type="button" class="text-btn small" id="setup-skip" title="Remove this span and move its children up a level (Backspace)">Skip span</button>
-              <button type="button" class="text-btn small" id="setup-use-name" popovertarget="setup-choices" aria-haspopup="dialog" aria-controls="setup-choices" aria-expanded="false" hidden>Use layout name…</button>
-            </div>
-            <div id="setup-choices" popover role="dialog" aria-label="Merge into">
-              <p id="setup-choice-help" hidden>These span names are missing from the preview. Choose one to fill the rename field. Check the caller before renaming.</p>
-              <input id="setup-search" role="combobox" aria-controls="setup-options" aria-expanded="true" aria-autocomplete="list" aria-label="Find a destination" placeholder="Find a destination…" autocomplete="off" spellcheck="false">
-              <div id="setup-options" role="listbox" aria-label="Destinations"></div>
-              <div id="setup-more" hidden>
-                <button type="button" class="text-btn small">Previous</button><span></span>
-                <button type="button" class="text-btn small">Next</button>
-              </div>
-              <button type="button" class="text-btn" id="setup-enter-path">Enter full path…</button>
-            </div>
-          </div>
-          <form id="setup-custom" hidden><label for="setup-path">Full destination path</label>
-            <input id="setup-path" autocomplete="off" spellcheck="false">
-            <div class="setup-buttons"><button class="text-btn small">Set path</button>
-            <button type="button" class="text-btn small" id="setup-cancel-path">Cancel</button></div>
-          </form>
-          <p id="setup-help"></p>
-        </div>
-        <div class="setup-rules-head">
-          <div class="setup-heading">
-            <h2 id="setup-rules-title" tabindex="-1"><span>Path rules</span> <span id="setup-rule-count"></span></h2>
-            <button type="button" class="text-btn small" id="setup-show-rules" hidden>All rules</button>
-          </div>
-          <div id="setup-impact" role="status" hidden></div>
-          <p id="setup-phases" role="status" hidden></p>
-          <p id="setup-scope"></p>
-          <div id="setup-rule-nav" hidden>
-            <input type="search" aria-label="Find a path rule" aria-controls="setup-rules" placeholder="Find a rule…" autocomplete="off" spellcheck="false">
-            <div class="setup-heading">
-              <button type="button" class="text-btn small">Previous</button>
-              <span role="status"></span>
-              <button type="button" class="text-btn small">Next</button>
-            </div>
-          </div>
-        </div>
-        <div id="setup-rules"></div>
-        <details id="setup-limits"><summary>Keep only matched paths</summary>
-          <p id="setup-limit-help"></p><div></div></details>
-      </div>
-      <div class="setup-footer">
-        <p id="setup-hint" role="status"></p>
-        <div class="setup-review-summary">
-          <button type="button" class="text-btn small" id="setup-pending" aria-controls="setup-rules" hidden></button>
-          <span id="setup-effect" aria-hidden="true" hidden></span>
-        </div>
-        <div class="setup-buttons">
-          <button type="button" class="text-btn small" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" disabled>Undo</button>
-          <button type="button" class="text-btn small" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" disabled>Redo</button>
-          <button type="button" class="text-btn small" id="setup-discard" disabled>Discard</button>
-          <button type="button" class="text-btn small" id="setup-stop" hidden title="Cancel applying rules and keep the draft (Esc)">Cancel</button>
-          <button type="button" class="text-btn primary" id="setup-apply" disabled>Apply rules</button>
-        </div>
-      </div>
+      <div id="setup-status" role="status"></div>
     </section>
     <div class="controls" id="controls">
       <div class="row">
@@ -169,7 +97,7 @@
           <button type="button" data-tab="profile" aria-pressed="false" title="Merged call paths and their left-to-right comparison">Flame graph</button>
           <button type="button" data-tab="timeline" aria-pressed="false" data-u title="What happened in each {unit} span, span by span, where it ran">Timeline</button>
           <button type="button" data-tab="spans" aria-pressed="false" data-u title="Which spans cost the most, summed over every {unit} span in view or over the one selected">Spans</button>
-          <button type="button" id="open-setup" data-tab="setup" aria-pressed="false" title="Match span paths across datasets" disabled>Setup<span id="setup-badge" hidden></span></button>
+          <button type="button" id="open-setup" data-tab="setup" aria-pressed="false" title="Align call trees across all recordings" disabled>Setup</button>
         </div>
         <div class="seg" id="phase-modes" role="group" aria-label="Phases" data-for="violins">
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
@@ -279,17 +207,6 @@
     </section>
 
     <div class="card-pop" id="card-pop" role="dialog" aria-label="Part" hidden></div>
-    <dialog id="download-choice" aria-labelledby="download-title" aria-describedby="download-description">
-      <form method="dialog">
-        <h2 id="download-title">Include the edits in Setup?</h2>
-        <p id="download-description">Some path rules are still in preview. Apply them to this report and the downloaded copy, or download the current report and keep editing here.</p>
-        <div>
-          <button type="submit" class="text-btn" value="cancel" autofocus>Cancel</button>
-          <button type="submit" class="text-btn" value="current">Download without edits</button>
-          <button type="submit" class="text-btn primary" value="apply">Apply and download</button>
-        </div>
-      </form>
-    </dialog>
     <div class="tip" id="tip" role="tooltip" hidden></div>
   </main>
 
@@ -373,10 +290,9 @@
 <script src="report.js"></script>
 <script src="dataset-menu.js"></script>
 <script src="setup-model.js"></script>
-<script src="setup-chart.js"></script>
+<script src="setup-tree.js"></script>
+<script src="setup-table.js"></script>
 <script src="setup-paths.js"></script>
-<script src="setup-rules.js"></script>
-<script src="setup-picker.js"></script>
 <script src="setup.js"></script>
 <script src="help.js"></script>
 <script src="view-loader.js"></script>

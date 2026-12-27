@@ -122,7 +122,8 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.evaluate('TX.nav.model().dMax-TX.nav.model().dMin')==3
             assert await page.evaluate('TX.nav.model().gaps.length')==0
             await page.click('[data-tab="setup"]')
-            await page.wait_for_function("document.querySelector('#setup-scope').textContent.includes('Samples')")
+            await page.locator('.setup-path-label').first.wait_for()
+            assert await page.locator('.setup-heading').count() >= 1
             assert 'Timeline' not in await page.locator('#setup').inner_text()
             await page.evaluate("TX.go('timeline','waterfall')")
             await page.wait_for_function('document.querySelectorAll(".tl-row").length>0')

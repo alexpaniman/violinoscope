@@ -75,9 +75,19 @@ async def deep_views(page):
         assert actual == depth, (direction, actual)
     await page.click('#open-setup')
     await page.fill('#setup-find', 'Last')
-    await page.click('.setup-path-row')
-    assert (await page.get_attribute('.setup-full', 'title')).endswith('Frame 11999 / Last')
-    assert 0 < await page.locator('.setup-frame').count() < 50
+    label = page.locator('.setup-path-label', has_text='Last')
+    await label.wait_for()
+    assert (await label.get_attribute('title')).endswith('Frame 11999 / Last')
+    assert 0 < await page.locator('.setup-path-row').count() < 50
+    await label.press('F2')
+    assert await page.input_value('#setup-name') == 'Last'
+    await page.press('#setup-name', 'Escape')
+    await page.fill('#setup-find', '')
+    await page.click('#setup-expand')
+    await page.wait_for_function('!TX.setup.preparing')
+    await page.locator('#setup-paths').evaluate('el=>el.scrollTop=el.scrollHeight')
+    await page.locator('.setup-path-label', has_text='Slice 4095').wait_for()
+    assert await page.locator('.setup-path-row').count() < 50
 
 
 async def picker(page):

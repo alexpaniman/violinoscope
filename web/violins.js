@@ -124,7 +124,7 @@
         range ? 'Clear range' : 'Choose datasets',()=>$(range ? 'range-clear' : 'comparison-presets').click());
     } else if (X.layout.pathCount===1) {
       const open='Open '+X.timeViewTitle;
-      if (Object.keys(X.alignment.spec).length) show('No child paths remain','Review the path rules in Setup. '+X.recordingHint,
+      if (Object.keys(X.alignment.spec).length) show('No child paths remain','Use Reset in Setup to restore the original paths. '+X.recordingHint,
         'Review in Setup',setup,open,()=>X.go('timeline','chart'));
       else show('No child spans','These recordings contain only the root span. See its duration in '+X.timeViewTitle+'.',
         open,()=>X.go('timeline','chart'));

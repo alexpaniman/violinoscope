@@ -56,15 +56,15 @@ Drag a violin to reorder it, group siblings or extract a span to a higher level.
 
 ## Match paths when instrumentation differs
 
-**Setup** is optional. Its badge counts paths that appear on only one side. Start with **Unmatched** or click a violin and choose **Find in Setup**. The Clang example has 425 unmatched paths, yet the longest takes less than 0.1% of its side's total time.
+Use **Setup** when different recordings put the same work under different callers or names. A single call tree shows all recordings. Colored marks show where a branch differs, dots follow the parent, and a dash means a recording lacks that path.
 
-Click a dataset heading to sort by its time. Select a row to see the full path and affected datasets, even if its bar is too small to click. If the same work was renamed or moved, choose **Merge into…**. Use **Skip span** to compare the children of an extra wrapper. Leave genuine differences unmatched.
+Pick the path you want to keep and choose **Merge here** to bring the highlighted branches together. Click a name to edit everyone at that path or a mark to edit one recording. Shared parents are editable too. Leave genuine differences alone.
 
-Check the preview and **Review changes** before choosing **Apply rules**. Phases, Flame graph and Spans use the new paths. Timeline keeps the original calls. [Matching guide and examples](docs/reports.md#match-span-paths)
+Phases, Flame graph and Spans update automatically. **Undo** reverses an edit and **Reset** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
 
-[Try a checkout comparison](docs/reports.md#try-the-checkout-comparison). Six paths differ between versions. Two edits reveal which new step made checkout slower.
+[Try four query compilers](docs/reports.md#try-four-query-compilers) with three paths to the same optimization, or [compare two checkouts](docs/reports.md#try-the-checkout-comparison) to find what made orders slower.
 
-[![Setup showing the Clang path comparison, unmatched paths by duration and path editor](docs/clang-setup.png)](docs/clang-setup.png)
+[![Setup showing a shared call tree across Clang builds, unit tests and regression tests](docs/clang-setup.png)](docs/clang-setup.png)
 
 ## Save and share
 

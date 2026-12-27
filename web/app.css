@@ -576,16 +576,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 dialog { box-sizing:border-box; border:1px solid var(--edge);
   border-radius:12px; padding:18px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow); }
 dialog::backdrop { background:rgb(10 15 24 / 35%); }
-#download-choice { width:min(450px,100vw - 32px); }
 dialog h2 { margin:0; font-size:15px; font-weight:600; }
-#download-choice p { margin:7px 0 16px; color:var(--muted); line-height:1.55; }
-#download-choice form>div { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; }
-#download-choice .text-btn { min-height:32px; border:1px solid var(--line); }
-#download-choice .text-btn:first-child { margin-right:auto; border-color:transparent; }
-@media (max-width:510px) {
-  #download-choice form>div { flex-direction:column-reverse; }
-  #download-choice .text-btn:first-child { margin-right:0; }
-}
 .quiet-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 .quiet-btn:hover:not(:disabled) { color: var(--ink); background: var(--raised); }
 .quiet-btn:disabled { opacity: .35; }
@@ -678,7 +669,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 #range-resize { position:absolute; left:3px; bottom:2px; cursor:nesw-resize; touch-action:none; }
 #range-resize svg { width:13px; height:13px; }
 .phase-table { width:100%; }
-.spans-table mark,#setup-options mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
+.spans-table mark,#setup-paths mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
 .phase-table .phase-name { white-space:nowrap; }
 .phase-table td.phase-name { box-shadow:inset -1px 0 var(--edge); }
 .phase-table td.phase-name { overflow:hidden; text-overflow:ellipsis; }

@@ -5,24 +5,7 @@
   const inputs=X.meta.report?.inputs || [];
   const key='violinoscope.paths.'+JSON.stringify([location.pathname,X.meta.generated,X.UNIT,inputs.map(i=>i.id).sort()]);
   const dataset=u=>u.ds || u.g;
-  const groups=new Map();
-  for (const u of X.data.units) {
-    const id=dataset(u);
-    if (!groups.has(id)) groups.set(id,new Set());
-    groups.get(id).add(u.g);
-  }
-  const datasets=[...groups.keys()];
-  const isGrouped=id=>groups.get(id)?.size>1;
-  // Rule scope follows the dataset assignments even when a duration filter
-  // removes every visible unit on one side.
-  function scope(roles) {
-    const members=[new Set(),new Set()];
-    for (const [id,fills] of groups) for (const g of fills) {
-      if (roles[g]==='left') members[0].add(id);
-      if (roles[g]==='right') members[1].add(id);
-    }
-    return {members,paired:members.every(side=>side.size>0)};
-  }
+  const datasets=X.meta.runs?.length ? X.meta.runs.map(r=>r.id) : [...new Set(X.data.units.map(dataset))];
   const initial=X.meta.pathMatching || X.meta.report?.pathMatching || {};
   let active=projection(initial), applying=false;
   try {
@@ -123,26 +106,7 @@
       get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
   }
 
-  // The badge uses the committed path IDs, without building any editor objects.
-  // Descendants and virtual ancestors already have their own projected IDs.
-  function presence(roles,range) {
-    const mask=new Uint8Array(X.layout.pathCount);
-    let sides=0, unmatched=0, shared=0;
-    for (let i=0;i<X.NU;i++) {
-      const u=X.data.units[i], side=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
-      if (!side || (range && (u.ms<range[0] || u.ms>range[1]))) continue;
-      sides|=side;
-      const ids=X.layout.pathsOf(i).ids;
-      for (let j=0;j<ids.length;j++) mask[ids[j]]|=side;
-    }
-    if (sides===3) for (let i=1;i<mask.length;i++) {
-      if (mask[i]===3) shared++;
-      else if (mask[i]) unmatched++;
-    }
-    return {unmatched,shared};
-  }
-
-  const review=X.pathReview(dataset,id=>active.changes(id));
+  const review=X.pathReview(dataset,id=>active.changes(id),datasets);
   async function apply(config,progress,signal) {
     if (!X.layout.ready || applying) throw Error('Wait for the current update to finish.');
     const fresh=projection(config);
@@ -183,5 +147,5 @@
     } finally {applying=false;}
   }
   X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>X.tasks.prepare(active.prepare(k,c)),
-    review,scope,presence,apply,datasets,isGrouped,get spec(){return active.spec;}};
+    review,apply,datasets,get spec(){return active.spec;}};
 })();

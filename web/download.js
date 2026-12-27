@@ -9,16 +9,7 @@
 
   function init() {
     btn = $('download');
-    const choice=$('download-choice');
-    btn.addEventListener('click',()=>{
-      if (X.setup.busy) {X.toast('Wait for the path rules to finish applying.');return;}
-      if (!X.setup.dirty) {download();return;}
-      choice.returnValue='';
-      choice.showModal();
-    });
-    choice.addEventListener('close',()=>{
-      if (choice.returnValue==='current' || choice.returnValue==='apply') download(choice.returnValue==='apply');
-    });
+    btn.addEventListener('click',()=>X.setup.whenReady(download,true));
     $('range-picture').onclick=e=>rangePicture(e.shiftKey).catch(()=>X.toast('Could not save the time chart'));
     $('picture').title = 'Copy picture · Shift-click to download';
     $('picture').addEventListener('click', e => { picture(e.shiftKey).catch(() => X.toast('Couldn’t draw the picture')); });
@@ -55,20 +46,12 @@
   }
 
   const fileName = (ext) => `${(X.meta.title || X.UNIT).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'violinoscope'}.${ext}`;
-  async function download(applyDraft=false) {
+  async function download() {
     if (!X.layout.ready || saving) return;
     btn.disabled=saving=true;
     btn.setAttribute('aria-busy','true');
     let updated=performance.now();
     try {
-      if (applyDraft) {
-        X.toast('Applying the path rules…');
-        if (!await X.setup.apply()) {
-          X.go('setup');
-          X.toast('Download stopped. Review your draft in Setup.');
-          return;
-        }
-      }
       X.toast('Preparing the offline report…');
       const report=await build((done,total)=>{
         if (performance.now()-updated<500) return;

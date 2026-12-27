@@ -53,8 +53,8 @@
       if (r && !(r&65535)) yield;
       selfUs[r]/=scale;
     }
-    // Keep a single stable permutation for unordered input. Setup and
-    // Timeline can visit by time while row IDs keep their original meaning.
+    // Timeline can visit unordered input by time while row IDs keep
+    // their original meaning.
     return {selfUs,outsideParent,overlappingSiblings,timeOrder:order};
   }
   // Large inputs can contain just one thread. Yield within each pass,

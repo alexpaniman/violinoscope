@@ -65,7 +65,7 @@
     }
     if (!changed) break;
   }
-  X.groupName = id => displayNames.get(id) || id;
+  X.groupName = id => displayNames.get(id) || NAMES.get(id) || id;
   X.fmtInt = (n) => n.toLocaleString('en-US');
   X.compactInt = new Intl.NumberFormat('en-US',{notation:'compact'}).format;
   X.fmtMs = (v) => (!Number.isFinite(v) ? '–' : v >= 1000 ? `${X.round3(v / 1000)} s` : `${M.msLabel(v)} ms`);

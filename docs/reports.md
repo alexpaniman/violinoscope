@@ -143,61 +143,62 @@ equivalence of manually declared aliases; that remains a review of instrumentati
 
 ## Match span paths
 
-Use **Setup** when two recordings describe the same work with different names or wrappers. A match means that every name from the unit to the span agrees. The badge counts paths found on just one side of the current comparison. Some differences are real changes in the work. Leave those unmatched.
+Use **Setup** if the same work appears under different names or callers. If the recordings already agree, go straight to analysis. A genuine new step can stay visible in just one recording.
 
-To investigate a particular violin, open its detail card and choose **Find in Setup**. This works for a single recorded name, even if you changed the violin’s label. If you highlighted a span in Spans, Flame graph or Timeline, open Setup and choose **Find** followed by its name in the path editor. Clear the current path selection first if needed.
+Every row is one path from the unit to a call. Each column represents a recording. A colored mark shows where the branch first differs from its parent. A dot means that recording follows the parent here. A dash means it lacks the path. Hover a mark to see the total recorded time, including child calls. A zero is an observation. A parent inferred from child calls is identified separately.
 
-A unique path opens directly. When a name appears under several callers, pick a row to review the context. You can also type a name in double quotes, such as `"Frontend"`, for the same case-sensitive search. An unquoted search includes descendants.
+Setup uses all input recordings, including those hidden in a chart. Changing sides, dataset presets or the duration range leaves this tree and its edits alone. Groups produced from one input share a column. With more than six inputs, identical trees share a heading such as **Main +2**. Click that heading to edit the recordings individually.
 
-1. Choose left and right fills in the dataset menu. Outlines and dots are excluded from matching. The graph shows left-only paths in blue, right-only paths in orange and shared paths in gray. One fill is enough to rename, move or skip spans.
-2. Start with **Unmatched**. The longest total durations come first. Click either dataset heading to rank paths by that side alone. Click again to reverse the order. Times include child calls. A recorded zero sorts before a dash, which means no observations on that side. **Find a path** searches both current and original names, including paths narrower than a pixel. Use **Unmatched** again to narrow the results.
-3. Choose a bar or row. The editor shows the selected path, total time on each side and the datasets the rule will affect. A rule applies to every run in the named dataset, including all groups from the same input. The duration filter limits the preview.
-4. Choose an edit below. Check the preview and **Review changes**. **Undo**, **Redo** and **Discard** change the draft. **Apply rules** updates Phases, Flame graph and Spans together. While the update runs, choose **Cancel** or press **Esc** to keep your draft and leave the report unchanged.
+### Try four query compilers
 
-Timeline keeps the original calls, links and clocks. Removing a rule and applying again restores its recorded path.
+The [compiler example](../examples/setup/compilers.py) runs the same 64 synthetic queries in Main, Next, Lab and Fork. Each compiler runs the same three rules, but the instrumentation puts **Run rules** in three different places.
+
+```sh
+python3 examples/setup/compilers.py -o out-compilers.html
+```
+
+1. Open **Setup**. Main and Next record **Run rules** under **Rewrite**, Lab records it under **Optimize**, and Fork records it directly under **Compile query**.
+2. Choose **Merge here** on the highlighted row, or click another **Run rules** name to choose its location first. The three branches become one row with four dots. **Verify plan** remains unique to Fork.
+3. Open **Flame graph → Compare**. Before alignment each location lacked a comparison. Hover **Run rules** to see a speedup of 1.29× across 64 queries. Its **Push predicates** child shows 2.05×.
+4. Return to **Setup** and choose **Undo**. Try clicking the Main mark on the shared **Rewrite** row and choosing **Remove level**. Only Main's children move up. Clicking the name instead changes all four recordings.
 
 ### Try the checkout comparison
 
-Generate a small, offline report from the project root. The [example](../examples/setup/checkout.py) replays 48 synthetic orders before and after a checkout change, using the same [phase layout](../examples/setup/checkout.layout.json).
+The [checkout example](../examples/setup/checkout.py) replays 48 synthetic orders before and after a checkout change, using the same [phase layout](../examples/setup/checkout.layout.json).
 
 ```sh
 python3 examples/setup/checkout.py -o out-checkout.html
 ```
 
-Open `out-checkout.html`. **Pay by card** appears to have disappeared from After. Checkout took longer. Use **Setup** to separate instrumentation changes from new work.
-
-1. In **Unmatched 6**, choose **Catalog client**. This new wrapper covers exactly the same interval as **Load prices**. Choose **Skip span** to promote its child. Both versions now put **Load prices** directly under Checkout. Three unmatched paths remain.
-2. Select **Card payment**. In the name field, replace it with `Pay by card`. Choose **Merge**. Both names describe the same operation in these recordings.
-3. Leave **Fraud check** unmatched. Choose **Review changes** and then **Apply rules**.
-4. Return to **Phases → Time**. The two sides of **Pay by card** now agree. Only After has **Fraud check**. It adds 10–25 ms per order, with a median of 16 ms, and accounts for the entire increase. Select an After dot and open **Timeline** to find the original **Catalog client** and **Card payment** calls.
-
-To repeat the exercise, remove both entries under **Path rules** in Setup and apply again.
+1. Open **Setup**, click **Catalog client** and choose **Remove level**. This wrapper covers exactly the same interval as its only child, **Load prices**. Both versions now put **Load prices** directly under Checkout.
+2. Drag **Card payment** onto **Pay by card**, or click **Card payment**, choose the pencil and enter `Pay by card`. The button changes to **Merge**.
+3. Leave **Fraud check** alone. In **Phases → Time**, the two sides of **Pay by card** agree. Only After has **Fraud check**. It adds 10–25 ms per order, with a median of 16 ms, and accounts for the entire increase. Select an After dot and open **Timeline** to see the original calls.
 
 ### Choose an edit
 
-| When | Action |
+Click a name to edit every recording at that path. Click a mark to edit only the recording or group in its column. Either works on shared paths. The unit stays fixed.
+
+| Goal | Action |
 | --- | --- |
-| The same work has a different name under the same caller | **Rename**. The button changes to **Merge** if that name already exists there. |
-| The saved layout expects a name missing from this recording | **Use layout name…** fills the name field with a missing selector. Check the caller and choose **Rename** to update the draft. |
-| A span already has the desired path in another branch | **Merge into…** shows same-name destinations first. Search or use the arrow keys and Enter. You can also drag a bar onto another color in a sibling branch. |
-| A wrapper was added around otherwise identical work | **Skip span** removes the wrapper and promotes its children. The unit itself is fixed. |
-| The destination needs a missing parent | Choose **Merge into… → Enter full path…** or **Set path…** in a single recording. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. |
+| Bring identical branches together | Choose a destination and click **Merge here**. Setup highlights alternatives when a name has a unique location per recording and the same subtree at different locations. Check that they represent the same work. |
+| Join differently named branches | Drag a name or mark onto the destination. With a keyboard, select a source, move with the arrows and press Shift+Enter on the destination. A drag requires different recordings at the two ends. |
+| Rename a span | Click the pencil or press **F2**. Enter a name, then press **Enter**. A name already present under that caller merges the paths. |
+| Remove an extra wrapper or leaf | Choose **Remove level** to lift its children, or **Skip** for a leaf. **Delete** does either. |
+| Move a branch to a new location | Choose the route icon and click an existing destination or enter a full path. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. Missing parents are inferred. |
 
-For example, move `Request / SQL` onto `Request / Wrapper / Middle / SQL` to add both missing parents at once. The children of SQL follow it. To move just SQL in the other direction, select Wrapper, then Shift-click SQL or use **Select chain** and tap SQL. Choose the destination in the sibling branch of Wrapper. Other children of Wrapper stay in place.
+**Find a path** searches current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Press Enter to step through multiple hits with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
 
-**Review possible matches** appears when a name occurs on exactly one path on each side and has no shared path. Review is available with the time filter cleared. Compare the selected path with the proposed destination. **Swap** reverses the direction and **Next** skips a suggestion. If the calls measure the same work, choose **Preview merge**. Check how the unmatched count changes beside **Review changes**. Only **Apply rules** updates the report.
-
-With no suggestion or highlighted span, **Inspect longest unmatched path** jumps to the longest one-sided path in the current comparison. The percentage beside a duration compares the path's inclusive time with the sum of visible unit durations on that side. A zero denominator hides the percentage. Nested and concurrent calls can overlap, so avoid adding these percentages together.
-
-Double-click a frame to zoom, drag in the overview to select a range, or use **Fit** to see the full graph. On small screens **Find** and **Rules** jump to the path list and rule editor. **Esc** cancels a drag. Use **F2** to rename a selected frame.
+The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. **Undo** and **Redo** step through edits in this session. **Reset** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
 
 ### Keep only matched paths
 
-Select both fills and check the datasets to filter. The rule keeps the unit, explicit translations and paths shared across the full comparison when the checkbox is selected. Other spans are skipped and their children move up. Changing the duration filter or the displayed datasets does not redefine the saved set. Uncheck the dataset to remove the filter, even if it is now hidden.
+Click a recording heading and check **Only shared paths** to keep the unit, explicit translations and paths present in every recording at that moment. Other calls in that recording are skipped and their children move up. Uncheck to remove the filter. To recalculate it after further edits, turn it off and on again.
+
+### Save an alignment
 
 Each rule addresses an input ID and an exact **original** path. A rule with `"to": null` skips the path. For a previously moved path, `promoteTo` can set the parent of its children. A missing shared parent covers the union of its children's intervals.
 
-A report manifest can supply the same rules in a top-level field. For example:
+A report manifest can supply the same rules in the top-level `pathMatching` field.
 
 ```json
 "pathMatching": {
@@ -210,6 +211,6 @@ A report manifest can supply the same rules in a top-level field. For example:
 }
 ```
 
-A downloaded report includes the applied rules and original recordings for offline editing. If a draft is still open, choose whether to apply it or download the last applied version. A layout file stores phase definitions separately. Renaming a span in Setup can leave a phase without matches. Review the warning or add explicit `sources` to the preset.
+Download the HTML to take the applied rules and original recordings to another browser. A layout file stores phase definitions separately. Renaming a span in Setup can leave a phase without matches. Use **Undo** to restore it or set explicit `sources` in the preset.
 
 For large reports, the viewer saves a matched-path filter with `only: true` and either an `admitted` list of explicit path translations or a `subtrees` list of recorded paths with a Boolean `keep` flag. The latter starts by keeping the unit and inherits the nearest ancestor’s flag. Explicit rules take priority. These encodings describe the comparison at the time the filter was created.

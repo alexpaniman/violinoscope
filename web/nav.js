@@ -58,12 +58,12 @@
     orderView=key;
     S.timeline=X.M.initialTimeline(X.meta,X.allInView().map(i=>data.units[i]));
   };
-  const shown = () => S.view === 'timeline' || S.view === 'flame' || S.view === 'setup';
+  const shown = () => S.view === 'timeline' || S.view === 'flame';
   const heavy = () => S.view === 'flame' && S.flame === 'heavy';
   // What the strip spans and shows, and moving it: time, or the merged chart in left heavy.
-  const range = () => S.view === 'setup' ? [0,1] : (heavy() ? [0, X.flame.heavyExtent()] : all());
-  const current = () => S.view === 'setup' ? X.setup.window() : (heavy() ? X.flame.heavyWindow() : X.nav.win());
-  const move = (a, b, opts) => S.view === 'setup' ? X.setup.setWindow(a,b) : (heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts));
+  const range = () => heavy() ? [0, X.flame.heavyExtent()] : all();
+  const current = () => heavy() ? X.flame.heavyWindow() : X.nav.win();
+  const move = (a, b, opts) => heavy() ? X.flame.setHeavyWindow(a, b, opts && opts.animate) : X.nav.set(a, b, opts);
   X.nav.height = () => (shown() ? stripHeight() + 12 : 0);
   // The controls stay measurable while the strip is hidden during a cold
   // build. Reserve the same space here as in init() for Fit.
@@ -180,7 +180,7 @@
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
   };
-  X.nav.fitAll = () => S.view==='setup' ? X.setup.fit() : move(...range(),{animate:true,push:true});
+  X.nav.fitAll = () => move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;
     chosenOrder=true;
@@ -209,8 +209,7 @@
     el.hidden = !shown() || X.viewLoader.busy;
     if (el.hidden) return;
     const c = $('controls');
-    $('ov-fit').title=S.view==='setup' ? 'Show the whole path graph (F)' :
-      'Fit the whole chart (F). Press Esc to return to the previous range.';
+    $('ov-fit').title='Fit the whole chart (F). Press Esc to return to the previous range.';
     el.style.top = `${c.offsetTop + c.offsetHeight + 12}px`;
     draw();
   }
@@ -223,7 +222,7 @@
     if (!w) return;
     const scale=(window.devicePixelRatio || 1)*(vv ? clamp(vv.scale,1,4) : 1);
     const [a0,b0]=range(), xOf=d=>(d-a0)/(b0-a0)*w;
-    const setup=S.view==='setup', isHeavy=heavy(), m=setup ? X.setup.model() : isHeavy ? X.flame.profileModel() : model();
+    const isHeavy=heavy(), m=isHeavy ? X.flame.profileModel() : model();
     // The mini chart shows the whole recording. Zoom moves only its viewport overlay.
     if (!strip || strip.model!==m || strip.theme!==T || strip.width!==w || strip.height!==h || strip.scale!==scale ||
         strip.start!==a0 || strip.end!==b0 || (isHeavy && strip.colors!==S.slabColors.profile)) {
@@ -232,8 +231,7 @@
       g.clearRect(0,0,w,h);
       g.fillStyle=T.raised;
       g.beginPath();g.roundRect(0,0,w,h,6);g.fill();
-      if (setup) X.setup.drawMini(g,w,h,T);
-      else if (isHeavy) X.flame.drawMini(g,w,h,T);
+      if (isHeavy) X.flame.drawMini(g,w,h,T);
       else {
         const n=m.units.length;
         g.fillStyle=T.line;
@@ -246,7 +244,7 @@
       }
       strip={model:m,theme:T,width:w,height:h,scale,start:a0,end:b0,colors:S.slabColors.profile};
     }
-    const selected=!setup && !isHeavy && S.sel!==null && m.pos.has(S.sel);
+    const selected=!isHeavy && S.sel!==null && m.pos.has(S.sel);
     marker.style.display=selected ? '' : 'none';
     if (selected) marker.setAttribute('x',Math.round(xOf(m.start[S.sel])));
     const [d0, d1] = current(), a = xOf(d0), b = xOf(d1);
@@ -254,8 +252,7 @@
     after.setAttribute('x',clamp(b,0,w));
     after.setAttribute('width',clamp(w-b,0,w));
     const showFrame=a>.5 || b<w-.5;
-    // Setup can also return to the graph from its scrolled path editor.
-    $('ov-fit').disabled=setup ? !m?.chart.rects.length : Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
+    $('ov-fit').disabled=Math.abs(a)<=.5 && Math.abs(b-w)<=.5;
     frame.style.display=showFrame ? '' : 'none';
     if (showFrame) {
       frame.setAttribute('x',Math.max(0,a)+.75);

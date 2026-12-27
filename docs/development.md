@@ -12,7 +12,8 @@ Jump to the [measurements](#interactive-results), [sustained scrolling and zoom]
 | Package | `report_io.py` writes one chunk at a time. A unit belongs to exactly one chunk. The HTML writer replaces its destination only after all chunks succeed. A directory rebuild installs the index last and restores previous files after a failed rename. |
 | Preserve the source | `model.js` treats the recording summary as read-only. Editable presets belong to `report.js`. For an offline copy, `download.js` reuses the recorded units and writes new metadata for the current view and applied rules. |
 | Read a recording | `chunk-codec.js` decodes portable data and transfers typed rows from a worker when available. `recording.js` owns the original chunks. The unit field `k` gives the chunk number, starting at zero with no gaps. `flows.js` checks that parents precede children and calculates flow boundaries, clipped clocks and self time. Timeline always uses the original calls. |
-| Match paths | `path-matching.js` applies rules keyed by input and original path. `alignment-review.js` builds the comparison used by Setup. `setup-model.js` changes the draft. `alignment.js` stages the new recording and measurements before publishing them together. A duration filter affects the preview. It never limits a rule to the visible runs. |
+| Match paths | `path-matching.js` resolves rules keyed by input and original path. `alignment-review.js` projects distinct paths for the preview. `alignment.js` applies the same rules to individual calls and publishes the index and measurements together. Chart roles and duration filters never affect either projection. |
+| Edit the shared tree | `setup-model.js` translates edits to original-path rules. `setup-tree.js` owns traversal, grouping and merge suggestions. `setup-table.js` mounts the visible rows and columns. `setup-paths.js` handles gestures. `setup.js` owns undo, redo, cancellation and pending navigation or downloads. |
 | Index time | `trace-index.js` interns parent and name pairs. Routes distinguish flow boundaries on the same path. `patterns.js` resolves the active calls over each half-open interval. A nested stack needs only its deepest route. `overlap.js` stores ranges for large sets of concurrent calls. Main and projection clocks share boundaries inside the unit. |
 | Edit and measure | `tree-model.js` owns the saved tree, edits and selector priorities. `measurements.js` assigns intervals and counts independently of visibility, filters and display order. A zero-duration observation is present. A missing selector is unavailable. `layout.js` publishes measurements, manages history and invalidates dependent caches. |
 | Choose spans | `edit.js` handles existing violin controls. `picker.js` owns the add dialog and pending selection. `picker-table.js` and `picker-plot.js` render just the visible rows or bars. `picker-scope.js` builds the available paths for an edit. `containment.js` indexes name relationships once per recording, including recursive groups. |
@@ -40,6 +41,7 @@ For the browser checks, install Playwright and its Chromium build in a developme
 ```sh
 python3 tests/run_browser.py
 python3 tests/run_browser.py setup picker controls
+python3 tests/setup_check.py --engine webkit
 ```
 
 `tools/with-browser.sh` can read machine-specific browser paths from the ignored `tools/browser.env`. To refresh a report after changing `web/`, use either its output directory or its portable HTML. The latter requires an explicit destination. Both preserve recording data and layout.
@@ -118,6 +120,32 @@ python3 tools/check_workload.py out-repeat/interactions.json \
 The example budgets are in milliseconds. Choose limits for the target device and trace. The command exits with status 1 when a p95 exceeds its limit and 2 for invalid input, missing actions or incompatible workloads. Use `addViolinFull` to cover the finished redraw, `addViolin` for the first response and `zoomTimelineFrameGap` in continuous runs for the spacing of visible updates. Look at individual samples before treating a small difference as a regression.
 
 ## Interactive results
+
+### Shared Setup tree
+
+These are three fresh Chromium 147.0.7727.15 runs per fixture at 1500 × 900, 1×, with the 2D renderer. Use the extended stress command above for Repeat. For [Million paths](#beyond-ten-million-spans) use the Stacks queries and group. Both use 12 steps and three violin additions per run. Times are milliseconds. p95 for a three-sample action is its slowest run.
+
+| Action | Repeat median | Repeat p95 | Million paths median | Million paths p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Open report | 2,552.9 | 2,577.3 | 5,507.1 | 5,513.2 |
+| Select dot | 14.3 | 14.7 | 14.4 | 14.7 |
+| Zoom Timeline or Samples | 27.4 | 42.8 | 30.5 | 37.4 |
+| Zoom comparison | 22.7 | 23.3 | 23.1 | 31.2 |
+| Add violin through dots | 135.6 | 222.2 | 508.7 | 624.3 |
+| Open Setup through first tree | 24.0 | 31.5 | 1,084.6 | 1,110.2 |
+| Expand all | 24.2 | 24.2 | 26.0 | 31.3 |
+| Select path | 16.2 | 16.3 | 16.0 | 16.3 |
+| Scroll paths | 29.9 | 31.0 | 28.7 | 30.5 |
+| Rename through measurements | 445.2 | 447.1 | 1,342.6 | 1,375.4 |
+| Filter through measurements | 1,159.0 | 1,191.5 | 3,624.1 | 3,715.7 |
+
+The first visit builds a tree of distinct paths across recordings. A fold or search reuses it. The DOM holds a window of rows and columns. A rename or filter can require rebuilding the call index, including measurements hidden from the current view. These completion times include the 160 ms delay that combines rapid edits. On Million paths, the first responses to rename and filter took a median 27.4 and 26.4 ms.
+
+One filter run on Million paths had a 168 ms main-thread task. A separate continuous-input run during development showed a 293 ms pause at that step. Two instrumented replays did not reproduce it. The medians describe these workloads and cannot guarantee a fixed frame time on every recording.
+
+### Earlier viewer measurements
+
+The historical measurements below used the previous Setup chart. The current driver times `openSetupFull` through the first shared tree, `showAllSetupPathsFull` through expansion, `scrollSetupPaths` for the virtualized rows, and `renameSetupFull` and `applyFilterFull` through the automatic measurement update. It no longer times a separate Apply button or zooming a second chart. Use the same driver and viewer revision for both sides of a repeatability check.
 
 The repeated Clang benchmark opened 9.88 million spans in a median 2.57 seconds. Adding a violin took 135 ms including the new dots. Across the four extended workloads the highest p95 was 15.5 ms for dot selection and 44.4 ms for Timeline zoom. The first visit to Setup took longer as the number of distinct paths grew. Applying a matching filter can rebuild the entire index. See [response and completion](#response-and-completion) for both the initial response and the wait for the finished calculation.
 
@@ -336,7 +364,7 @@ In a separate session on Million paths, the driver cycled the three Stacks searc
 
 ### Reapplying Setup filters
 
-Use a comparison report with two sides active and no path filters applied. Start with the small Clang example to check the workflow before using the larger fixtures.
+Use a report with at least two recordings and no path filters applied. Start with the small Clang example to check the workflow before using the larger fixtures.
 
 ```sh
 python3 tests/filter_cycles.py docs/clang.html --cycles 2
@@ -344,9 +372,9 @@ python3 tests/filter_cycles.py out-paths/index.html --cycles 5 --output out-path
 python3 tests/filter_cycles.py out-million-paths/index.html --cycles 6 --output out-million-paths/filters.json
 ```
 
-The Setup check toggled **Keep only matched paths** for the first available dataset and clicked **Apply rules** after every change. It kept the first filtered and unfiltered snapshots. Each later visit to either state had to reproduce its layout and every unit’s phase durations and observation flags exactly. All 13,766,592 comparisons agreed across Clang (two cycles), Paths (five) and Million paths (six). A cycle turns the filter on and then off.
+The check toggles **Only shared paths** for the first available recording and waits for the measurements. It keeps the first filtered and unfiltered snapshots. Each later visit to either state must reproduce its layout and every unit’s phase durations and observation flags exactly. A cycle turns the filter on and then off.
 
-On Paths, the filter reduced the path count from 466,721 to 270,438. On Million paths, it reduced 1,142,427 to 1,140,943. After the first and sixth return to the unfiltered million-path report, Chromium reported 827.9 and 828.3 MiB of used heap. Both checkpoints had 1,249.9 MiB of backing storage and 2,454 DOM nodes. The two comparison snapshots stayed in the page for this check.
+With the shared tree, three cycles on Million paths reproduced all 5,376,000 unit and phase results. The filter reduced 1,142,427 paths to 1,140,943. After the first and third return to the unfiltered report, Chromium reported 702.3 and 702.4 MiB of used heap. Both checkpoints had 1,164.1 MiB of backing storage and 2,433 DOM nodes. The two comparison snapshots stayed in the page for this check.
 
 ## Bulk actions
 

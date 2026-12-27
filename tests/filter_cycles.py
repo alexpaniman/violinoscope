@@ -42,23 +42,22 @@ async def exercise(page, cycles):
     session = await page.context.new_cdp_session(page)
     await page.click('#open-setup')
     await page.wait_for_function("TX.S.view==='setup' && !TX.setup.preparing")
-    checkbox = page.locator('#setup-limits input:enabled').first
-    assert await checkbox.count() and not await checkbox.is_checked(), (
-        'Use a comparison report with two active sides and no matching filters')
-    target = await checkbox.get_attribute('data-id')
+    await page.locator('.setup-heading').first.click()
+    if await page.is_hidden('#setup-recording'):
+        await page.locator('.setup-heading').first.click()
+    checkbox = page.locator('#setup-only')
+    assert await checkbox.is_visible() and not await checkbox.is_checked(), (
+        'Use a report with two or more recordings and no matching filters')
+    target = await page.evaluate('TX.setupTable.record')
     rows = []
     for step in range(2 * cycles + 1):
         active = bool(step % 2)
         elapsed = None
         if step:
-            if not await page.eval_on_selector('#setup-limits', 'el=>el.open'):
-                await page.click('#setup-limits summary')
-            assert await checkbox.get_attribute('data-id') == target
+            assert await page.evaluate('TX.setupTable.record') == target
             assert await checkbox.is_checked() != active
-            await checkbox.click()
-            await page.wait_for_function('TX.setup.dirty && !TX.setup.preparing')
             start = time.perf_counter()
-            await page.click('#setup-apply')
+            await checkbox.click()
             await page.wait_for_function('!TX.setup.dirty && !TX.setup.busy && !TX.setup.preparing')
             elapsed = round((time.perf_counter() - start) * 1000, 1)
             assert await page.evaluate('d=>!!TX.alignment.spec[d]?.only', target) == active

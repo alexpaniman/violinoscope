@@ -4,7 +4,7 @@ global.window={TX:{}};
 require('../web/tasks');
 require('../web/rows');
 require('../web/path-matching');
-const {compile,projectSteps,derivedSteps}=window.ViolinMatching;
+const {compile,projectSteps}=window.ViolinMatching;
 const project=(...args)=>window.TX.tasks.finish(projectSteps(...args));
 const names=['R','Old','A','B','Unrelated','Other'];
 const original={rows:[0,-1,0,100,0, 1,0,0,80,0, 2,1,1,10,0, 3,1,5,20,0,
@@ -113,7 +113,7 @@ assert.equal(relocated.rawIndex[1],12001);
 assert.equal(relocated.rawIndex[20000],32000);
 assert.equal(relocated.rows[5*32000+1],31999);
 // A wide move has ordered output even when raw siblings arrive in
-// reverse order. Both preview and Apply must yield inside this one unit.
+// reverse order. Projection must yield inside this one unit.
 {
   const n=70000, rows=new Float64Array(5*(n+1));
   rows.set([0,-1,0,2*n,0]);
@@ -127,18 +127,18 @@ assert.equal(relocated.rows[5*32000+1],31999);
     assert.ok(turns>10);
     return step.value;
   }
-  let total=0;
-  run(derivedSteps(tree,names,plan,(target,depth,time)=>{total+=time;}));
   const result=run(projectSteps(tree,names,name=>names.indexOf(name),plan));
-  assert.equal(total,n);
+  let total=0;
   assert.equal(result.rows.length,5*(2*n+1));
   assert.deepEqual(result.links,[2,2*n,2]);
   for (let r=1;r<=n;r++) {
     const k=result.rawIndex[r];
     assert.equal(k,(n-r+1)*2);
     assert.equal(result.derived[k-1],1);
+    total+=result.rows[5*(k-1)+3];
     assert.equal(result.rows[5*k+1],k-1);
     assert.equal(result.rows[5*k+2],rows[5*r+2]);
   }
+  assert.equal(total,n);
 }
 console.log('Exact paths, disjoint unions, overlap, repeated calls, strict projection, links and flow tracks passed');

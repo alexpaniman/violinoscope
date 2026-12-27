@@ -1,0 +1,23 @@
+{
+  "format": "violinoscope-layout",
+  "version": 5,
+  "name": "Query compiler",
+  "unit": "Compile query",
+  "view": {"mode": "ms"},
+  "tree": {
+    "id": "Compile query",
+    "span": "Compile query",
+    "open": true,
+    "children": [
+      {"id": "parse", "span": "Parse"},
+      {"id": "rules", "span": "Run rules", "open": true, "children": [
+        {"id": "fold", "span": "Fold constants"},
+        {"id": "push", "span": "Push predicates"},
+        {"id": "join", "span": "Reorder joins"}
+      ]},
+      {"id": "cost", "span": "Run cost model"},
+      {"id": "verify", "span": "Verify plan"},
+      {"id": "emit", "span": "Emit code"}
+    ]
+  }
+}

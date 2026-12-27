@@ -56,7 +56,7 @@
   X.render = (opts) => {
     X.tokens();
     X.setup.status();
-    X.datasetMenu.render();
+    if (S.view!=='setup') X.datasetMenu.render();
     X.range.renderChip();
     renderNameChip();
     X.nav.syncOrder();
@@ -88,6 +88,11 @@
     return true;
   }
   X.go = (tab, mode) => {
+    if (S.view==='setup' && X.setup.dirty) {
+      // Selecting Setup again withdraws a queued tab switch.
+      X.setup.whenReady(tab==='setup' ? null : ()=>X.go(tab,mode));
+      return;
+    }
     cancelGesture();
     // Keep the table route used by saved integrations and existing report scripts.
     if (tab === 'profile' && mode === 'table') tab='spans';
@@ -121,6 +126,7 @@
 
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
+    $('controls').toggleAttribute('data-setup',S.tab==='setup');
     X.report.refresh();
     document.querySelector('[data-prof="compare"]').disabled = !canCompare();
     press('#phase-modes button', d => d.phaseView === S.phaseView);

@@ -3,33 +3,14 @@
 // derive path presence. Exercise both on the same recorded inputs.
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
 const X={UNIT:'Request'}, window={TX:X};
-for (const name of ['tasks','rows','path-matching','alignment-review','setup-model','flame-geometry'])
+for (const name of ['tasks','rows','path-matching','alignment-review','setup-model','setup-tree'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window});
 const {compile,projectSteps}=window.ViolinMatching, M=X.setupModel;
 const {finish}=X.tasks;
 const strictFilter=(...args)=>finish(M.strictSteps(...args));
-const pathRows=(graph,q)=>finish(M.pathRows(graph,q,false,M.durationOrder('total',false)));
 const matching=(...args)=>finish(M.matching(...args));
-{
-  const paths=[{mask:2,left:0,right:4},{mask:1,left:0,right:0},{mask:3,left:3,right:0},{mask:3,left:7,right:9}];
-  paths.forEach((p,index)=>p.index=index);
-  const ordered=(side,ascending)=>paths.slice().sort(M.durationOrder(side,ascending)).map(p=>p.index);
-  assert.deepEqual(ordered('total',false),[3,0,2,1]);
-  assert.deepEqual(ordered('left',true),[1,2,3,0]);
-  assert.deepEqual(ordered('left',false),[3,2,1,0]);
-  assert.deepEqual(ordered('right',true),[2,0,3,1]);
-}
-{
-  const nodes=[{index:0,name:'Request'},{index:1,name:'Foo'},
-    {index:2,name:'foo'},{index:3,name:'call / "Foo"'}];
-  const graph={nodes,items:nodes.slice(1),aliases:[]};
-  const match=value=>{
-    const {results}=pathRows(graph,value);
-    return nodes.map(n=>Number(results.includes(n)));
-  };
-  assert.deepEqual(match('"Foo"'),[0,1,0,0]);
-  assert.deepEqual(match('"call / "Foo""'),[0,0,0,1]);
-}
+const model=review=>finish(X.setupTree.build(review));
+const visible=(tree,query='',group=false,all)=>finish(X.setupTree.visible(tree,{edits:new Map(),all},query,group));
 const names=['Request','Wrapper','Parse','SQL','Old','Zero','Leaf'];
 const trees=[
   [0,-1,0,100,0, 1,0,3,95,0, 2,1,1,15,0, 2,1,20,10,0, 5,0,100,0,0],
@@ -67,97 +48,124 @@ const configs=[{},{First:{rules:[skip]}},{Second:{rules:[move]}},{First:{rules:[
   {First:filter},{First:{...filter,rules:[{from:['Request','Wrapper','Parse'],to:['Request','Parse']}]},Second:{rules:[move]}},
   {First:{rules:[{...skip,promoteTo:['Request','Moved']}]},Second:{rules:[move]}}];
 let checked=0;
+function audit(review,config) {
+  const tree=model(review(config)), expected=new Map(),actual=new Map(),totals=new Map();
+  for (const [i,u] of units.entries()) {
+    const keys=names.slice(), plan=compile(config[u.ds],X.UNIT);
+    const {rows,derived}=finish(projectSteps(trees[i],names,name=>keys.push(name)-1,plan));
+    const local=[];
+    for (let k=0;k<rows.length;k+=5) {
+      const path=[...(local[rows[k+1]] || []),keys[rows[k]]];
+      local.push(path);
+      const key=M.display(path);
+      if (!expected.has(key)) expected.set(key,new Set());
+      expected.get(key).add(u.ds);
+      if (derived?.[k/5]) continue;
+      const a=u.ds+' '+key;
+      totals.set(a,(totals.get(a) || 0)+rows[k+3]);
+    }
+  }
+  for (const n of tree.order) {
+    const key=M.display(n.path);
+    actual.set(key,new Set(n.datasets));
+    assert.equal(n.split,!!n.depth && expected.get(key).size!==expected.get(M.display(n.parent.path)).size);
+    for (const id of n.datasets) {
+      const sources=[...n.sources(id)];
+      assert.equal(sources.length?sources.reduce((sum,s)=>sum+s.us,0):undefined,totals.get(id+' '+key),id+' '+key);
+    }
+    const below=Array.from(tree.order).filter(k=>k===n || k.depth>n.depth && n.path.every((p,i)=>k.path[i]===p));
+    assert.deepEqual(Array.from(tree.order.slice(n.pos,n.end)),below);
+  }
+  assert.deepEqual(actual,expected);
+  assert.deepEqual(Array.from(visible(tree,'',false,true).rows),Array.from(tree.order));
+  checked++;
+  return tree;
+}
 for (const sparse of [false,true]) for (const imported of [false,true]) {
   X.layout.pathCount=sparse ? 10000 : paths.length;
   const review=X.pathReview(u=>u.ds,id=>imported && id==='First');
-  for (const config of configs) for (const range of [null,[0,.1],[.08,.12],[0,0],null]) {
-    const roles={a:'left',b:'left',c:'right'};
-    // Flip roles under an otherwise identical duration filter.
-    for (const role of ['left','right','off']) {
-      roles.a=role;
-      const seen=review(config,roles,range), expected=new Map(), totals=new Map();
-      // The selected path lookup must find the same source entries and
-      // explicit exceptions as a complete scan of the original recording.
-      for (const mapping of seen.paths.values()) {
-        const all=[...mapping.values()];
-        for (const n of seen.nodes) if (n.depth>0 && n.mask) {
-          const entries=all.filter(row=>row.dest===n || row.rule);
-          assert.deepEqual([...mapping.values(n)].map(row=>row.from),entries.map(row=>row.from));
-        }
+  for (const config of configs) {
+    const tree=audit(review,config);
+    if (!config.First?.only) {
+      const grouped=strictFilter(config,'First',true,tree);
+      const mapping=tree.paths.get('First'), admitted=[];
+      for(const src of mapping.recording.nodes) {
+        const to=mapping.targets[src.index];
+        if (src.depth && !mapping.skipped?.[src.index] && to.datasets.length===2 && !mapping.rules.has(src))
+          admitted.push({from:src.path,to:to.path});
       }
-      if (range) {
-        // A temporary view can hide one side or even all results. The
-        // set saved by the filter must be identical to the full report.
-        const full=review(config,roles);
-        for (const n of seen.nodes) if (n.depth>=0)
-          assert.equal(n.fullMask,full.find(n.path).mask);
-        for (const id of ['First','Second']) if (!config[id]?.only)
-          assert.deepEqual(strictFilter(config,id,true,seen),strictFilter(config,id,true,full));
+      const literal={...config,First:{...config.First,only:true,admitted}};
+      const preview=c=>Array.from(audit(review,c).order,n=>M.display(n.path)+n.datasets);
+      assert.deepEqual(preview(grouped),preview(literal));
+      audit(review,strictFilter(grouped,'First',false));
+    }
+    if (config.Second?.rules?.includes(move)) {
+      const hit=visible(tree,'Request / Old / Leaf').exact;
+      assert.equal(M.display(hit.path),'Request / Wrapper / SQL / Leaf');
+    }
+    for (const n of tree.order) if (n.depth) {
+      const targets=[null,[...n.parent.path,'Rename'],['Request','Destination','Moved']];
+      for (const to of targets) {
+        const spec=M.move(config,tree,n,to,[n.datasets[0]]);
+        const edited=audit(review,spec);
+        if (to) assert(edited.find(to).datasets.includes(n.datasets[0]));
       }
-      if (!range && !config.First?.only && seen.paired) {
-        const grouped=strictFilter(config,'First',true,seen);
-        const admitted=Array.from(seen.paths.get('First').values())
-          .filter(row=>row.source.depth>0 && row.dest?.mask===3 && !row.rule)
-          .map(({from,to})=>({from,to}));
-        const literal={...config,First:{...config.First,only:true,admitted}};
-        const projectPaths=spec=>Array.from(review(spec,roles).paths.get('First').values(),row=>row.to);
-        assert.deepEqual(projectPaths(grouped),projectPaths(literal));
-        assert.equal(M.compare(config,strictFilter(grouped,'First',false)).edits.length,0);
-      }
-      for (const [i,u] of units.entries()) {
-        if (range && (u.ms<range[0] || u.ms>range[1])) continue;
-        const bit=roles[u.g]==='left' ? 1 : roles[u.g]==='right' ? 2 : 0;
-        if (!bit) continue;
-        const keys=names.slice(), plan=compile(config[u.ds],X.UNIT);
-        const {rows}=X.tasks.finish(projectSteps(trees[i],names,name=>keys.push(name)-1,plan));
-        const local=[];
-        for (let k=0;k<rows.length;k+=5) {
-          const path=[...(local[rows[k+1]] || []),keys[rows[k]]];
-          local.push(path);
-          const key=M.display(path);
-          expected.set(key,(expected.get(key)||0)|bit);
-          if (!totals.has(key)) totals.set(key,[0,0]);
-          totals.get(key)[bit-1]+=rows[k+3];
-        }
-      }
-      const actual=new Map();
-      for (const n of seen.nodes) if (n.mask && n.depth>=0) {
-        const key=M.display(n.path);
-        actual.set(key,n.mask);
-        assert.deepEqual([n.left,n.right],totals.get(key),key);
-      }
-      assert.deepEqual(actual,expected);
-      const graph=X.tasks.finish(M.graph(seen));
-      for (const n of graph.items) for (const selected of [[n],M.chain(n.path.length>2 ? n.parent : n,n)]) {
-        const drag=graph.items.filter(target=>M.canMerge(selected,target));
-        assert.deepEqual(new Set(finish(M.destinationSearch(graph,selected)('')).results),new Set(drag));
-      }
-      if (!range && !config.First && role==='left') {
-        assert.equal(seen.find(['Request','Wrapper','Parse']).left,25);
-        assert.equal(seen.find(['Request','Zero']).left,0);
-      }
-      if (!range && config.Second?.rules?.includes(move) && role==='left') {
-        const hit=pathRows(graph,'Request / Old / Leaf').match;
-        assert.equal(M.display(hit.path),'Request / Wrapper / SQL / Leaf');
-        assert.equal(hit.mask,config.First ? 2 : 3);
-      }
-      checked++;
     }
   }
 }
 {
   const review=X.pathReview(u=>u.ds,()=>false);
-  const config={First:{rules:[{from:['Request','Wrapper','SQL'],to:['Request','Wrapper','New']}]}};
-  const filtered=review(config,{a:'left',b:'left',c:'right'},[0,.1]);
-  const wrapper=filtered.find(['Request','Wrapper']);
-  assert.equal(filtered.find(['Request','Wrapper','New']).mask,0);
-  const renamed=M.move(config,filtered,wrapper,['Request','Renamed']);
-  assert.equal(M.display(renamed.First.rules[0].to),'Request / Renamed / New');
+  const tree=model(review({}));
+  const renamed=M.move({},tree,tree.find(['Request','Wrapper','SQL']),['Request','Wrapper','New']);
+  const edited=model(review(renamed));
+  const spec=M.move(renamed,edited,edited.find(['Request','Wrapper']),['Request','Moved']);
+  assert.equal(M.display(spec.First.rules[0].to),'Request / Moved / New');
+  const moved=audit(review,spec);
+  assert.equal(visible(moved,'"SQL"').matches.length,2);
+  assert.equal(visible(moved,'"sql"').matches.length,0);
+  const synthetic=model(review({Second:{rules:[move,alsoMove]}}));
+  const skipped=M.move({Second:{rules:[move,alsoMove]}},synthetic,synthetic.find(['Request','Wrapper']),null,['Second']);
+  assert.equal(M.display(skipped.Second.rules[0].to),'Request / SQL');
+  assert.equal(M.display(skipped.Second.rules[1].to),'Request / Parse');
+  audit(review,skipped);
+  assert(!M.canMerge(tree.order[0],['First'],tree.order[1]));
+  const zero=tree.find(['Request','Zero']);
+  assert(!M.canMerge(tree.order[1],['First'],zero));
+  assert.equal([...zero.sources('First')][0].us,0);
 }
-const spec={First:{rules:[skip,move]}};
-assert.equal(M.compare(spec,{First:{only:false,rules:[move,{to:null,from:skip.from}]}}).edits.length,0);
-assert.equal(M.compare(spec,{First:{rules:[{...skip,promoteTo:['Request','New']}]}}).edits.length,2);
-assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0].filter,'updated');
+
+// Exercise sequences of edits, independently of how rules are encoded.
+// Only calls under the displayed source may move. Already relocated
+// descendants outside that branch must keep their exact destination.
+{
+  const review=X.pathReview(u=>u.ds,()=>false);
+  let seed=12345;
+  const pick=a=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return a[Math.floor(seed*a.length/4294967296)];
+  };
+  const path=(m,i)=>m.skipped?.[i] ? null : m.targets[i].path;
+  for (let trial=0;trial<100;trial++) {
+    let config=pick(configs), before=model(review(config));
+    for (let j=0;j<20;j++) {
+      const options=before.order.filter(n=>n.depth);
+      if (!options.length) break;
+      const n=pick(options), start=n.path, id=pick(n.datasets);
+      const to=pick([null,[...n.parent.path,'Rename'],['Request','D','Move'],pick(options).path]);
+      config=M.move(config,before,n,to,[id]);
+      const after=model(review(config));
+      for (const [dataset,prior] of before.paths) for (const {index} of prior.recording.nodes) {
+        const from=path(prior,index);
+        let expected=from;
+        if (id===dataset && from && start.every((part,k)=>from[k]===part))
+          expected=from.length===start.length ? to : [...(to || n.parent.path),...from.slice(start.length)];
+        assert.equal(JSON.stringify(path(after.paths.get(dataset),index)),JSON.stringify(expected));
+      }
+      before=after;
+    }
+  }
+}
+
 // Search accepts literal names from rows and escaped editor paths,
 // including partial components, repeated prefixes and a scoped query.
 {
@@ -178,8 +186,10 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
       const q=text.slice(j,j+9).trim(), found=matching(nodes,q,first);
       for (const r of nodes) {
         const path=r.path.slice(first);
-        const expected=M.display(path).toLowerCase().includes(q) || path.some(name=>name.toLowerCase().includes(q));
-        assert.equal(!!found[r.index],expected,q);
+        const expected=(q.includes('/') || q.includes('\\')) ?
+          M.display(path).toLowerCase().includes(q) || path.some(name=>name.toLowerCase().includes(q)) :
+          path.at(-1)?.toLowerCase().includes(q);
+        assert.equal(!!found[r.index],!!expected,q);
       }
     }
   }
@@ -187,31 +197,8 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
   for (let i=1;i<=20000;i++) deep.push({index:i,depth:i,name:i===20000?'last':'same',parent:deep[i-1]});
   const hits=matching(deep,'same / '.repeat(19999)+'last');
   assert.equal(hits.indexOf(1),20000);
-  assert.equal(M.chain(deep[20000],deep[1]).length,20000);
-  for (const n of deep) n.mask=1;
-  const peer=add('Other',unit);
-  peer.mask=2;
-  const graph={chart:{rects:[...deep,peer].map(node=>({node}))}};
-  assert.equal(finish(M.destinationSearch(graph,[peer])('')).results.length,20000);
 }
-{
-  // The exact match is below thousands of same-prefix rows and ties.
-  const unit={index:0,parent:{index:-1},depth:0,name:'Request'};
-  const items=Array.from({length:50001},(_,i)=>({index:i+1,parent:unit,depth:1,name:i ? 'Call '+i : 'Call',
-    left:i%43,right:i%97,mask:i%5 ? 2 : 3}));
-  const graph={items,nodes:[unit,...items],aliases:[],find:()=>items[0]};
-  const order=M.durationOrder('total',false);
-  for (const narrow of [false,true]) {
-    const steps=M.pathRows(graph,'Request / Call',narrow,order);
-    assert.equal(steps.next().done,false);
-    const {cursor,match,results}=finish(steps);
-    const expected=items.filter(n=>!narrow || n.mask!==3).sort(order);
-    assert.equal(cursor,narrow ? 0 : expected.indexOf(items[0]));
-    assert.equal(match,narrow ? null : items[0]);
-    assert.equal(results.length,expected.length);
-    for (const i of [0,cursor,24123,expected.length-1]) assert.equal(results.at(i),expected[i]);
-  }
-}
+
 {
   // Reloading a saved rule needs the original calls, even if the active
   // summary exposes only the new names. Yield inside one very long unit.
@@ -222,14 +209,66 @@ assert.equal(M.compare({Second:strict},{Second:{...strict,admitted:[]}}).edits[0
   X.NU=2;
   X.data={units:[{g:'a',k:0,ms:n/1000},{g:'b',k:0,ms:.01}]};
   X.recordedChunk=()=>({trees:[{rows:calls},{rows:second}],names});
-  const review=X.pathReview(()=>'One',()=>true), roles={a:'left',b:'right'};
-  const steps=review.steps({One:{rules:[skip]}},roles);
+  const review=X.pathReview(()=>'One',()=>true);
+  const steps=review.steps({One:{rules:[skip]}});
   assert.equal(steps.next().done,false);
   const result=finish(steps);
-  const sql=result.find(['Request','SQL']);
-  assert.deepEqual([sql.mask,sql.left,sql.right],[3,0,4]);
-  assert.equal(result.find(['Request','Parse','SQL']).left,n/2);
-  const right=review({One:{rules:[skip]}},roles,[0,.02]).find(['Request','SQL']);
-  assert.deepEqual([right.mask,right.left,right.right],[2,0,4]);
+  const total=n=>[...n.sources('One')].reduce((sum,s)=>sum+s.us,0);
+  assert.equal(total(result.find(['Request','SQL'])),4);
+  assert.equal(total(result.find(['Request','Parse','SQL'])),n/2);
 }
-console.log(`Setup preview matched ${checked} applied path sets, including imports and filtered role changes`);
+{
+  // Sparse coverage, differing sibling order, a genuinely new call, and a
+  // shared parent whose children disagree. No fill or bit-mask assumptions.
+  const ids=Array.from({length:72},(_,i)=>'input-'+i);
+  const names=['Request','Shared','Wrap','Job','A','B','Extra'];
+  const unitRows=ids.map((u,i)=>{
+    const rows=[0,-1,0,10,0, 1,0,0,10,0, 2,1,0,8,0];
+    const parent=[2,1,0][i%3];
+    rows.push(3,parent,0,8,0, i%2?4:5,3,1,3,0, i%2?5:4,3,5,3,0);
+    if(i===71)rows.push(6,0,9,1,0);
+    return {rows};
+  });
+  X.NU=ids.length;
+  X.data={units:ids.map(ds=>({ds,k:0}))};
+  X.recordedChunk=()=>({trees:unitRows,names});
+  const project=X.pathReview(u=>u.ds,()=>true,ids);
+  const tree=model(project({})), rows=visible(tree,'',true);
+  assert.equal(rows.columns.length,4);
+  assert.equal(rows.columns[0].length,24);
+  assert.equal(tree.suggested?.peers.length,3);
+  assert.equal(rows.rows.filter(n=>n.name==='Job').length,3);
+  assert.equal(rows.rows.filter(n=>n.name==='A').length,0);
+  assert.equal(visible(tree,'"Job"',true).columns,rows.columns);
+  const chosen=tree.suggested.path, edits=new Map([[JSON.stringify(chosen),{path:chosen,open:true}]]);
+  const opened=finish(X.setupTree.visible(tree,{edits},'"Job"',true));
+  assert.equal(opened.matches.length,3);
+  assert.equal(opened.rows.filter(n=>n.name==='A').length,1);
+  assert.equal(opened.columns,rows.columns);
+  assert.equal(visible(tree,'"A"').matches.length,3);
+  const shared=tree.find(['Request','Shared','Wrap']);
+  assert(!shared.split && shared.fork);
+  const lift=M.move({},tree,shared,null,['input-0']);
+  assert.deepEqual(Object.keys(lift),['input-0']);
+  assert.equal(model(project(lift)).find(shared.path).datasets.length,71);
+  for(const n of tree.suggested.peers) {
+    const merged=M.mergeHere({},tree,n);
+    assert.equal(Object.keys(merged).length,48);
+    const next=model(project(merged));
+    assert.equal(next.find(n.path).datasets.length,72);
+    assert.equal(next.order.filter(row=>row.name==='Job').length,1);
+    assert.equal(next.order.filter(row=>row.name==='A').length,1);
+    assert.equal(next.find(['Request','Extra']).datasets.length,1);
+    assert.equal(visible(next,'',true).columns.length,2);
+  }
+  // With two distinct occurrences in one recording, never guess.
+  unitRows[1].rows.push(3,0,0,1,0);
+  const repeated=model(X.pathReview(u=>u.ds,()=>true)({}));
+  assert(!repeated.suggested);
+  unitRows[1].rows.splice(-5);
+  names.push('Different child');
+  unitRows[1].rows.push(7,3,0,1,0);
+  const different=model(X.pathReview(u=>u.ds,()=>true)({}));
+  assert(!different.suggested);
+}
+console.log('Setup verified '+checked+' occurrence projections, exact merges, search and 72 independent recordings');
