@@ -8,3 +8,4 @@ require('./render_check');
 require('./rows_check');
 require('./waterfall_check');
 require('./comparison_model_check');
+require('./tasks_check');

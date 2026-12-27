@@ -5,8 +5,16 @@
   const X=window.TX;
   // A boosted continuation can repeatedly run ahead of rendering when
   // indexing one huge thread. Return to the ordinary task queue instead.
-  X.yieldTask=(delay=0)=>!delay && typeof globalThis.scheduler?.postTask==='function' ? scheduler.postTask(()=>{}) :
-    new Promise(resolve=>setTimeout(resolve,delay));
+  // A posted message also avoids the minimum delay for nested timers.
+  function taskQueue() {
+    if (typeof globalThis.scheduler?.postTask==='function') return ()=>scheduler.postTask(()=>{});
+    if (typeof window.MessageChannel!=='function') return ()=>new Promise(resolve=>setTimeout(resolve,0));
+    const {port1,port2}=new window.MessageChannel(), pending=[];
+    port1.onmessage=()=>pending.shift()();
+    return ()=>new Promise(resolve=>{pending.push(resolve);port2.postMessage(null);});
+  }
+  const enqueue=taskQueue();
+  X.yieldTask=(delay=0)=>delay ? new Promise(resolve=>setTimeout(resolve,delay)) : enqueue();
   function batch(steps) {
     const deadline=typeof performance==='undefined' ? null : performance.now()+12;
     let result;

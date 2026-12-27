@@ -113,6 +113,23 @@ Chromium uses the event timestamp. Other engines start at the capturing event li
 
 WebKit 26.4 passed one extended replay on the Clang example and each of the four fixtures above. Chromium and WebKit agreed on the Clang example’s values and observation masks across 832 units and 21 layout nodes. The performance tables use Chromium. Firefox could not launch in this test environment.
 
+On the Units fixture, keep grid snapping for “When it runs” separate from
+recording lookups. For browsers without `scheduler.postTask`, a message
+channel avoids the minimum delay on nested timers. The viewer keeps
+explicit search delays on timers. To reproduce this WebKit check, run
+
+```sh
+python3 tests/workload_bench.py out-units/index.html --engine webkit \
+  --runs 3 --steps 4 --edits 1 --query ParseDeclaration --duration-cycles 2 \
+  --output out-units/webkit.json
+```
+
+In a three-run comparison with `91f27c3`, median time to open fell from
+6.51 to 4.82 s. Median time to finish adding a violin fell from 1,298 to
+430 ms and applying a duration filter fell from 1,537 to 308 ms. The p95
+for selecting a dot fell from 29 to 27 ms. Timeline zoom varied more,
+with a p95 of 53 and 68 ms across 12 events per build.
+
 ### Catch regressions
 
 `tools/check_workload.py` reads the saved results with the Python standard library. Run the same workload before and after a viewer change using separate output files on the same machine. Reuse the same input recording, dataset roles, preset and browser. The checker compares settings, report counts, chosen paths, selectors, plotted points, scroll distances and actions. It checks sample counts for discrete gestures. Continuous input can coalesce differently across runs. Two recordings with identical counts can still contain different data.

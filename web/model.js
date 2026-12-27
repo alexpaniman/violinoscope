@@ -22,12 +22,16 @@
 
   // Snap intervals outward to the recording's display grid, then merge
   // touching runs. The hovered strip and the cohort use identical coverage.
-  function visitFrames(data, col, i, visit) {
+  function visitFrames(data,col,i,visit) {
     const iv=data.measuredColumns[col].iv[i];
     if (!iv.length) return;
     const total=Math.round(data.units[i].ms*1e6)/1000;
+    snap(iv,total,data.meta.units || 500,visit);
+  }
+  // Keep the numeric loop independent of recording lookups. WebKit
+  // visits millions of intervals much faster with these inputs alone.
+  function snap(iv,total,grid,visit) {
     if (!(total>0)) return;
-    const grid=data.meta.units || 500;
     let start=0, end=0;
     for (let j=0; j<iv.length; j+=2) {
       if (iv[j+1]<=0 || iv[j]>=total) continue;
