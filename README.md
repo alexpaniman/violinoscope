@@ -54,13 +54,17 @@ python3 violinoscope.py cpu.perf.txt -o cpu.html
 
 Drag a violin to reorder it, group siblings or extract a span to a higher level. Shift-click several phases to move them together. **Hide** keeps a phase in the calculation. **×** deletes it. Ctrl/⌘+Z undoes an edit and Ctrl/⌘+Shift+Z redoes it. [How phases and projections count time](docs/model.md)
 
+Press **/** to find a phase, span or path in the current view. Tables filter as you type. In charts and Setup, use **Enter** and **Shift+Enter** to move between matches. **Esc** closes search.
+
+The [violin display experiment](examples/violin-modes.html) is a standalone preview. Open it locally to compare 12 ways of drawing the same four datasets. Try **Uneven sizes** with **Stacked** and **Split**, then **48 px** with **Intervals**. The gallery runs independently of saved reports.
+
 ## Match paths when instrumentation differs
 
 Use **Setup** when different recordings put the same work under different callers or names. A single call tree shows all recordings. Colored marks show where a branch differs, dots follow the parent, and a dash means a recording lacks that path.
 
-Pick the path you want to keep and choose **Merge here** to bring the highlighted branches together. Click a name to edit everyone at that path or a mark to edit one recording. Shared parents are editable too. Leave genuine differences alone.
+Drag a name onto the path you want to keep. Drag a mark to move just one recording. For identical branches in several locations, click the destination name and press **M** to bring the highlighted branches together. Shared parents are editable too. Leave genuine differences alone.
 
-Phases, Flame graph and Spans update automatically. **Undo** reverses an edit and **Reset** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
+Phases, Flame graph and Spans update automatically. **Undo** works from any tab. **Reset paths** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
 
 [Try four query compilers](docs/reports.md#try-four-query-compilers) with three paths to the same optimization, or [compare two checkouts](docs/reports.md#try-the-checkout-comparison) to find what made orders slower.
 

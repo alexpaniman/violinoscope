@@ -1,14 +1,14 @@
-(function install(history,previous) {
+(function install(staged,previous) {
   'use strict';
   const X = window.TX,
     data = X.data,
     meta = X.meta;
   const V = window.ViolinTree;
-  const index = history?.index || X.traceIndex(X.NU);
+  const index = staged?.index || X.traceIndex(X.NU);
   let reuse=previous && index.reuseFrom(previous);
   const {paths, routes, units, patterns, variants, routesByName, derivedRoutes, observed} = index;
   const preview = X.selectorPreview(index);
-  let indexed = history?.index ? X.NU : 0, ready = false, resumed = false, starting;
+  let indexed = staged?.index ? X.NU : 0, ready = false, resumed = false, starting;
 
   // Loading builds the active index incrementally. A rules edit builds a
   // separate index without changing any observable view until commit().
@@ -144,10 +144,13 @@
     if (n?.group !== undefined) return n.children.flatMap((c) => matchedRoutes(c.id));
     return plan?.matches.get(normal(id)) || [];
   }
-  function includesDerived(id,cohort) {
-    if (!derivedRoutes.size) return false;
-    const routes=matchedRoutes(isRest(id) ? id.slice(6) : id);
-    return routes.some(r=>derivedRoutes.has(r) && cohort.some(i=>derivedRoutes.get(r).has(i)));
+  // Resolve the relevant routes once per phase, even when comparing
+  // thousands of distinct queries for that phase.
+  function derivedTest(id) {
+    if (!derivedRoutes.size) return null;
+    const routes=matchedRoutes(isRest(id) ? id.slice(6) : id).filter(r=>derivedRoutes.has(r));
+    if (!routes.length) return null;
+    return cohort=>routes.some(r=>cohort.some(i=>derivedRoutes.get(r).has(i)));
   }
   const independent = (id) => matchedRoutes(id).length > 0 && matchedRoutes(id).every((r) => routes[r].independent);
   const flowOf = (id) => matchedRoutes(id).some((r) => routes[r].independent || paths[routes[r].path]?.flow);
@@ -361,7 +364,7 @@
     apply(prepared);
   }
   async function commit(publish,check) {
-    if (!history || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
+    if (!staged || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
     // Users may continue editing during preparation. Recheck the revision
     // before publishing, so a late edit or undo cannot be overwritten.
     let prepared;
@@ -379,7 +382,7 @@
     X.layout = layout;
     apply(prepared);
   }
-  const {past, future} = history || {past:[], future:[]};
+  const history=X.history.layout;
   // Factor changes participate in the same undo sequence, but do not
   // replace the measured layout, invalidate profiles or touch saved presets.
   const snapshot = () => ({layout:JSON.stringify(tree.state), factors:JSON.stringify([...factors()])});
@@ -392,21 +395,20 @@
     if (X.S) X.S.factors = new Map(JSON.parse(value.factors));
     if (same) applyFactors();
     else apply();
-    X.emit('history', { edit: false });
   }
-  function stepHistory(from,to) {
-    if (!from.length) return false;
-    const before = snapshot(), target = from.pop();
-    to.push(before);
-    try { restore(target,before); }
+  function stepHistory(direction) {
+    const target=history[direction];
+    if (!target) return false;
+    const before = snapshot();
+    try { restore(target.value,before); }
     catch (error) {
       // Earlier edits may conflict with paths introduced by a Setup rule.
-      from.push(target);
-      to.pop();
       restore(before);
       X.toast?.(error.message);
       return false;
     }
+    history.step(direction,before);
+    X.emit('history', { edit: false });
     return true;
   }
   function change(fn, action = fn.name, measured) {
@@ -424,9 +426,7 @@
           V.validate(rootKey(),tree.state);
           apply(X.tasks.finish(prepare(measured)));
         }
-        past.push(before);
-        if (past.length > 100) past.shift();
-        future.length = 0;
+        history.record(before);
         X.emit('history', { edit: true, action });
         return result;
       } catch (error) {
@@ -539,11 +539,11 @@
   }
   let sampleKey, samples, author;
   const layout = {
-    indexChunk, includesDerived, partitionOf, suggestionSteps,
+    indexChunk, derivedTest, partitionOf, suggestionSteps,
     rebuild(aliases) {
-      if (!aliases) return install({past,future},index);
+      if (!aliases) return install({},index);
       const renamed=index.relabel(aliases);
-      return renamed && install({past,future,index:renamed});
+      return renamed && install({index:renamed});
     },
     get author() {
       // apply() invalidates the plan and previews. Only changing the
@@ -579,7 +579,7 @@
       return saved();
     },
     get canUndo() {
-      return past.length > 0;
+      return !!history.undo;
     },
     rootKey: () => (ready ? rootKey() : null),
     progress: () => [X.chunksLoaded(), X.chunkCount],
@@ -591,7 +591,7 @@
     load: change(load),
     // A named preset owns its edit history. Undo must never autosave an edit
     // from the previous preset into this one, even if the two trees are equal.
-    resetHistory() { past.length = future.length = 0; },
+    resetHistory() { history.clear(); X.emit('history',{edit:false}); },
     fresh: change(fresh),
     reset: change(() => load(saved()?.layout)),
     shown,
@@ -737,12 +737,12 @@
     scenarioActive: fs => !!whatIf().scenarioKey(fs),
     breakdownSteps: () => whatIf().breakdownSteps(factors()),
     breakdown: () => X.tasks.finish(whatIf().breakdownSteps(factors())),
-    undo: () => stepHistory(past,future),
-    redo: () => stepHistory(future,past),
+    undo: () => stepHistory('undo'),
+    redo: () => stepHistory('redo'),
     check,
   };
   // A staged rebuild only accepts recording parts. Its views, edits and
   // history become accessible together when commit() publishes the layout.
-  if (history) return {indexSteps,commit};
+  if (staged) return {indexSteps,commit};
   X.layout=layout;
 })();

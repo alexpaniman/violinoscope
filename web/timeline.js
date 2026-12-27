@@ -100,9 +100,9 @@
     layerEl.addEventListener('dblclick', (e) => {
       const el = e.target.closest('[data-j]');
       if (!el || !M || e.target.closest('[data-fold]')) return;
-      const {unit,row,start,end} = rowAt(Number(el.dataset.j)), pad = Math.max((end-start)*0.05, 1e-3);
+      const {unit,row} = M.at(Number(el.dataset.j));
       window.getSelection()?.removeAllRanges();
-      X.nav.set(start-pad, end+pad, { animate: true, push: true, focus: {unit,row} });
+      X.nav.showSpan(unit,row);
     });
     root.addEventListener('pointermove', (e) => {
       const el = e.target.closest('[data-j]');
@@ -388,9 +388,11 @@
     if (r === 0) {
       const side = X.sideKey(u.g);
       label = `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
-    } else label = `<i style="background:${color}"></i><span class="nm">${esc(name)}</span>`;
+    } else label = `<i style="background:${color}"></i><span class="nm">${X.highlightMatch(name,X.find.term)}</span>`;
     // With a compilation selected the others recede, so it stands out wherever it is.
-    const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${hi && hi.unit === i && hi.row === r ? ' on' : ''}${S.name === name ? ' named' : ''}`;
+    const found=X.find.current;
+    const on=(hi && hi.unit===i && hi.row===r) || (found?.item===i && found.i===r);
+    const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${on ? ' on' : ''}${S.name === name ? ' named' : ''}`;
     return `<div class="${cls}" data-j="${j}" data-unit="${i}" data-row="${r}" style="top:${y.toFixed(1)}px">`
       + `<div class="tl-name" style="padding-left:min(${4 + depth * INDENT}px,var(--name) - 95px)">${tw}${label}`
       + `${isFolded ? `<em>${t.end(r)-r-1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
@@ -421,6 +423,14 @@
 
   X.timeline = {
     init, render,
+    reveal(unit,row) {
+      if (M.indexOf(unit,row)>=0) return;
+      const t=treeOf(unit);
+      for (let r=t.flat[row*5+1];r>=0;r=t.flat[r*5+1]) {
+        if (X.waterfall.folded(unit,t,r)) X.waterfall.toggle(unit,r);
+      }
+      rebuild();
+    },
     highlightSpan(unit,row) { hi={unit,row}; if (S.view==='timeline') schedule(); },
     // The window follows a selection through X.nav; here its rows come up, unless it was picked from them, and the
     // other compilations' rows recede.

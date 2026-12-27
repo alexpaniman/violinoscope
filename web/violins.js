@@ -342,6 +342,12 @@
       ctx.globalAlpha = 1;
     };
     if (S.card) { const c = G.p.cols.findIndex((col) => col.id === S.card); if (c >= 0) tint(c, 0.06); }
+    if (X.find.term) {
+      for (let c=first;c<end;c++) {
+        if (c===X.find.current?.i) tint(c,.14);
+        else if (G.p.cols[c].label.toLowerCase().includes(X.find.term)) tint(c,.055);
+      }
+    }
     if (lift && lift.moved) {
       for (const c of lift.columns) tint(c, 0.05);
       if (lift.to !== null && lift.to >= 0) tint(lift.to, 0.14);
@@ -745,6 +751,15 @@
       }
     });
   }
+  // Finding a column is a viewport change, never an edit selection.
+  function reveal(c) {
+    cancelAnimationFrame(fitFrame);
+    const x=G.xOf(c)*Z.z, edge=G.colW*Z.z/2;
+    if (x+Z.x<edge || x+Z.x>G.W-edge) {
+      Z.x=G.W/2-x;
+      zoomed();
+    } else drawHover();
+  }
   function zoomAt(px, py, f) {
     const z = clamp(Z.z * f, 1, MAX_ZOOM), k = z / Z.z;
     Z.x = px - (px - Z.x) * k; Z.y = py - (py - Z.y) * k; Z.z = z;
@@ -1013,6 +1028,6 @@
     // Stop reading strips from the previous layout even without a render.
     if (G && G.layoutVersion!==X.layout.version) pendingDots=null;
   }
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit,
+  X.violins = { init, render, finishDots, drawHover, reveal, move, leave, click, rezoom, wheel, down, up, dbl, fit,
     nameAt, redrawDots, invalidate, closeMenu, get zoomed() { return Z.z > 1; }, get G() { return G; } };
 })();

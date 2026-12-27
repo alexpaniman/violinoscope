@@ -41,24 +41,15 @@
     <div class="view" id="flame" hidden><canvas id="flame-canvas" role="img" aria-label="Spans stacked: where they ran, or merged heaviest first"></canvas></div>
     <div class="view list" id="timeline" hidden></div>
     <div class="view list" id="spans" hidden><div id="spans-body"></div></div>
+    <div class="view list" id="phase-overview" hidden></div>
     <div id="view-loading" role="status" hidden>
       <span></span><button type="button" class="text-btn" hidden>Retry</button>
     </div>
 
-    <div class="view list" id="phase-overview" hidden></div>
-    <section class="view list" id="setup" aria-labelledby="setup-title" hidden>
-      <div class="setup-toolbar">
-        <h2 id="setup-title">Align recordings</h2>
-        <input type="search" id="setup-find" aria-label="Find a path" aria-controls="setup-paths" placeholder="Find a path…" autocomplete="off" spellcheck="false">
-        <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
-        <div class="spacer"></div>
-        <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset</button>
-        <button type="button" class="quiet-btn" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" aria-label="Undo" disabled><i data-icon="undo"></i></button>
-        <button type="button" class="quiet-btn" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" aria-label="Redo" disabled><i data-icon="redo"></i></button>
-      </div>
+    <section class="view list" id="setup" aria-label="Align recordings" hidden>
       <div id="setup-columns">
         <div class="setup-label">
-          <span>Call tree</span>
+          <span>Span</span>
           <div class="setup-folds">
             <button type="button" class="quiet-btn" id="setup-collapse" aria-label="Collapse to differences" title="Collapse to differences"><i data-icon="chevrons-up"></i></button>
             <button type="button" class="quiet-btn" id="setup-expand" aria-label="Expand all" title="Expand all"><i data-icon="chevrons-down"></i></button>
@@ -149,11 +140,26 @@
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
         <div class="chips">
+          <span id="spans-summary" data-for="spans" hidden></span>
+          <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
+          <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
           <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured"><i data-icon="x"></i></button></span>
           <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
           <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
+          <div id="find" role="search">
+            <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i></button>
+            <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
+            <span id="find-count" role="status" hidden></span>
+            <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
+            <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
+            <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
+          </div>
+          <div id="history" role="group" aria-label="Edit history">
+            <button type="button" class="quiet-btn" id="undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled><i data-icon="undo"></i></button>
+            <button type="button" class="quiet-btn" id="redo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled><i data-icon="redo"></i></button>
+          </div>
           <button class="quiet-btn" id="picture" type="button" data-for="violins" data-for-phase="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
           <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><i data-icon="panels-top-left"></i></button>
           <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><i data-icon="download"></i></button>
@@ -175,7 +181,6 @@
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
         <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
-        <div id="dataset-key" aria-hidden="true"></div>
         <p id="dataset-scope" hidden>Only left and right fills are compared.</p>
         <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
       </section>
@@ -259,6 +264,7 @@
 <script src="measurements.js"></script>
 <script src="scenario.js"></script>
 <script src="selector-preview.js"></script>
+<script src="history.js"></script>
 <script src="layout.js"></script>
 <script src="gl.js"></script>
 <script src="phase-svg.js"></script>
@@ -294,6 +300,7 @@
 <script src="setup-table.js"></script>
 <script src="setup-paths.js"></script>
 <script src="setup.js"></script>
+<script src="find.js"></script>
 <script src="help.js"></script>
 <script src="view-loader.js"></script>
 <script src="main.js"></script>

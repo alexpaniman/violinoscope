@@ -60,15 +60,17 @@
     // History and imports can also change the factors outside Phases.
     // Those views have no distribution build to prepare the shared clock.
     X.project();
+    if (S.view==='phase-overview' && X.layout.ready) return X.phaseTable.request();
     if (S.view==='flame' && S.flame==='time') return {
       key:X.nav.model(),steps:()=>X.flame.timelineSteps(),label:'Preparing the time chart…'
     };
     if (S.view!=='flame' && S.view!=='spans') return;
     if (waiting()) return {key:null};
-    if (S.view==='spans') return {
-      key:JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.tableTree && S.sel]),
-      steps:()=>X.spans.profileSteps(), label:'Summarizing spans…'
-    };
+    if (S.view==='spans') {
+      const key=X.spans.sourceKey();
+      return {key,steps:()=>X.spans.profileSteps(key),refresh:!!$('spans-body').firstChild,
+        label:S.spansQuery.trim()?'Searching spans…':'Summarizing spans…'};
+    }
     const key=X.flame.sourceKey();
     return {key, steps:()=>X.flame.profileSteps(key),
       label:S.prof==='compare' ? 'Comparing call paths…' : 'Building flame graph…'};

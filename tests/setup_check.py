@@ -53,7 +53,7 @@ async def settled(page):
 
 
 def label(page, path):
-    return page.locator(f'.setup-path-label[title="{path}"]')
+    return page.locator(f'.setup-path-label[aria-label="{path}"]')
 
 
 def row(page, path):
@@ -77,6 +77,8 @@ async def checkout_example(browser, folder, errors):
     await settled(page)
     payment_count="TX.layout.availability('pay').reduce((n,v)=>n+v,0)"
     assert await page.evaluate(payment_count)==48
+    assert await page.is_hidden('#setup-tools')
+    await label(page,'Checkout / Load prices').click()
     assert await page.locator('.setup-path-row.related').count()==1
     await label(page,'Checkout / Catalog client').click()
     await page.click('#setup-skip')
@@ -159,7 +161,7 @@ async def rename_cases(browser, folder, errors):
     }""")
     await page.get_by_role('button',name='Find in Setup').click()
     await page.wait_for_function('!TX.setup.preparing')
-    assert await page.input_value('#setup-find')=='"Common"'
+    assert await page.input_value('#find-input')=='"Common"'
     assert await page.inner_text('.picked .setup-path-label')=='Common'
     await rename(page, 'Read / write')
     await settled(page)
@@ -171,10 +173,10 @@ async def rename_cases(browser, folder, errors):
     }""")
     await page.get_by_role('button',name='Find in Setup').click()
     await settled(page)
-    assert await page.input_value('#setup-find')=='"SQL"'
+    assert await page.input_value('#find-input')=='"SQL"'
     assert await page.locator('.setup-path-label',has_text='SQL').count()==2
     assert await page.is_hidden('#setup-tools')
-    await page.fill('#setup-find','"Common"')
+    await page.fill('#find-input','"Common"')
     await settled(page)
     assert await page.inner_text('.picked .setup-path-label')=='Read / write'
     await page.click('#setup-move')
@@ -219,7 +221,8 @@ async def missing_layout(browser, folder, errors):
     assert await page.is_visible('#v-over') and await page.is_hidden('#v-start')
     await page.evaluate("TX.layout.rename('name0','Another absent phase')")
     await page.click('#v-start-more')
-    await page.fill('#setup-find','Request / Old')
+    await page.keyboard.press('/')
+    await page.fill('#find-input','Request / Old')
     await rename(page,'Required 71')
     await settled(page)
     assert await page.evaluate("TX.layout.availability('name71').includes(1)")
@@ -321,7 +324,7 @@ async def scale_cases(browser, folder, errors):
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         if (document.activeElement!==name || !name.isConnected) return false;
         const rows=Array.from(body.children);
-        if (!rows.every((r,i)=>+r.dataset.i===+rows[0].dataset.i+i && r.offsetTop===+r.dataset.i*34))
+        if (!rows.every((r,i)=>+r.dataset.i===+rows[0].dataset.i+i && r.offsetTop===+r.dataset.i*31))
           return false;
       }
       return true;
@@ -329,19 +332,20 @@ async def scale_cases(browser, folder, errors):
     await p.locator('#setup-paths').evaluate('el=>el.scrollTop=el.scrollHeight')
     await label(p, 'Request / 1 task 1499').wait_for()
     assert await p.locator('.setup-path-row').count()<40
-    await p.fill('#setup-find','"Leaf"')
+    await p.keyboard.press('/')
+    await p.fill('#find-input','"Leaf"')
     await settled(p)
-    await p.press('#setup-find','Enter')
+    await p.press('#find-input','Enter')
     assert await p.locator('.picked .setup-path-label').inner_text()=='Leaf'
-    await p.fill('#setup-find','1 task 1421')
+    await p.fill('#find-input','1 task 1421')
     await settled(p)
     assert await p.locator('.picked .setup-path-label').inner_text()=='1 task 1421'
     await rename(p,'Moved')
     await settled(p)
-    await p.fill('#setup-find','"1 task 1421"')
+    await p.fill('#find-input','"1 task 1421"')
     await settled(p)
     assert await p.locator('.picked .setup-path-label').inner_text()=='Moved'
-    await p.click('#setup-undo')
+    await p.click('#undo')
     await settled(p)
     assert await p.evaluate('!Object.keys(TX.alignment.spec).length')
     await p.close()
@@ -397,7 +401,8 @@ async def compiler_example(browser, folder, errors):
     assert await page.locator('.setup-heading').all_text_contents() == ['Main', 'Next', 'Lab', 'Fork']
     assert await page.locator('#overview').is_hidden()
     assert await page.locator('#comparison-presets').is_hidden()
-    assert await page.locator('.setup-path-row.related').count() == 2
+    assert await page.is_hidden('#setup-tools')
+    assert not await page.locator('#setup-merge').count()
     assert await page.locator('.setup-path-row.split').count() == 4
     assert not await page.locator('.setup-path-label', has_text='Push predicates').count()
     calls = """name=>TX.comparison.paths().nodes.filter(n=>n.name===name)
@@ -410,7 +415,8 @@ async def compiler_example(browser, folder, errors):
         target = rules.nth(i)
         if await target.get_attribute('aria-pressed') != 'true':
             await target.click()
-        await page.click('#setup-merge')
+        assert await page.locator('.setup-path-row.related').count() == 2
+        await target.press('m')
         await settled(page)
         assert await rules.count() == 1
         assert await page.evaluate(calls, 'Run rules') == [[64, '1.29×']]
@@ -434,7 +440,7 @@ async def compiler_example(browser, folder, errors):
     assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['Main']
     assert await row(page, middle).locator('button.setup-cell').count() == 2
     assert await row(page, parent).locator('button.setup-cell').count() == 3
-    await page.click('#setup-undo')
+    await page.click('#undo')
     await settled(page)
     await label(page, parent).click()
     await page.click('#setup-skip')
@@ -443,10 +449,10 @@ async def compiler_example(browser, folder, errors):
     assert await row(page, middle).locator('button.setup-cell').count() == 3
     await page.click('#setup-reset')
     await settled(page)
-    await page.click('#setup-undo')
+    await page.click('#undo')
     await settled(page)
     assert await rules.count() == 2
-    await page.click('#setup-redo')
+    await page.click('#redo')
     await settled(page)
     assert await rules.count() == 3
 
@@ -505,6 +511,7 @@ async def edit_cases(browser, folder, errors):
     before = await page.evaluate('JSON.stringify(TX.recordedChunk(0))')
     old = label(page, 'Request / Old')
     new = label(page, 'Request / New')
+    await label(page, 'Request / SQL').click()
     picked = await page.locator('.picked .setup-path-label').get_attribute('title')
     await row(page,'Request / Old').locator('.absent').first.click()
     assert await page.locator('.picked .setup-path-label').get_attribute('title') == picked
@@ -520,7 +527,7 @@ async def edit_cases(browser, folder, errors):
     await old.drag_to(new)
     await settled(page)
     assert await page.evaluate("!TX.layout.hasName('Old') && TX.layout.hasName('New')")
-    await page.click('#setup-undo')
+    await page.click('#undo')
     await settled(page)
     assert await page.evaluate("TX.layout.hasName('Old')")
     # A destination that doesn't exist in any recording creates a new parent.
@@ -573,7 +580,8 @@ async def narrow_screen(browser, folder, errors):
     headings = page.locator('.setup-heading')
     common = row(page, 'Request / Common')
     assert await headings.all_text_contents() == ['D1 +6', 'D2 +6']
-    await page.fill('#setup-find','Common')
+    await page.tap('#find-open')
+    await page.fill('#find-input','Common')
     await settled(page)
     assert await headings.all_text_contents() == ['D1 +6', 'D2 +6']
     await common.locator('button.setup-cell').first.tap()
@@ -581,7 +589,7 @@ async def narrow_screen(browser, folder, errors):
     await rename(page, 'Batch')
     await settled(page)
     assert await page.evaluate('Object.keys(TX.alignment.spec)') == [f'D{i}' for i in range(1,15,2)]
-    await page.tap('#setup-undo')
+    await page.tap('#undo')
     await settled(page)
     await headings.first.tap()
     await settled(page)
@@ -645,7 +653,7 @@ async def pending_edits(browser, folder, errors):
     await page.click('#setup-stop')
     await page.evaluate('release()')
     await settled(page)
-    assert await page.is_disabled('#setup-undo') and await page.is_disabled('#setup-redo')
+    assert await page.is_disabled('#undo') and await page.is_disabled('#redo')
     assert await label(page, 'Request / Old').count() == 1
 
     # A second edit supersedes an unfinished update. Navigation waits for
@@ -663,7 +671,7 @@ async def pending_edits(browser, folder, errors):
     await settled(page)
     assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
     await hold()
-    await page.click('#setup-undo')
+    await page.click('#undo')
     await page.click('[data-tab=violins]')
     await page.wait_for_function('!!window.release')
     assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
@@ -686,7 +694,7 @@ async def pending_edits(browser, folder, errors):
     # Click download in the same task as the edit, before its debounce.
     async with page.expect_download() as download:
         assert await page.evaluate("""()=>{
-          document.querySelector('#setup-redo').click();
+          document.querySelector('#redo').click();
           document.querySelector('#download').click();
           return TX.setup.dirty;
         }""")
@@ -727,7 +735,7 @@ async def slow_tree(browser, folder, errors):
     }""")
     await page.wait_for_selector('#setup-retry')
     assert 'Index unavailable' in await page.inner_text('#setup-loading')
-    assert await page.locator('.setup-toolbar').evaluate('el=>el.inert')
+    assert await page.locator('#setup-columns').evaluate('el=>el.inert')
     await page.click('#setup-retry')
     await settled(page)
     await page.evaluate("""()=>{
@@ -740,16 +748,18 @@ async def slow_tree(browser, folder, errors):
       TX.tasks.batch=steps=>{TX.tasks.batch=batch;return steps.next();};
       TX.yieldTask=()=>new Promise(resolve=>{TX.yieldTask=yieldTask;window.resume=resolve;});
     }""")
-    await page.fill('#setup-find','Old')
+    await page.keyboard.press('/')
+    await page.fill('#find-input','Old')
     await page.wait_for_function('TX.setup.preparing && !!window.resume')
-    await page.fill('#setup-find','New')
+    await page.fill('#find-input','New')
     await page.evaluate('resume()')
     await settled(page)
     assert await page.inner_text('.picked .setup-path-label')=='New'
     assert not await page.locator('#setup-rows').evaluate('el=>el.inert')
-    await page.fill('#setup-find','"SQL"')
-    await page.press('#setup-find','Enter')
-    assert await page.locator('.picked .setup-path-label').get_attribute('title') == 'Request / Wrapper / Middle / SQL'
+    await page.fill('#find-input','"SQL"')
+    await page.press('#find-input','Enter')
+    assert await page.locator('.picked .setup-path-label').get_attribute('aria-label') == 'Request / Wrapper / Middle / SQL'
+    assert await page.locator('.picked .setup-path-label').get_attribute('aria-keyshortcuts') == 'M'
     await page.locator('.picked .setup-fold').click()
     assert await page.locator('.setup-path-label',has_text='Parse').count() == 1
     await page.close()

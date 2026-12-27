@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""The toolbar follows the view. Search never changes selection or edit history."""
+import argparse
+import asyncio
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+from browser_check import ARGS, opened
+from setup_check import ROOT, settled
+
+
+async def search(page):
+    await page.set_viewport_size(dict(width=390, height=780))
+    field=page.locator('#find-input')
+    count=page.locator('#find-count')
+    assert await field.is_hidden()
+    await page.keyboard.press('Control+/')
+    assert await field.is_hidden()
+    await page.click('#comparison-presets')
+    await page.locator('#dataset-roles input:checked').first.focus()
+    await page.keyboard.press('/')
+    assert await field.evaluate('el=>el===document.activeElement')
+    assert await page.is_hidden('#dataset-menu')
+    await field.fill('Emit code')
+    assert await count.inner_text()=='1/1'
+    await page.wait_for_function('document.querySelector("#v-scroll").scrollLeft>0')
+    assert await page.evaluate('TX.find.current.item.cols[TX.find.current.i].id')=='emit'
+    await field.fill('run')
+    assert await count.inner_text()=='1/2'
+    await field.press('Enter')
+    assert await count.inner_text()=='2/2'
+    await field.press('Shift+Enter')
+    assert await count.inner_text()=='1/2'
+    await page.click('[data-phase-view=table]')
+    assert await field.input_value()=='run'
+    assert await page.locator('#phase-overview mark').count()==2
+    assert await count.inner_text()=='2'
+    await page.click('[data-tab=spans]')
+    assert await field.is_hidden()
+    await page.click('#find-open')
+    await field.fill('Run rules')
+    assert await count.inner_text()=='1'
+    await page.click('[data-tree=true]')
+    assert await count.inner_text()=='3'
+    await page.click('[data-tab=profile]')
+    await page.wait_for_function('!TX.viewLoader.busy')
+    assert await field.input_value()=='Run rules'
+    await page.click('#find-prev')
+    assert await count.inner_text()=='3/3'
+    assert await page.evaluate('TX.find.current.item.rects[TX.find.current.i].node.name')=='Run rules'
+    await page.click('[data-tab=timeline]')
+    await page.wait_for_function('!TX.viewLoader.busy')
+    assert await count.inner_text()=='256'
+    await field.press('Enter')
+    assert await count.inner_text()=='1/256'
+    await page.click('[data-tl=waterfall]')
+    await page.click('#timeline [data-level=none]')
+    await field.press('Shift+Enter')
+    assert await count.inner_text()=='256/256'
+    await page.locator('#timeline .tl-row.on .nm',has_text='Run rules').wait_for()
+    await field.press('Escape')
+    await page.wait_for_function('!document.querySelector("#timeline .tl-row.on") && !TX.find.current')
+    await page.click('#timeline-order summary')
+    await page.keyboard.press('/')
+    assert not await page.evaluate('document.querySelector("#timeline-order").open')
+    assert await field.evaluate('el=>el===document.activeElement')
+    await page.click('#open-setup')
+    await settled(page)
+    assert await field.is_hidden()
+    await page.keyboard.press('/')
+    await field.fill('Compile query ')
+    await field.press('/')
+    assert await field.input_value()=='Compile query /'
+    await field.fill('"Run rules"')
+    await field.press('Enter')
+    assert await count.inner_text()=='1/3'
+    await page.click('#find-next')
+    assert await count.inner_text()=='2/3'
+    await page.click('#find-close')
+    assert await field.is_hidden() and await page.locator('.setup-path-label').count()>3
+    await page.click('[data-tab=violins]')
+    assert await field.input_value()=='run'
+    await field.press('Escape')
+    assert await field.is_hidden()
+    assert await page.evaluate('TX.S.sel===null && TX.S.name===null && !TX.picked.size && !TX.history.next("undo")')
+
+
+async def folded_phases(page):
+    await page.set_viewport_size(dict(width=1320,height=790))
+    child=page.locator('#phase-overview [data-phase=push]')
+    measured=await child.locator('td.num').all_text_contents()
+    assert measured
+    await page.click('[data-toggle=rules]')
+    assert not await child.count()
+    await page.keyboard.press('/')
+    field=page.locator('#find-input')
+    await field.fill('Push predicates')
+    assert await child.locator('td.num').all_text_contents()==measured
+    await field.press('Control+z')
+    assert not await page.evaluate('TX.layout.open("rules")')
+    await field.press('Escape')
+    assert not await child.count()
+    await page.click('#undo')
+    assert await child.locator('td.num').all_text_contents()==measured
+    await page.click('[data-phase-view=violins]')
+    await page.locator('#v-over [data-add]').first.click()
+    await page.locator('#v-add [data-mode=flame]').focus()
+    await page.keyboard.press('/')
+    assert await page.evaluate('document.activeElement.matches("#v-add [data-filter]")')
+    assert await field.is_hidden()
+    await page.keyboard.press('Escape')
+
+
+async def history(page):
+    await page.set_viewport_size(dict(width=1320,height=790))
+    await page.evaluate("TX.layout.rename('parse','Parse phase')")
+    await page.click('#open-setup')
+    await settled(page)
+    rules=page.locator('.setup-path-label',has_text='Run rules')
+    await rules.nth(1).click()
+    await page.keyboard.press('m')
+    await settled(page)
+    assert await rules.count()==1
+    await page.click('[data-tab=violins]')
+    await page.evaluate("TX.setFactor('parse',.5)")
+    await page.click('[data-tab=profile]')
+    await page.click('#undo')
+    assert await page.evaluate("!TX.S.factors.size && !!Object.keys(TX.alignment.spec).length")
+    await page.keyboard.press('Control+z')
+    await settled(page)
+    assert await page.evaluate("TX.S.tab==='profile' && !Object.keys(TX.alignment.spec).length")
+    assert await page.evaluate("TX.layout.label('parse')")== 'Parse phase'
+    await page.click('#undo')
+    assert await page.evaluate("TX.layout.label('parse')")=='Parse'
+    assert await page.is_disabled('#undo')
+    await page.click('#redo')
+    assert await page.evaluate("TX.layout.label('parse')")=='Parse phase'
+    await page.keyboard.press('Control+Shift+z')
+    await settled(page)
+    assert await page.evaluate("TX.S.tab==='profile' && Object.keys(TX.alignment.spec).length>0")
+    await page.click('#redo')
+    assert await page.evaluate("TX.S.factors.get('parse')")==.5
+    await page.click('#open-setup')
+    await settled(page)
+    await page.click('#setup-expand')
+    await settled(page)
+    assert await rules.count()==1
+    # Undo across both owners and branch. No stale redo may reappear.
+    await page.click('#undo')
+    await page.click('#undo')
+    await settled(page)
+    assert await rules.count()==3
+    await page.click('[data-tab=spans]')
+    await page.evaluate("TX.layout.rename('parse','Second')")
+    assert await page.is_disabled('#redo')
+    await page.click('#undo')
+    await page.click('#redo')
+    assert await page.is_disabled('#redo')
+    await page.click('#open-setup')
+    await settled(page)
+    assert await rules.count()==3
+
+
+async def run(engine):
+    with tempfile.TemporaryDirectory() as folder:
+        report=Path(folder)/'compiler.html'
+        subprocess.run([sys.executable,ROOT/'examples/setup/compilers.py','-o',report],check=True,capture_output=True)
+        async with async_playwright() as pw:
+            browser=await getattr(pw,engine).launch(args=ARGS if engine=='chromium' else [])
+            errors=[]
+            page=await opened(browser, report.as_uri(), errors)
+            page.set_default_timeout(6000)
+            await search(page)
+            await folded_phases(page)
+            await history(page)
+            assert not errors,errors
+            await browser.close()
+    print('Shared search and chronological undo across all views passed')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--engine',choices=('chromium','webkit','firefox'),default='chromium')
+    asyncio.run(run(parser.parse_args().engine))

@@ -61,6 +61,7 @@
     renderNameChip();
     X.nav.syncOrder();
     syncControls();
+    X.find.sync();
     X.viewLoader.refresh();
     X.panel.render();
     X.nav.place();
@@ -70,6 +71,7 @@
     else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
+    X.find.refresh();
     if (S.card !== null) X.panel.placeCard();
     if (X.picker.open) X.picker.renderList(false);
     X.range.render();
@@ -150,6 +152,24 @@
     summary.title = options;
     summary.setAttribute('aria-label',options);
     if ($('timeline-order').hidden) $('timeline-order').open=false;
+    syncHistory();
+  }
+
+  function syncHistory() {
+    $('history').setAttribute('aria-busy',String(S.view!=='setup' && X.setup.dirty));
+    for (const direction of ['undo','redo']) {
+      const owner=X.history.next(direction), button=$(direction);
+      const action=direction==='undo'?'Undo':'Redo';
+      const scope=owner==='setup'?' path edit':owner?' layout edit':'';
+      button.title=action+scope+' (Ctrl or ⌘ '+(direction==='undo'?'':'Shift ')+'Z)';
+      button.disabled=!owner || X.setup.locked;
+    }
+  }
+  function stepHistory(direction) {
+    if (X.picker.cancelAdd() || $(direction).disabled) return;
+    const owner=X.history.next(direction);
+    if (owner==='setup') X.setup.step(direction);
+    else if (owner==='layout') X.layout[direction]();
   }
 
   // The span picked, wherever it was picked: shown in every tab, as a selected compilation is.
@@ -176,8 +196,7 @@
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
     X.timeline.selectionChanged(opts && opts.keepWindow);
-    if (S.view==='spans' || (S.view==='flame' && S.flame==='heavy')) {X.render();return;}
-    if (S.view === 'phase-overview') X.phaseTable.render();
+    if (S.view==='spans' || S.view==='phase-overview' || (S.view==='flame' && S.flame==='heavy')) {X.render();return;}
     X.nav.draw();
     X.range.render();
   };
@@ -231,7 +250,9 @@
   }
 
   function wire() {
+    for (const direction of ['undo','redo']) $(direction).onclick=()=>stepHistory(direction);
     X.on('history', (event) => {
+      syncHistory();
       const labels = {merge:'Merged violins', transfer:'Moved violin', hide:'Hidden violin', remove:'Removed violins', exclude:'Updated membership', include:'Updated membership', leave:'Updated membership', ungroup:'Split violin'};
       if (!event.edit || !X.layout.canUndo || !labels[event.action]) return;
       X.toast(labels[event.action]);
@@ -315,14 +336,15 @@
       if ((S.view === 'flame' && X.flame.wheel(e, px)) || (S.view === 'violins' && X.violins.wheel(e, px, py))) e.preventDefault();
     }, { passive: false });
 
-    document.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('dialog')) return;
-      if (!e.target.closest('#timeline-order')) orderMenu.open=false;
-      if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) X.range.close();
-      if (S.card !== null && !e.target.closest('#card-pop, #v-add') && !e.target.closest('[data-col]')) X.panel.closeCard();
-      if (!e.target.closest('#v-factor-menu, [data-pill]')) X.violins.closeMenu();
-      if (!e.target.closest('#v-add, #v-start, [data-add], [data-made-add], [data-hidden-items]')) X.picker.closeAdd();
-    });
+    function dismissOutside(target) {
+      if (target.closest('dialog')) return;
+      if (!target.closest('#timeline-order')) orderMenu.open=false;
+      if (!$('rangecard').hidden && !target.closest('#rangecard,#range-chip')) X.range.close();
+      if (S.card!==null && !target.closest('#card-pop,#v-add,[data-col]')) X.panel.closeCard();
+      if (!target.closest('#v-factor-menu,[data-pill]')) X.violins.closeMenu();
+      if (!target.closest('#v-add,#v-start,[data-add],[data-made-add],[data-hidden-items]')) X.picker.closeAdd();
+    }
+    document.addEventListener('pointerdown',e=>dismissOutside(e.target));
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog:modal')) return;
@@ -330,23 +352,27 @@
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog:modal') || e.defaultPrevented) return;
+      if (document.querySelector('dialog:modal') || e.defaultPrevented || e.isComposing) return;
       if (e.key==='Escape' && cancelGesture()) {e.preventDefault();return;}
       if (e.key==='Escape' && X.layouts.cancelSuggestion()) {e.preventDefault();return;}
       if (S.view==='setup' && X.setup.key(e)) return;
-      const typing = e.target.closest('input, select, textarea');
+      const typing=e.target.isContentEditable || e.target.closest('input:not([type=checkbox],[type=radio]),select,textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (!X.picker.cancelAdd()) {
-          if (e.shiftKey) X.layout.redo(); else X.layout.undo();
-        }
+        stepHistory(e.shiftKey?'redo':'undo');
         return;
+      }
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key==='/') {
+        e.preventDefault();cancelGesture();
+        if (X.picker.focusFilter()) return;
+        dismissOutside($('find'));X.find.open();return;
       }
       if (e.key === 'Escape') {
         if (!$('rangecard').hidden) X.range.close();
         else if (X.picker.cancelAdd() || X.picker.closeAdd()) { /* canceled an edit or closed the + list */ }
         else if (X.violins.closeMenu()) { /* closed the factors */ }
         else if (X.panel.closeCard()) { /* dismissed a phase or its pending click */ }
+        else if (!typing && X.find.close()) { /* return to the full view */ }
         else if (X.edit.clearPicked()) { /* let the picked violins go */ }
         else if (S.view === 'flame' && X.flame.back()) { /* back within the profile */ }
         else if (X.nav.back()) { /* back to where the time views were before a jump in */ }
@@ -400,6 +426,7 @@
     for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML=X.icon(el.dataset.icon);
     X.report.init();
     X.datasetMenu.init();
+    X.find.init();
     X.setup.init();
     if (meta.sampled_cpu) {
       const tab = document.querySelector('[data-tab="timeline"]');

@@ -505,6 +505,7 @@
   }
   function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
     const {width,density,offset,first,last}=strip, {flat,flow}=sp;
+    const q=X.find.term;
     const pxPerUs=scale*density/1000, origin=a*density+offset;
     const through=S.slabColors.timeline === 'through';
     if (through) X.layout.colors.sampleMain(i,(start+.5-origin)/pxPerUs,1/pxPerUs,strip.owners,start,stop);
@@ -536,12 +537,13 @@
         if (S.name===null && strip.pixels[pos] && strip.units[pos]===i) continue;
         right=left+1;
       }
-      const match=S.name!==null && sp.names[flat[r*5]]===S.name;
+      const name=sp.names[flat[r*5]];
+      const match=q ? name.toLowerCase().includes(q) : S.name!==null && name===S.name;
       if (match) {
         (strip.outlines ||= []).push((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
           Math.max(1,bw/density-1.5));
       }
-      const opacity=S.name===null || match ? 1 : -1;
+      const opacity=(!q && S.name===null) || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
       const colorStart=origin+flow.lo[r]*pxPerUs, colorEnd=origin+flow.hi[r]*pxPerUs;
       const part=through || d===0 ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
@@ -593,7 +595,9 @@
     // Multiple subpixel spans on one row can share a physical pixel.
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
     const root = T.flameRoot;
-    const dim = S.name !== null, through = S.slabColors.timeline === 'through';
+    const q=X.find.term, found=X.find.current, dim=!!q || S.name!==null, through=S.slabColors.timeline==='through';
+    const activeUnit=q ? found?.item : spanHi?.unit, activeRow=q ? found?.i : spanHi?.row;
+    const matches=name=>q ? name.toLowerCase().includes(q) : name===S.name;
     const edges=P.frameEdges(ctx), {density,offset,pixel,css,snap}=edges;
     let strip, asyncTicks;
     function ensureStrip() {
@@ -615,7 +619,7 @@
       // No main span in this unit can fit text. Rasterize its actual intervals at device
       // pixel centers. Units with overlapping tails retain the ordinary draw order.
       const spanStart=X_(line.spanStart[j]), spanEnd=X_(line.spanEnd[j]);
-      const compact=!sel && spanHi?.unit!==i && spanEnd-spanStart<=26 && line.disjoint[j];
+      const compact=!sel && activeUnit!==i && spanEnd-spanStart<=26 && line.disjoint[j];
       const start=Math.max(0,pixel(spanStart)), stop=Math.min(canvas.width,pixel(spanEnd));
       let isolated=false;
       if (compact && w<1 && l.y0+ROWH>top && l.y0<H) {
@@ -664,8 +668,8 @@
             ensureStrip();
             const pos=(flow.depth[r]-firstDepth)*strip.width+x;
             const part=through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
-            const match=dim && names[f[r*5]]===S.name;
-            if (match || (spanHi?.unit===i && spanHi.row===r))
+            const match=dim && matches(names[f[r*5]]);
+            if (match || (activeUnit===i && activeRow===r))
               (strip.outlines ||= []).push(css(x)+.75,l.y0+flow.depth[r]*ROWH+.75,1);
             strip.pixels[pos]=(dim && !match ? -1 : 1)*(part<0 ? NEUTRAL_FILL : FIRST_PHASE+part);
             strip.units[pos]=i; strip.rows[pos]=r;
@@ -686,7 +690,8 @@
           const part = through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
           const color = s.depth === 0 ? root : part >= 0 ? T.cols[part] : async && through ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
-          if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
+          const match=dim && matches(s.name);
+          if (dim || fade !== 1) ctx.globalAlpha = (dim && !match ? 0.3 : 1) * fade;
           const x0=pixel(sx), x1=pixel(ex);
           edges.add(row-1,x0,x1,y,h);
           const start=Math.max(css(x0),xL), stop=Math.min(css(x1),xR);
@@ -728,7 +733,7 @@
             if (t) barText(ctx,t,tx,y+h/2,fill);
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
-          if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
+          if (match || (activeUnit===i && activeRow===r)) {
             ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
             ctx.strokeRect(sx + 0.75, y + 0.75, Math.max(1, bw - 1.5), h - 1.5);
           }
@@ -781,10 +786,12 @@
 
   function heavyRows(chart, y0, T) {
     const xL=LEFT, xR=W-RIGHT, h=profile;
+    const q=X.find.term, hit=X.find.current;
     const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
     hot.profiles.push({chart,y0,xL,unit:(win.d1-win.d0)/(xR-xL),start:win.d0});
     P.rows(ctx,chart,{d0:win.d0,d1:win.d1,xL,xR,y0,top:X.contentTop()+AXIS,bottom:H}, {
       color:heavyColor,strip,selected:h.comparison ? null : S.name,dim:h.comparison ? S.name : null,
+      search:q,found:hit?.item===chart ? chart.rects[hit.i] : null,
       label:node=>!h.comparison && node.depth===0 && !node.async && !h.focus
         ? (h.unit!==null ? data.units[h.unit].l : X.nUnits(h.units))+' · '+X.fmtMs(h.total) : node.name,
     },T);
@@ -900,15 +907,20 @@
     if (!b) return;
     if (b.heavy) { setWindow(b.heavy.x0 - (b.heavy.x1 - b.heavy.x0) * 0.03, b.heavy.x1 + (b.heavy.x1 - b.heavy.x0) * 0.03, true); return; }
     X.select(b.i, {keepWindow:true});
-    zoomToSpan(b.i, Math.max(0, b.r), true);
+    const row=Math.max(0,b.r);
+    spanHi={unit:b.i,row};
+    X.nav.showSpan(b.i,row,true);
   }
-  function zoomToSpan(unit, row, reveal = false) {
-    if (S.flame!=='time' || !timeModel().lineOf[unit]) return;
-    const raw = X.recordedSpans(unit);
-    if (!raw || row < 0 || row >= raw.flat.length / 5) return;
-    const a = timeline.nav.start[unit] + raw.flat[row * 5 + 2] / 1000, duration = raw.flat[row * 5 + 3] / 1000;
-    spanHi = {unit, row};
-    X.nav.set(a - duration * .05, a + duration * 1.05, {animate:true, push:true, focus:{unit, row, reveal}});
+  function revealFrame(chart,rect) {
+    const line=hot?.profiles.find(p=>p.chart===chart);
+    if (line) {
+      const y=line.y0+rect.depth*ROWH, top=X.contentTop()+AXIS;
+      if (y<top || y+ROWH>H) scrollTo(scrollY+y-top-ROWH);
+    }
+    const {x0,x1}=rect, margin=(x1-x0)*.15;
+    if (x0<heavyWin.d0 || x1>heavyWin.d1 || x1-x0<(heavyWin.d1-heavyWin.d0)*.06)
+      setWindow(x0-margin,x1+margin,true);
+    else request();
   }
   function wheel(e, px) {
     const scale = e.deltaMode === 1 ? ROWH : e.deltaMode === 2 ? Math.max(1, H - X.contentTop() - AXIS) : 1;
@@ -978,7 +990,7 @@
     heavyWindow() { return [heavyWin.d0, heavyWin.d1]; },
     setHeavyWindow(d0, d1, animate) { setWindow(d0, d1, animate); },
     highlightSpan(unit, row) { spanHi = unit === null ? null : { unit, row }; request(); },
-    zoomToSpan,
+    revealFrame,
     // Spans count toward other columns now: their colours, merged again.
     layoutChanged() {
       profile=null;

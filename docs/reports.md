@@ -158,9 +158,9 @@ python3 examples/setup/compilers.py -o out-compilers.html
 ```
 
 1. Open **Setup**. Main and Next record **Run rules** under **Rewrite**, Lab records it under **Optimize**, and Fork records it directly under **Compile query**.
-2. Choose **Merge here** on the highlighted row, or click another **Run rules** name to choose its location first. The three branches become one row with four dots. **Verify plan** remains unique to Fork.
+2. Click the **Run rules** name at the location you want to keep. Check the two highlighted alternatives and press **M**. The three branches become one row with four dots. **Verify plan** remains unique to Fork.
 3. Open **Flame graph → Compare**. Before alignment each location lacked a comparison. Hover **Run rules** to see a speedup of 1.29× across 64 queries. Its **Push predicates** child shows 2.05×.
-4. Return to **Setup** and choose **Undo**. Try clicking the Main mark on the shared **Rewrite** row and choosing **Remove level**. Only Main's children move up. Clicking the name instead changes all four recordings.
+4. Choose **Undo** in the top bar to see the comparison revert. Return to **Setup** and click the Main mark on the shared **Rewrite** row. Choose **Remove level** to move only Main's children up. Clicking the name instead changes all four recordings.
 
 ### Try the checkout comparison
 
@@ -180,15 +180,15 @@ Click a name to edit every recording at that path. Click a mark to edit only the
 
 | Goal | Action |
 | --- | --- |
-| Bring identical branches together | Choose a destination and click **Merge here**. Setup highlights alternatives when a name has a unique location per recording and the same subtree at different locations. Check that they represent the same work. |
+| Bring identical branches together | Drag them to the destination or click the destination name and press **M** to merge the highlighted alternatives. Setup highlights a name with one location per recording and the same subtree in different places. Check that they represent the same work. |
 | Join differently named branches | Drag a name or mark onto the destination. With a keyboard, select a source, move with the arrows and press Shift+Enter on the destination. A drag requires different recordings at the two ends. |
 | Rename a span | Click the pencil or press **F2**. Enter a name, then press **Enter**. A name already present under that caller merges the paths. |
 | Remove an extra wrapper or leaf | Choose **Remove level** to lift its children, or **Skip** for a leaf. **Delete** does either. |
 | Move a branch to a new location | Choose the route icon and click an existing destination or enter a full path. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. Missing parents are inferred. |
 
-**Find a path** searches current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Press Enter to step through multiple hits with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
+Press **/** to search current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Press Enter to step through multiple hits with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
 
-The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. **Undo** and **Redo** step through edits in this session. **Reset** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
+The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. **Undo** and **Redo** step through path and layout edits from any tab. **Reset paths** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
 
 ### Keep only matched paths
 

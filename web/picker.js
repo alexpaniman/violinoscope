@@ -249,6 +249,12 @@
     renderList();
     menu.querySelector('[data-filter]').focus({ preventScroll: true });
   }
+  function focusFilter() {
+    if (menu.hidden) return false;
+    const filter=menu.querySelector('[data-filter]');
+    filter.focus({preventScroll:true});filter.select();
+    return true;
+  }
   function openHidden(ids, rect) {
     closeAdd();
     if (ids.length === 1) { X.layout.unskip(ids[0]); return; }
@@ -508,7 +514,7 @@
     group.disabled=ticked.size<2;
   }
   X.picker = {
-    init, openAdd, openHidden, renderList, closeAdd, cancelAdd,
+    init, openAdd, openHidden, renderList, closeAdd, cancelAdd, focusFilter,
     get adding() { return !!accepting; },
     get preparing() { return !!preparing || !!table?.busy; },
     get open() { return !!menu && !menu.hidden; },

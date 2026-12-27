@@ -128,7 +128,8 @@
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null,
     sort: { key: 'self', dir: -1 }, name: null, namePath: null, profileRoot: null,
-    tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
+    tableTree: false, treeOpen: new Map(), treeLevel: 2,
+    spansQuery: '', phaseQuery: '', pathQuery: '',
   };
   X.readView = () => ({mode:S.mode, ...(S.stat === 'median' ? {} : {stat:S.stat}), linear:S.linear, range:S.range, axisMs:S.axisMs || null});
   X.applyView = (view={}) => Object.assign(S,{mode:'share',stat:'median',linear:false,range:null,axisMs:null},view);

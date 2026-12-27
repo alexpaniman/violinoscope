@@ -18,9 +18,9 @@
       ['Colored marks','A branch differs here. A dash means the path is missing.'],
       ['Click a name','Edit the branch in every recording that has it'],
       ['Click a mark','Edit just the recording or group in that column'],
-      ['Merge here','Bring the highlighted branches to this path'],
       ['Drag a name or mark','Drop on another path to merge. Or select the source and Shift-click the destination.'],
-      [key('/')+' Find','Use double quotes for an exact name. Enter steps through matches.'],
+      [key('M'),'Select a name, then merge all highlighted branches into it'],
+      ['Find a path','Use double quotes for an exact name. Enter steps through matches.'],
       [key('F2')+' / '+key('Enter'),'Rename / confirm. Changes update analysis views automatically.'],
       [key('Delete'),'Remove a level and lift its children. '+X.recordingHint],
       [key('Esc'),'Cancel a drag or edit'],
@@ -40,6 +40,7 @@
     ]],
   ];
   const general=[
+    [key('/'),'Find in this view. Esc closes search.'],
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],

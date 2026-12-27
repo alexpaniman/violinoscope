@@ -187,7 +187,8 @@ async def check(browser, path):
     await overview.locator('[data-sort="ratio:dataset:A"]').click()
     await overview.locator('[data-level="none"]').click()
     assert not await overview.locator('[data-phase="step"]').count()
-    field=overview.get_by_role('searchbox',name='Find a phase')
+    await page.keyboard.press('/')
+    field=page.get_by_role('searchbox',name='Find a phase')
     await field.fill('stEp')
     assert await overview.locator('[data-phase="step"] mark').inner_text()=='Step'
     assert await overview.locator('[data-phase="part"]').is_visible()

@@ -57,11 +57,12 @@
     if (!list || X.S.view!=='setup') return;
     const w=box.clientWidth;
     if (!w) return;
-    if (w===width && theme===X.T && list===lastList && start===undefined && height===(coarse.matches?44:34)) {
+    const rowHeight=coarse.matches?44:31;
+    if (w===width && theme===X.T && list===lastList && start===undefined && height===rowHeight) {
       paint();return;
     }
     lastList=list;width=w;theme=X.T;
-    height=coarse.matches?44:34;
+    height=rowHeight;
     const small=w<600, min=small ? 42 : 72;
     let available=w*(small ? .53 : .47);
     // At phone widths the pager and Group must not overlap a heading.
@@ -69,11 +70,12 @@
     const count=Math.max(1,Math.min(list.columns.length,Math.floor(available/min),12));
     offset=clamp(start ?? offset,0,Math.max(0,list.columns.length-count));
     columns=list.columns.slice(offset,offset+count);
-    const lane=Math.max(min,Math.min(156,Math.floor(available/count)));
-    const space=w-lane*columns.length;
+    // Keep recording marks next to the tree on wide monitors, as in Spans.
+    const lane=Math.max(min,Math.min(124,Math.floor(available/count)));
+    const space=Math.min(w-lane*columns.length,Math.round(clamp(w*.36,460,640)));
     compact=space<440;
-    indent=space<260?12:18;
-    maxDepth=Math.max(1,Math.min(24,Math.floor((space-(compact?106:350))/indent)));
+    indent=space<260?12:16;
+    maxDepth=Math.max(1,Math.min(24,Math.floor((space-(compact?106:310))/indent)));
     for (const [k,v] of Object.entries({height,lane,indent,space})) panel.style.setProperty('--'+k,v+'px');
     panel.style.setProperty('--bar',Math.max(0,box.offsetWidth-w)+'px');
     panel.toggleAttribute('data-small',compact);
@@ -101,7 +103,7 @@
     const depth=Math.min(n.depth,maxDepth);
     for (let k=depth;k>0;k--,n=n.parent) {
       if (k!==depth && n.last) continue;
-      html+='<i class="setup-arm'+(k===depth?' elbow':'')+(n.last?' last':'')+'" style="left:calc('+(k-1)+' * var(--indent) + 10px)"></i>';
+      html+='<i class="setup-arm'+(k===depth?' elbow':'')+(n.last?' last':'')+'" style="left:calc('+(k-1)+' * var(--indent) + '+(coarse.matches?19:15)+'px)"></i>';
     }
     return html;
   }
@@ -123,13 +125,14 @@
     const fold=kids?'<button type="button" class="setup-fold'+(!open && n.fork?' fork':'')+
       '" aria-label="'+(open?'Collapse ':'Expand ')+esc(n.name)+'" aria-expanded="'+open+'" title="'+
       (!open && n.fork?'Differences inside':open?'Collapse':'Expand')+'" tabindex="-1">'+foldIcon+'</button>':'<span class="setup-fold"></span>';
-    const name=esc(n.name);
+    const name=esc(n.name), merge=picked && !selected.scope && n.peers;
     return '<div class="setup-path-row'+(n.split || n.peers?' split':'')+(!n.depth?' root':'')+
       (picked?' picked':peer?' related':'')+(picked && selected.scope?' scoped':'')+
       '" data-i="'+i+'" style="top:'+top+'px">'+
       '<div class="setup-label" style="--depth:'+Math.min(maxDepth,n.depth)+'">'+branches(n)+fold+
-      '<button type="button" class="setup-path-label" title="'+desc+'" aria-label="'+desc+
-      '" aria-pressed="'+(picked && !selected.scope)+'" tabindex="'+(i===cursor?0:-1)+'">'+
+      '<button type="button" class="setup-path-label" title="'+desc+(merge?' · Merge highlighted paths (M)':'')+'" aria-label="'+desc+
+      '" aria-pressed="'+(picked && !selected.scope)+'" tabindex="'+(i===cursor?0:-1)+'"'+
+      (merge?' aria-keyshortcuts="M" aria-description="Press M to merge all highlighted paths here"':'')+'>'+
       (query && query.length<=n.name.length ? X.highlightMatch(n.name,query) : name)+'</button></div>'+
       columns.map((ids,j)=>cell(n,ids,j)).join('')+'</div>';
   }
@@ -207,5 +210,6 @@
   }
   X.setupTable={init,bind,layout,focus,reveal,hit,select,setRecord,showColumn,label,title,
     clear(){list=selected=lastList=null;offset=cursor=0;record=undefined;},
-    get record(){return record;},get columns(){return columns;},get cursor(){return cursor;}};
+    get record(){return record;},get columns(){return columns;},get cursor(){return cursor;},
+    get pageSize(){return Math.max(1,Math.floor(box.clientHeight/height));}};
 })();

@@ -71,7 +71,8 @@
     }
     for (const [l,r] of cohort.groups) record(stats,mean(l),mean(r));
     const row=result(stats,cohort.independent);
-    if (cohort.groups.some(pair=>pair.some(units=>X.layout.includesDerived(id,units)))) {row.speed=row.delta=NaN;row.derived=true;}
+    const derived=X.layout.derivedTest(id);
+    if (derived && cohort.groups.some(pair=>pair.some(derived))) {row.speed=row.delta=NaN;row.derived=true;}
     phaseCache.set(id,row);
     return row;
   }

@@ -6,24 +6,40 @@
   function groups() {
     const out=X.phaseStats.groups();
     const match=S.sel===null ? null : X.comparison.queryKey(S.sel);
-    for (const group of out) {
-      if (S.sel!==null) group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
-      group.queries=X.comparison.byQuery(group.units);
-    }
+    if (S.sel!==null) for (const group of out)
+      group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
     const left=out.find(g=>g.key==='left');
-    if(left) for(const group of out) if(group!==left) group.comparison=X.comparison.align(left.queries,group.queries);
+    let queries;
+    if (left) for (const group of out) if (group!==left) {
+      group.comparison=group.key==='right' ? X.comparison.selection() :
+        X.comparison.align(queries ||= X.comparison.byQuery(left.units),X.comparison.byQuery(group.units));
+    }
     return out;
   }
   // Each shared query has one vote. For totals, sum the per-query mean times:
   // duplicate samples on one side must not manufacture a speedup.
-  function ratioOf(col, comparison) {
+  function* ratioOf(col, comparison) {
     const {independent,groups,pairs}=comparison;
     const sides=[[],[]], stat=S.stat==='median' ? 'median' : 'mean';
+    const derived=col.root ? null : X.layout.derivedTest(col.id);
+    const available=col.root ? null : X.layout.availability(col.id);
+    // A single observation is both its mean and its median. Avoid
+    // preparing and sorting an array for each such query on each side.
+    function value(units) {
+      if (!units.length) return NaN;
+      if (units.length>1) return samples(col,units,'ms',stat).value;
+      const i=units[0];
+      if (available && !available[i]) return NaN;
+      return col.times ? col.times[i] : X.colMs(i,col,true);
+    }
+    let work=0;
     for (const pair of independent ? groups : pairs) {
-      if (!col.root && pair.some(side=>X.layout.includesDerived(col.id,side))) return {speed:NaN,derived:true};
-      const v=pair.map(units=>samples(col,units,'ms',stat).value);
-      if (!independent && !v.every(Number.isFinite)) continue;
-      v.forEach((n,i)=>{if (Number.isFinite(n)) sides[i].push(n);});
+      if (!(++work&8191)) yield;
+      if (derived && pair.some(derived)) return {speed:NaN,derived:true};
+      const a=value(pair[0]),b=value(pair[1]);
+      if (!independent && !(Number.isFinite(a) && Number.isFinite(b))) continue;
+      if (Number.isFinite(a)) sides[0].push(a);
+      if (Number.isFinite(b)) sides[1].push(b);
     }
     const [left,right]=sides.map(values=>stat==='median' ? X.median(values) :
       values.reduce((sum,n)=>sum+n,0)/values.length);
@@ -43,29 +59,42 @@
     return `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(scattered?'ellipsis':'minus',13)}</span>`;
   }
 
-  let search = '';
-  let cachedKey, model, markup, order = null;
-  function tableModel() {
-    const key = JSON.stringify([X.layout.version, X.viewKey(), S.sel, S.mode, S.stat, !!search.trim()]);
-    if (cachedKey === key) return model;
-    const columns = groups(), left = columns.find(c => c.key === 'left');
+  // A search can reveal folded descendants. The numbers for every
+  // existing row stay the same as the filter changes or clears.
+  let cache, markup, order = null;
+  const scope=()=>S.phaseQuery.trim()?'all':'shown';
+  function request() {
+    const key=JSON.stringify([X.layout.version,X.viewKey(),S.sel,S.mode,S.stat]);
+    const which=scope();
+    if (cache?.key===key && cache[which]) return;
+    return {key:key+which,steps:()=>prepare(key,which),refresh:!!region.firstElementChild,
+      label:'Summarizing phases…'};
+  }
+  function* prepare(key,which) {
+    if (cache?.key!==key) cache={key,columns:groups(),cells:new Map()};
+    const {columns,cells}=cache, left=columns.find(c=>c.key==='left');
     const shown = X.columnsFor();
-    const phases = search.trim() ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
-    const children = new Map(), rows = phases.map(col => {
-      if (!col.root && col.base === undefined) col.times = X.layout.msOf(col.id);
+    const phases = which==='all' ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
+    const children=new Map(),rows=[];
+    for (const col of phases) {
       const id = col.root ? X.layout.rootKey() : col.id;
-      const row = {col, id, depth:col.root ? 0 : col.depth ?? X.data.columns[col.base].depth, cells:new Map()};
-      for (const group of columns) {
-        const observed = samples(col, group.units, S.mode, S.stat);
-        row.cells.set(group.key, {...observed, mark:continuity(id,group.units)});
-        if (left && group !== left) row.cells.set('ratio:'+group.key, ratioOf(col,group.comparison));
+      if (!cells.has(id)) {
+        yield;
+        if (!col.root && col.base===undefined) col.times=X.layout.msOf(id);
+        const values=new Map();
+        for (const group of columns) {
+          const observed=samples(col,group.units,S.mode,S.stat);
+          values.set(group.key,{...observed,mark:continuity(id,group.units)});
+          if (left && group!==left) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
+        }
+        cells.set(id,values);
       }
+      const row={col,id,depth:col.root ? 0 : col.depth ?? X.data.columns[col.base].depth,cells:cells.get(id)};
       if (!children.has(col.parent)) children.set(col.parent,[]);
       children.get(col.parent).push(row);
-      return row;
-    });
-    cachedKey = key;
-    return model = {columns, left, children, rows};
+      rows.push(row);
+    }
+    cache[which]={columns,left,children,rows};
   }
   function sortRows(rows) {
     if (!order) return rows;
@@ -83,15 +112,20 @@
   function render() {
     region.style.top = X.contentTop()+'px';
     if (!X.layout.ready) { region.textContent = 'Reading span data…'; return; }
-    const {columns, left, children, rows:allRows} = tableModel();
-    const query = search.trim().toLowerCase(), visible = new Set();
+    if (X.viewLoader.busy) return;
+    const {columns, left, children, rows:allRows} = cache[scope()];
+    const query = S.phaseQuery.trim().toLowerCase(), visible = new Set();
+    let matched=0;
     if (query) for (let i = allRows.length-1; i >= 0; i--) {
       const {col} = allRows[i];
-      if (visible.has(col.id) || col.label.toLowerCase().includes(query)) {
+      const hit=col.label.toLowerCase().includes(query);
+      if (hit) matched++;
+      if (visible.has(col.id) || hit) {
         visible.add(col.id); visible.add(col.parent);
       }
     }
-    if (!columns.length) { region.textContent = 'Select a dataset to see phases.'; return; }
+    X.find.result('phase-overview',matched);
+    if (!columns.length) { markup=null; region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
     const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
@@ -134,29 +168,14 @@
     }
     visit(null);
     visit(X.ROOT2);
-    const filter = `<div class="spans-scope table-scope"><input class="spans-find" type="search" aria-label="Find a phase" placeholder="Find a phase" spellcheck="false" autocomplete="off" value="${X.esc(search)}"></div>`;
     if (!rows.length) rows.push(`<tr><td colspan="${headers.length+1}">No matching phases</td></tr>`);
     const cols=widths.map(w=>`<col style="width:${w}px">`).join('');
-    const html = `${filter}<table class="spans-table phase-table" style="min-width:${widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}<col></colgroup><thead><tr>${headers.join('')}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    const html = `<table class="spans-table phase-table" style="min-width:${widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}<col></colgroup><thead><tr>${headers.join('')}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
     if (html !== markup || !region.firstElementChild) {
-      const focused = region.contains(document.activeElement) && document.activeElement.matches('.spans-find');
-      const caret = focused ? document.activeElement.selectionStart : 0;
       region.innerHTML = markup = html;
       X.columnWidths.table(region.querySelector('table'),'phases');
-      if (focused) {
-        const input = region.querySelector('.spans-find');
-        input.focus({preventScroll:true}); input.setSelectionRange(caret,caret);
-      }
     }
   }
-  region.addEventListener('input', e => {
-    if (e.target.matches('.spans-find')) { search = e.target.value; render(); }
-  });
-  region.addEventListener('keydown', e => {
-    if (e.key==='Escape' && e.target.matches('.spans-find') && search) {
-      e.stopPropagation(); e.preventDefault(); search=''; render();
-    }
-  });
   region.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -168,11 +187,12 @@
     } else if (toggle) {
       if (X.layout.open(toggle)) X.layout.collapse(toggle); else X.layout.expand(toggle);
     } else if (level) {
-      const depth = Math.max(1,...tableModel().rows.map(r=>r.depth));
+      const depth = Math.max(1,...cache[scope()].rows.map(r=>r.depth));
       X.layout.setDepth({none:1, all:Infinity, less:Math.max(1,depth-1), more:depth+1}[level]);
     }
     const attr = sort ? 'sort' : toggle ? 'toggle' : 'level';
     region.querySelector(`[data-${attr}="${CSS.escape(button.dataset[attr])}"]`)?.focus({preventScroll:true});
   });
-  X.phaseTable = {render};
+  X.on('layout',()=>{cache=null;});
+  X.phaseTable = {render,request};
 })();

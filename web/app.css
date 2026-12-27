@@ -60,9 +60,9 @@ button { cursor: pointer; }
 .chip-x:hover { color: var(--ink); }
 #view-loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
   padding:16px; gap:8px; overflow-wrap:anywhere; color:var(--muted); font-size:13px; }
-:is(#flame,#spans,#violins)[aria-busy=true]:not([data-refresh]) { visibility:hidden; }
+:is(#flame,#spans,#phase-overview,#violins)[aria-busy=true]:not([data-refresh]) { visibility:hidden; }
 #violins[data-refresh]:not([inert]) ~ #view-loading { pointer-events:none; }
-#violins[data-refresh] ~ #view-loading span { color:var(--ink); background:var(--surface);
+:is(#violins,#spans,#phase-overview)[data-refresh] ~ #view-loading span { color:var(--ink); background:var(--surface);
   border:1px solid var(--edge); border-radius:7px; padding:9px 14px; box-shadow:var(--shadow);
   animation:show-update .15s steps(1,end); }
 @keyframes show-update { from { opacity:0; } }
@@ -141,6 +141,7 @@ canvas.layer { transform-origin:0 0; }
 @media (min-width:621px) {
   /* Leave room for a selection. Picking a point should not move the chart. */
   .controls .chips { flex:1 1 440px; pointer-events:none; }
+  .controls .chips:has(#find-open[aria-expanded=true]) { flex-basis:650px; }
   .controls .chips > * { pointer-events:auto; }
   .controls .sel-chip { flex:1 1 162px; max-width:max-content; }
 }
@@ -153,6 +154,34 @@ canvas.layer { transform-origin:0 0; }
 #name-text b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .span-glyph { width: 14px; height: 7px; border-radius: 2px; background: var(--muted); flex: none; }
 .controls .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+#history, #find { display:flex; align-items:center; }
+#history[aria-busy=true] { position:relative; cursor:progress; }
+#history[aria-busy=true]::after {
+  content:""; position:absolute; bottom:0; width:100%; height:2px; background:var(--left);
+  animation:show-update .2s steps(1,end);
+}
+@media (prefers-reduced-motion:no-preference) {
+  #history[aria-busy=true]::after {
+    width:40%; animation:show-update .2s steps(1,end),history-progress .75s .2s ease-in-out infinite alternate;
+  }
+}
+@keyframes history-progress { to { transform:translateX(150%); } }
+#find:has(#find-input:not([hidden])) {
+  border:1px solid var(--edge); background:var(--surface); border-radius:7px;
+  width:min(300px,100%); box-sizing:border-box;
+}
+#find:has(#find-input:focus) { outline:2px solid var(--sel); outline-offset:-1px; }
+#find .quiet-btn { flex:none; }
+#find-input { min-width:0; flex:1; border:none; outline:none; padding:4px 2px; color:var(--ink);
+  font:12.5px var(--sans); background:none; appearance:none; }
+#find-input::-webkit-search-cancel-button { display:none; }
+#find-count, #spans-summary { color:var(--muted); font:11.5px var(--sans);
+  white-space:nowrap; font-variant-numeric:tabular-nums; margin:0 6px; }
+#find-count { max-width:90px; white-space:normal; text-align:right; line-height:1.13; }
+@media (pointer:coarse) {
+  #find-input { font-size:16px; }
+  #history .quiet-btn, #find .quiet-btn { width:32px; height:34px; }
+}
 .seg { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 2px; }
 .seg button { border: 0; background: none; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
@@ -349,13 +378,6 @@ canvas.layer { transform-origin:0 0; }
 .empty { color: var(--muted); padding: 8px 18px; margin: 0; }
 
 /* Spans */
-.spans-scope { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; min-height: 30px; font-size: 13px; }
-.spans-scope b { font-weight: 600; }
-.spans-scope span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.spans-scope.table-scope { flex-wrap: wrap; gap: 6px 16px; }
-.spans-scope .spans-find { flex: 0 0 auto; width: min(var(--spans-find-width, 430px), 100%); box-sizing: border-box; border: 1px solid var(--edge); background: var(--surface); border-radius: 7px; padding: 5px 9px; font: 12.5px var(--sans); color: var(--ink); }
-.spans-scope .spans-find:focus { outline: 2px solid var(--sel); outline-offset: -1px; }
-.spans-summary { display: flex; flex: 1; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 12px; min-width: min(230px, 100%); margin-left: auto; text-align: right; font-size: 11.5px; }
 .spans-table tr.context .nm { color: var(--muted); }
 .spans-none { color: var(--muted); font-size: 13px; margin: 14px 2px; }
 .spans-table th.mine, .spans-table td.mine { background: var(--band); }
@@ -641,10 +663,6 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .dataset-editor { border-inline-start:1px solid var(--edge); padding-inline-start:12px; }
 #dataset-menu .layout-head { height:32px; box-sizing:border-box; }
 #dataset-menu .layout-list, #dataset-roles { margin-top:4px; }
-#dataset-key { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:4px 8px; padding:8px 2px 6px;
-  color:var(--muted); font-size:11.5px; }
-#dataset-key span { display:flex; align-items:center; gap:4px; }
-#dataset-key svg { flex:none; }
 #dataset-scope { margin:2px 2px 6px; font-size:11.5px; color:var(--muted); }
 #dataset-roles { max-height:min(52vh,400px); overflow:auto; }
 #dataset-menu .dataset-close { position:absolute; top:8px; right:10px; }
@@ -669,7 +687,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 #range-resize { position:absolute; left:3px; bottom:2px; cursor:nesw-resize; touch-action:none; }
 #range-resize svg { width:13px; height:13px; }
 .phase-table { width:100%; }
-.spans-table mark,#setup-paths mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
+.spans-table mark,#setup-paths mark,.tl-name mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
 .phase-table .phase-name { white-space:nowrap; }
 .phase-table td.phase-name { box-shadow:inset -1px 0 var(--edge); }
 .phase-table td.phase-name { overflow:hidden; text-overflow:ellipsis; }
@@ -792,6 +810,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   #active-datasets { gap:5px; }
   .active-dataset { gap:2px; }
   .controls .chips { gap:2px; }
+  #find:has(#find-input:not([hidden])) { order:1; width:100%; }
   .range-chip { max-width:min(53vw,210px); }
 
 }

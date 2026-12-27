@@ -2,8 +2,8 @@
 // addresses exactly the recordings named by its heading.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc,icon}=X, M=X.setupModel, table=X.setupTable;
-  const box=$('setup-paths'), input=$('setup-find'), tools=$('setup-tools');
+  const X=window.TX, {$,S,esc,icon}=X, M=X.setupModel, table=X.setupTable;
+  const box=$('setup-paths'), tools=$('setup-tools');
   const body=$('setup-rows'), headers=$('setup-headings'), group=$('setup-group');
   const status=$('setup-status'), highlight=$('setup-highlight');
   const folds={edits:new Map()}, searched={edits:new Map()};
@@ -33,14 +33,7 @@
     const {node:n}=selected;
     const prefix=selected.scope?'<span class="setup-source" title="'+esc(selected.scope.map(X.groupName).join(', '))+'">'+esc(table.title(selected.scope))+'</span>':'';
     const branch=n.end>n.pos+1;
-    const peers=!selected.scope && n.peers;
-    let action;
-    if (peers) {
-      const sources=peers.filter(p=>p!==n);
-      const from=sources.slice(0,5).map(p=>table.label(p)).join(' · ');
-      action='<button type="button" class="text-btn small primary" id="setup-merge" title="Merge '+sources.length+
-        ' other '+(sources.length===1?'path':'paths')+' into this one · '+esc(from)+'">Merge here</button>';
-    } else action='<button type="button" class="text-btn small" id="setup-skip" title="'+
+    const action='<button type="button" class="text-btn small" id="setup-skip" title="'+
       (branch?'Move children up one level':'Omit this call from analysis')+' (Delete)">'+(branch?'Remove level':'Skip')+'</button>';
     tools.innerHTML='<span class="setup-where">'+esc(n.name)+'</span>'+prefix+action+
       button('edit','Rename (F2)','pencil')+button('move','Move to another path','route');
@@ -97,7 +90,6 @@
   function actions(e) {
     const id=e.target.closest('button')?.id;
     if (!id || !selected || search.busy) return;
-    if (id==='setup-merge') changes.merge(selected.node);
     if (id==='setup-skip') translate(null);
     if (id==='setup-edit' || id==='setup-move') edit(id==='setup-move');
     if (id==='setup-rename') translate(destination());
@@ -105,7 +97,7 @@
   }
   function refresh({target,column,reset=false,find=false,focus=false,delay=0}={}) {
     cancelDrag();afterSearch=null;
-    const query=input.value.trim(), active=query ? searched:folds;
+    const query=S.pathQuery.trim(), active=query ? searched:folds;
     const steps=X.setupTree.visible(tree,active,query,!individual,force);
     search.run(steps,result=>{
       list=result;
@@ -135,6 +127,7 @@
       if (i>=0) table.reveal(i,find);
       if (focus && list.rows.length) table.focus(selected?.col);
       status.textContent=query?X.fmtInt(list.matches.length)+' matching paths':'';
+      X.find.result('setup',list.matches.length,matchIndex);
       const action=afterSearch;
       afterSearch=null;action?.();
     },delay).catch(e=>X.toast('Could not show paths. '+e.message));
@@ -147,10 +140,20 @@
     const i=list.matches[matchIndex];
     table.reveal(i,true);
     select({node:list.rows[i]});
+    X.find.result('setup',m,matchIndex);
+  }
+  function filter() {
+    if (!tree) return;
+    selected=force=null;searched.edits.clear();
+    refresh({find:true,reset:true,delay:tree.nodes.length>10000 && S.pathQuery?80:0});
+  }
+  function setQuery(value) {
+    S.pathQuery=value;
+    X.find.sync();
   }
   function findName(name) {requested=name;}
   function find() {
-    input.value='"'+requested+'"';
+    setQuery('"'+requested+'"');
     requested=null;
     selected=force=null;searched.edits.clear();
     refresh({find:true,reset:true,focus:true});
@@ -162,13 +165,12 @@
     tree=model;config=spec;
     const target=focus?.path && tree.find(focus.path);
     selected=null;
-    if (start && tree.suggested) selected={node:tree.suggested};
     if (focus?.selected && target?.depth) selected={node:target,scope:focus.scope};
     force=target;
     if (table.record!==undefined && !tree.paths.has(table.record)) table.setRecord();
     if (requested) {find();return;}
-    if (focus) input.value='';
-    refresh({target,reset:start,focus:!!focus && !!target});
+    if (focus) setQuery('');
+    refresh({target:target || (start && tree.suggested),reset:start,focus:!!focus && !!target,find:start && !!S.pathQuery});
   }
   function showHighlight() {
     highlight.hidden=!X.S.name;
@@ -180,18 +182,21 @@
   function render() {
     showHighlight();
     if (requested) find();
-    else if (needRefresh) {needRefresh=false;refresh({find:!!input.value});}
-    else table.layout();
+    else if (needRefresh) {needRefresh=false;refresh({find:!!S.pathQuery});}
+    else {
+      table.layout();
+      if (list && !search.busy) X.find.result('setup',list.matches.length,matchIndex);
+    }
   }
   function fold(n,open) {
     if (n.pos+1===n.end) return;
     if (!open && force && n.pos<force.pos && force.pos<n.end) force=n;
     const path=n.path;
-    (input.value.trim()?searched:folds).edits.set(JSON.stringify(path),{path,open});
+    (S.pathQuery.trim()?searched:folds).edits.set(JSON.stringify(path),{path,open});
     refresh({target:n,focus:true});
   }
   function foldAll(all) {
-    selected=force=null;input.value='';
+    selected=force=null;setQuery('');
     folds.edits.clear();folds.all=all;
     refresh({reset:true});
   }
@@ -212,26 +217,21 @@
   }
   function key(e) {
     if (e.key==='Escape' && drag) {cancelDrag();e.preventDefault();return true;}
-    if (e.target===input || e.target===$('setup-name')) {
+    if (e.target===$('setup-name')) {
       if (e.key==='Escape') {
-        if (e.target===input) {
-          input.value='';selected=null;refresh({reset:true});input.blur();
-        } else {showActions();table.focus(selected.col);}
+        showActions();table.focus(selected.col);
       } else if (e.key==='Enter' && !e.isComposing) {
-        if (e.target===input) nextHit(e.shiftKey?-1:1);
-        else $('setup-rename').click();
+        $('setup-rename').click();
       } else return false;
       e.preventDefault();return true;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select')) return false;
     const k=e.key.toLowerCase();
-    if (k==='/') {input.focus();input.select();}
-    else if (!tree || !list || search.busy) return false;
-    else if (k==='escape') {
+    if (!tree || !list || search.busy) return false;
+    if (k==='escape') {
       if (editing) {showActions();table.focus();}
       else if (table.record!==undefined) table.setRecord();
       else if (selected) select(null,true);
-      else if (input.value) {input.value='';refresh({reset:true});}
       else return false;
     } else if (e.target.closest('#setup-rows,#setup-tools')) {
       const hit=table.hit(e.target), i=hit?.i ?? table.cursor,n=list.rows[i];
@@ -241,11 +241,13 @@
           if (hit && (selected?.node!==n || (selected.scope || null)!==hit.scope)) select(hit);
           if (k==='f2') edit(false);else translate(null);
         }
+      } else if (k==='m' && hit && !hit.scope && n.peers && selected?.node===n && !selected.scope) {
+        if (!e.repeat) changes.merge(n);
       } else if (k==='enter' && e.shiftKey && selected) join(selected,n);
       else {
         const open=!!list.expanded[n.index];
         const keys={arrowup:i-1,arrowdown:i+1,home:0,end:list.rows.length-1,
-          pageup:i-Math.max(1,Math.floor(box.clientHeight/36)),pagedown:i+Math.max(1,Math.floor(box.clientHeight/36))};
+          pageup:i-table.pageSize,pagedown:i+table.pageSize};
         if (k==='arrowright' && !open) fold(n,true);
         else if (k==='arrowleft' && open) fold(n,false);
         else {
@@ -316,10 +318,6 @@
   function init(callbacks) {
     changes=callbacks;
     table.init();
-    input.oninput=()=>{
-      selected=force=null;searched.edits.clear();
-      refresh({find:true,reset:true,delay:tree.nodes.length>10000 && input.value?80:0});
-    };
     highlight.onclick=()=>{if (X.S.name) {requested=X.S.name;find();}};
     $('setup-collapse').onclick=()=>foldAll(null);
     $('setup-expand').onclick=()=>foldAll(true);
@@ -357,6 +355,6 @@
     const node=selected?.node || list?.rows[table.cursor];
     return {path:node?.path,selected:!!selected,scope:selected?.scope};
   }
-  X.setupPaths={init,bind,render,hide,clear,focus,findName,key,
+  X.setupPaths={init,bind,render,hide,clear,focus,findName,key,filter,nextHit,
     get preparing(){return !!search.busy;}, get editing(){return !!(editing || drag);}};
 })();

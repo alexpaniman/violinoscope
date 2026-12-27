@@ -272,7 +272,7 @@ async def main():
             assert original==await page.evaluate('JSON.stringify(TX.data.units)')
             ticks = await page.evaluate('TX.elapsedTicks(TX.nav.model(),16945490,16945500,1500).map(t=>t.label)')
             assert len(ticks)>5 and len(set(ticks))==len(ticks), ticks
-            await page.evaluate('(i)=>TX.flame.zoomToSpan(i,0)',target)
+            await page.evaluate('(i)=>TX.nav.showSpan(i,0)',target)
             await page.wait_for_timeout(350)
             assert await page.evaluate('chartText.some(r=>r.text.includes("unit-02"))')
             await page.click('#timeline-order summary')

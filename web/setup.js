@@ -5,16 +5,15 @@
   'use strict';
   const X=window.TX, {$}=X, M=X.setupModel, view=X.setupPaths;
   const panel=$('setup'), loading=$('setup-loading'), message=loading.querySelector('span');
-  const history=[],future=[];
+  const history=X.history.setup;
   let tree,config,published,job,update,timer,indicator,failed=false,leave,download;
   const dirty=()=>!!job?.edit || !!update || config!==published?.config;
-  const snapshot=()=>({config,history:history.slice(),future:future.slice()});
+  const snapshot=()=>({config,history:history.snapshot()});
   function controls() {
-    $('setup-undo').disabled=!history.length;
-    $('setup-redo').disabled=!future.length;
+    X.emit('history',{edit:false});
     $('setup-reset').hidden=!config || !Object.keys(config).length;
     const locked=!!job || !tree;
-    panel.querySelector('.setup-toolbar').inert=locked;
+    $('setup-reset').disabled=$('setup-highlight').disabled=locked;
     for (const id of ['setup-columns','setup-paths','setup-recording','setup-tools']) $(id).inert=locked;
     // Keep the rail and touch controls still for short updates.
     if (failed || !(job || update)) {
@@ -32,7 +31,7 @@
     $('open-setup').disabled=false;
     if (!update && published?.config!==X.alignment.spec) {
       config=X.alignment.spec;
-      history.length=future.length=0;
+      history.clear();
       published=snapshot();
       tree=job=null;
       failed=false;
@@ -65,10 +64,13 @@
       return;
     }
     if (published.config!==config) {
-      if (leave || download) publish();
+      if (leave || download || X.S.view!=='setup') publish();
       else timer=setTimeout(publish,160);
       return;
     }
+    // An edit immediately undone can return to the published configuration
+    // without rebuilding it. Keep the redo in the next rollback checkpoint.
+    published=snapshot();
     const save=download,go=leave;
     leave=download=null;
     save?.();
@@ -98,7 +100,7 @@
       published=target;
       const lost=before.filter(item=>!item.names.some(X.layout.hasName));
       if (lost.length && config===target.config && !job)
-        X.toast((lost.length===1 ? '“'+lost[0].label+'” has' : lost.length+' phases have')+' no matching spans. Undo in Setup to restore.');
+        X.toast((lost.length===1 ? '“'+lost[0].label+'” has' : lost.length+' phases have')+' no matching spans. Undo to restore.');
     } catch (error) {
       if (!controller.signal.aborted) {
         leave=download=null;
@@ -114,6 +116,9 @@
   }
   function* preview(next) {
     const spec=typeof next==='function' ? yield* next() : next;
+    // Undo from an analysis pane only needs the measured result. Build
+    // the display tree lazily if the user later opens Setup.
+    if (X.S.view!=='setup') return {tree:null,spec};
     const review=yield* X.alignment.review.steps(spec);
     yield;
     return {tree:yield* X.setupTree.build(review),spec};
@@ -128,19 +133,16 @@
       const result=first.done ? first.value : await X.tasks.prepare(steps,()=>job!==request,first);
       if (job!==request) return;
       job=null;
-      if (edit?.restore) {
-        history.splice(0,history.length,...published.history);
-        future.splice(0,future.length,...published.future);
-      } else if (edit) {
-        const {from,to}=edit;
-        if (from) from.pop();
-        else future.length=0;
-        to.push({config,focus:view.focus()});
-        if (to.length>100) to.shift();
+      if (edit?.restore) history.restore(published.history);
+      else if (edit) {
+        const before={config,focus:view.focus()};
+        if (edit.direction) history.step(edit.direction,before);
+        else history.record(before);
       }
       tree=result.tree;config=result.spec;
       controls();
-      view.bind(tree,config,edit?.focus);
+      if (tree) view.bind(tree,config,edit?.focus);
+      else view.clear();
       schedule();
     } catch (e) {
       if (job!==request && job) return;
@@ -159,14 +161,14 @@
   }
   function stage(next,path) {
     if (job || next===config) return;
-    prepare(next,{to:history,focus:{path}});
+    prepare(next,{focus:{path}});
   }
-  function step(from,to) {
-    if (job || !from.length) return;
-    const {config,focus}=from.at(-1);
-    prepare(config,{from,to,focus});
+  function step(direction) {
+    const target=history[direction];
+    if (job || !target) return;
+    const {config,focus}=target.value;
+    prepare(config,{direction,focus});
   }
-  const undo=()=>step(history,future), redo=()=>step(future,history);
   function rollback() {
     leave=download=job=null;
     failed=false;
@@ -184,9 +186,6 @@
     if (e.key==='Escape' && (job?.edit || update) && !typing && !view.editing) {
       e.preventDefault();rollback();return true;
     }
-    if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z') {
-      e.preventDefault();if(e.shiftKey)redo();else undo();return true;
-    }
     return !job && view.key(e);
   }
   function findName(name) {
@@ -200,14 +199,13 @@
       restore:id=>stage(M.put(config,id,{}),null),
       filter:(id,only)=>stage(()=>M.strictSteps(config,id,only,tree),null)
     });
-    $('setup-undo').onclick=undo;
-    $('setup-redo').onclick=redo;
     $('setup-reset').onclick=()=>stage({},null);
     $('setup-stop').onclick=rollback;
     $('setup-retry').onclick=()=>tree ? rollback() : prepare(config);
     X.on('name',()=>{if (X.S.view==='setup') view.render();});
   }
-  X.setup={init,render,status,key,findName,whenReady,
+  X.setup={init,render,status,key,findName,whenReady,step,
+    get locked(){return !!job;},
     get dirty(){return dirty();},get busy(){return !!update || !!timer;},
     get preparing(){return !!job || view.preparing;}};
 })();

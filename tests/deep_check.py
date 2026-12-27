@@ -59,7 +59,8 @@ async def deep_views(page):
     keys = await page.evaluate("""()=>TX.profile.tree().nodes
       .filter(n=>['B','A\\u0001B'].includes(n.name)).map(n=>n.path)""")
     assert len(set(keys)) == 2, keys
-    await page.fill('#spans [data-find]', 'Last')
+    await page.keyboard.press('/')
+    await page.fill('#find-input', 'Last')
     await page.locator('#spans').evaluate('el=>el.scrollTop=el.scrollHeight')
     await page.locator('#spans tr[data-name=Last]').wait_for()
     assert await page.locator('#spans tbody tr').count() < 60
@@ -74,7 +75,8 @@ async def deep_views(page):
         }""", [direction, name])
         assert actual == depth, (direction, actual)
     await page.click('#open-setup')
-    await page.fill('#setup-find', 'Last')
+    await page.keyboard.press('/')
+    await page.fill('#find-input', 'Last')
     label = page.locator('.setup-path-label', has_text='Last')
     await label.wait_for()
     assert (await label.get_attribute('title')).endswith('Frame 11999 / Last')
@@ -82,7 +84,7 @@ async def deep_views(page):
     await label.press('F2')
     assert await page.input_value('#setup-name') == 'Last'
     await page.press('#setup-name', 'Escape')
-    await page.fill('#setup-find', '')
+    await page.fill('#find-input', '')
     await page.click('#setup-expand')
     await page.wait_for_function('!TX.setup.preparing')
     await page.locator('#setup-paths').evaluate('el=>el.scrollTop=el.scrollHeight')

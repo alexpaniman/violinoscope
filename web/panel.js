@@ -253,7 +253,8 @@
   // Summarize a typical count only when it represents a majority and
   // no other count occurs in 5% of observations. Otherwise show the spread.
   function runsOf(k, groups, col) {
-    if (groups.some(({units})=>X.layout.includesDerived(col.id,units)))
+    const derived=X.layout.derivedTest(col.id);
+    if (derived && groups.some(({units})=>derived(units)))
       return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
     const counts = new Map();
     const calls=data.measuredColumns[k].count;

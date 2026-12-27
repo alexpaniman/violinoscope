@@ -147,10 +147,12 @@
 
   function* build(units) {
     const roots = X.TRACKS.map((_,k) => 1+k);
+    let deepest=0;
     const nodes = [0,...roots].map(k => ({name:'', part:-1, parent:-1, depth:-1, async:k>0,
       kids:new Map(), dur:0, n:0, self:0, path:k ? '~'+k : ''}));
     const {calls,recorded}=callIndex(nodes,(parent,name,part,id)=>{
       const node=new Call(name,part ?? X.layout.partOfPath(id),parent,nodes[parent],id);
+      deepest=Math.max(deepest,node.depth);
       if (part===undefined) node.ownPart=X.layout.colors.mainPart(X.layout.path(id).selfPattern);
       return node;
     });
@@ -216,7 +218,7 @@
     }
     for (const root of [0,...roots]) for (const k of nodes[root].kids.values()) nodes[root].dur+=nodes[k].dur;
     if (loaded<units.length) X.prefetchChunks();
-    return {nodes,roots,loaded,all:units.length};
+    return {nodes,roots,deepest,loaded,all:units.length};
   }
 
   // Keep the full view and at most one selection. Opening a selected unit

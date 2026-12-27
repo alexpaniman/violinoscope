@@ -339,8 +339,9 @@ async def main():
         await page.evaluate('TX.nav.set(...TX.nav.win().map((x,i)=>x+(i?-1:1)*.01))')
         assert await page.locator('.tl-rows').evaluate('(el)=>el.scrollHeight')==height
         await page.evaluate("TX.select(null);TX.go('profile','table')")
-        await page.fill('[data-find]','no-such-span');assert await page.locator('.spans-table tbody tr[data-name]').count()==0
-        await page.press('[data-find]','Escape');assert await page.locator('.spans-table tbody tr[data-name]').count()>0
+        await page.click('#find-open')
+        await page.fill('#find-input','no-such-span');assert await page.locator('.spans-table tbody tr[data-name]').count()==0
+        await page.press('#find-input','Escape');assert await page.locator('.spans-table tbody tr[data-name]').count()>0
         await page.evaluate("TX.go('violins');TX.layout.fresh()")
         await page.click('#layouts');await page.click('[data-layout-clear]')
         assert await page.evaluate('TX.layout.state().main.children.length')==0

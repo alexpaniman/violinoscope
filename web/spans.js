@@ -38,22 +38,9 @@
       if (e.target.closest('canvas, button, input, label')) return;
       if (S.name !== null) pick(null);
     });
-    // Typing keeps the rows whose name has it; Escape clears it first.
-    root.addEventListener('input', (e) => {
-      if (!e.target.matches('[data-find]')) return;
-      S.spansQuery=e.target.value;
-      root.scrollTop=0;
-      render();
-    });
     let scrollFrame = 0;
     root.addEventListener('scroll',()=>{
       if (!scrollFrame) scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;drawRows?.();});
-    });
-    root.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !e.target.matches('[data-find]') || !e.target.value) return;
-      S.spansQuery = '';
-      render();
-      e.stopPropagation();
     });
   }
 
@@ -68,16 +55,28 @@
 
   // The selected unit's times alongside the full view. Match by actual
   // parents so identical names on other tracks stay independent.
-  let treeCache = null, selected=null;
-  function ownTimes(unit,tree) {
+  let selected=null;
+  function* ownTimes(unit,tree) {
     if (unit===null) return null;
     if (selected?.unit===unit && selected.tree===tree && selected.version===X.layout.version) return selected.times;
     const times=new Map();
     if (tree) {
-      for (const n of X.profile.tree(unit).nodes) if (n.depth>=0) times.set(n.path,{self:n.self,total:n.dur});
+      // Resolve just the selected unit's paths into the merged tree.
+      // A visibility test then costs one byte lookup per selected row.
+      const {nodes}=yield* X.profile.treeSteps(unit);
+      const ids=new Uint32Array(nodes.length);
+      for (let k=0;k<nodes.length;k++) {
+        if (k && !(k&8191)) yield;
+        const n=nodes[k];
+        if (n.depth<0) {ids[k]=k;continue;}
+        const kids=tree.nodes[ids[n.parent]].kids;
+        ids[k]=Array.isArray(kids)?kids[0]:kids.get(n.name);
+        times.set(n.path,{self:n.self,total:n.dur,id:ids[k]});
+      }
     } else {
       const u=X.layout.pathsOf(unit);
       for (let j=0;j<u.ids.length;j++) {
+        if (j && !(j&8191)) yield;
         const name=X.layout.path(u.ids[j]).name, m=times.get(name) || {self:0,total:0};
         m.self+=u.self[j]/1000; m.total+=u.dur[j]/1000;
         times.set(name,m);
@@ -91,15 +90,15 @@
   const isOpen = node => S.treeOpen.size && S.treeOpen.has(node.path) ? S.treeOpen.get(node.path) : node.depth < S.treeLevel;
   // Every node shut or open down to a level, as the waterfall's buttons do.
   function setLevel(how) {
-    if (!treeCache) return;
-    const deepest = treeCache.nodes.reduce((m, q) => Math.max(m, q.depth), 0), now = Math.min(S.treeLevel, deepest + 1);
+    if (!prepared?.tree) return;
+    const {deepest}=prepared.tree, now=Math.min(S.treeLevel,deepest+1);
     S.treeLevel = { none: 0, less: Math.max(0, now - 1), more: now + 1 > deepest ? Infinity : now + 1, all: Infinity }[how];
     S.treeOpen.clear();
     lastKey = null;
     render();
   }
   function toggle(k) {
-    const node=treeCache?.nodes[k];
+    const node=prepared?.tree?.nodes[k];
     if (!node) return;
     S.treeOpen.set(node.path,!isOpen(node));
     lastKey = null;
@@ -108,7 +107,7 @@
 
   const VALUE = {
     name: (r) => r.name, part: (r) => (r.part >= 0 ? data.columns[r.part].label : '~'),
-    self: (r) => r.self, total: (r) => r.total, n: (r) => r.n, callers: (r) => r.callers, callees: (r) => r.callees,
+    self: (r) => r.self, total: (r) => r.total ?? r.dur, n: (r) => r.n, callers: (r) => r.callers, callees: (r) => r.callees,
   };
   const compare = (key,mine) => {
     const field=key==='oneSelf' ? 'self' : 'total', dir=S.sort.dir;
@@ -119,50 +118,66 @@
     };
   };
 
-  // The tree's rows in order, open nodes' children after them, each with which of its ancestors were last. Found: the
-  // paths whose name has q and those above them, all open; the ones above only to show where they are.
-  function treeRows(tree, cmp, q) {
-    const { nodes, roots } = tree, out = [];
-    // Parents precede children. Mark hits and propagate the descendant
-    // bit once, even for chains deeper than the JavaScript call stack.
-    const matches=q ? new Uint8Array(nodes.length) : null;
+  // Keep the display order as node IDs. Even an all-matching search
+  // materializes row objects only for the current scroll window.
+  const HIT=1, OPEN=2, LAST=4, SHOWN=8;
+  function* treeRows(tree,cmp,q) {
+    const {nodes,roots}=tree, flags=new Uint8Array(nodes.length);
+    // Parents precede children, so propagate context in one reverse pass.
     if (q) for (let k=nodes.length-1;k>=0;k--) {
+      if (!(k&8191)) yield;
       const node=nodes[k];
       if (node.depth<0) continue;
-      if (node.name.toLowerCase().includes(q)) matches[k]|=1;
-      if (matches[k]) matches[node.parent]|=2;
+      if (node.name.toLowerCase().includes(q)) flags[k]|=HIT;
+      if (flags[k]) flags[node.parent]|=OPEN;
     }
-    const rowOf = (k) => {
-      const nd = nodes[k];
-      return { k, name: nd.name, part: nd.part, async: nd.async, path: nd.path, kids: nd.kids.size ?? nd.kids.length,
-        open: q ? !!(matches[k]&2) : isOpen(nd), context: q ? !(matches[k]&1) : false,
-        self: nd.self, total: nd.dur, n: nd.n, depth:nd.depth };
-    };
-    const pending=[];
-    const push=(list,parent)=>{
-      const rows=(q ? list.filter(k=>matches[k]) : list).map(rowOf).sort(cmp);
-      for (let j=rows.length-1;j>=0;j--) {
-        const r=rows[j];
-        r.parent=parent;r.last=j===rows.length-1;
-        pending.push(r);
+    const ids=[], stack=[], order=(a,b)=>cmp(nodes[a],nodes[b]);
+    let work=0;
+    function* push(parents) {
+      let children=[];
+      for (const p of parents) for (const k of nodes[p].kids.values()) {
+        if (!(++work&8191)) yield;
+        if (!q || flags[k]) children.push(k);
       }
-    };
-    push([...nodes[0].kids.values(), ...roots.flatMap(k=>[...nodes[k].kids.values()])], null);
-    while (pending.length) {
-      const row=pending.pop();
-      out.push(row);
-      if (row.open && row.kids) push([...nodes[row.k].kids.values()],row);
+      if (!children.length) return;
+      if (children.length>1) children=yield* X.rows.sortSteps(children,order);
+      flags[children.at(-1)]|=LAST;
+      for (let j=children.length-1;j>=0;j--) {
+        if (!(++work&8191)) yield;
+        stack.push(children[j]);
+      }
     }
-    return out;
+    yield* push([0,...roots]);
+    while (stack.length) {
+      if (!(++work&8191)) yield;
+      const k=stack.pop(), n=nodes[k];
+      flags[k]|=SHOWN;
+      ids.push(k);
+      if (!q && isOpen(n)) flags[k]|=OPEN;
+      if (!(flags[k]&OPEN)) continue;
+      if (n.kids.length===1) {
+        const child=n.kids[0];
+        flags[child]|=LAST;
+        stack.push(child);
+      } else if (n.kids.size) yield* push([k]);
+    }
+    function row(k) {
+      const n=nodes[k];
+      return {k,name:n.name,part:n.part,async:n.async,path:n.path,kids:n.kids.size ?? n.kids.length,
+        self:n.self,total:n.dur,n:n.n,depth:n.depth,parent:n.parent,open:!!(flags[k]&OPEN),
+        last:!!(flags[k]&LAST),context:q && !(flags[k]&HIT)};
+    }
+    return {ids,nodes,flags,length:ids.length,slice:(a,b)=>ids.slice(a,b).map(row)};
   }
   // The tree's lines beside a row: through for each ancestor with more below it, and into the row itself; then the
   // arrow that opens or shuts it, but while finding, when the tree is open just to the paths found.
-  function guide(r, T, finding, maxDepth) {
+  function guide(r, T, finding, maxDepth, {nodes,flags}) {
     // Keep the most recent branches and the toggle visible at any depth.
-    const d = Math.min(maxDepth,r.depth), skip=r.depth-d;
+    const d = Math.min(maxDepth,r.depth);
     const w = d * INDENT + 14, h = 30, m = h / 2, open = r.kids && r.open;
     let p = '';
-    for (let a=r.parent;a?.depth>skip;a=a.parent) if (!a.last) p += `M${(a.depth - skip - 1) * INDENT + 7.5} 0V${h}`;
+    for (let k=r.parent,depth=d-1;depth>0;depth--,k=nodes[k].parent)
+      if (!(flags[k]&LAST)) p += `M${(depth-1) * INDENT + 7.5} 0V${h}`;
     if (d > 0) {
       const x = (d - 1) * INDENT + 7.5;
       p += `M${x} 0V${r.last ? m : h}M${x} ${m}H${x + 6}`;
@@ -175,60 +190,72 @@
 
   // Selecting a recording changes two columns, usually without changing
   // row order. Keep the sorted rows and widths independent of that selection.
-  let tableCache=null;
-  function tableData(tree,base,q,sortKey,mine) {
-    const key=JSON.stringify([base,tree,q,sortKey,S.sort.dir,VALUE[sortKey]?null:S.sel,
+  let tableCache=null,prepared=null;
+  function* tableData(tree,base,q,sortKey,mine) {
+    const key=JSON.stringify([base,!!tree,q,sortKey,S.sort.dir,VALUE[sortKey]?null:S.sel,
       tree && S.treeLevel,tree && [...S.treeOpen]]);
     if (tableCache?.key===key) return tableCache;
     const cmp=compare(sortKey,mine);
-    let rows,found=0;
+    let rows;
     if (tree) {
-      treeCache=X.profile.tree();
-      rows=treeRows(treeCache,cmp,q);
+      rows=yield* treeRows(tree,cmp,q);
     } else {
-      const names=X.profile.names();
-      found=names.length;
-      rows=q ? names.filter(r=>r.name.toLowerCase().includes(q)) : names.slice();
+      const names=yield* X.profile.nameSteps();
+      rows=[];
+      for (let i=0;i<names.length;i++) {
+        if (i && !(i&8191)) yield;
+        if (!q || names[i].name.toLowerCase().includes(q)) rows.push(names[i]);
+      }
     }
-    const visible=tree && (q || S.treeLevel!==Infinity || S.treeOpen.size) ? new Set() : null;
     let maxSelf=1e-9, maxTotal=1e-9, nameWidth=220, matched=0;
     let n=0, callers=0, callees=0;
-    for (const r of rows) {
-      if (visible) visible.add(r.path);
-      if (!r.context) matched++;
-      maxSelf=Math.max(maxSelf,r.self);maxTotal=Math.max(maxTotal,r.total);
+    for (let i=0;i<rows.length;i++) {
+      if (i && !(i&16383)) yield;
+      const k=tree && rows.ids[i], r=tree ? tree.nodes[k] : rows[i];
+      if (!tree || !q || (rows.flags[k]&HIT)) matched++;
+      maxSelf=Math.max(maxSelf,r.self);maxTotal=Math.max(maxTotal,tree?r.dur:r.total);
       n=Math.max(n,r.n);
       if (!tree) {callers=Math.max(callers,r.callers);callees=Math.max(callees,r.callees);}
       nameWidth=Math.max(nameWidth,Math.min(440,36+Math.min(400,r.name.length*7)+(tree?Math.min(r.depth,14)*12:0)));
     }
     const counts=(tree ? [n] : [n,callers,callees]).map(value=>Math.max(84,X.fmtInt(value).length*8+28));
-    if (!tree) rows=X.rows.ordered(rows,cmp);
-    return tableCache={key,rows,found,matched,visible,maxSelf,maxTotal,nameWidth,counts};
+    if (!tree) rows=yield* X.rows.orderedSteps(rows,cmp,0,100);
+    return tableCache={key,rows,matched,maxSelf,maxTotal,nameWidth,counts};
   }
   let drawRows = null;
-  function* profileSteps() {
-    if (!S.tableTree) return yield* X.profile.nameSteps();
-    yield* X.profile.treeSteps();
-    if (S.sel!==null) yield* X.profile.treeSteps(S.sel);
+  const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.sel,S.sort.key,S.sort.dir,
+    S.spansQuery.trim().toLowerCase(),S.tableTree && S.treeLevel,S.tableTree && [...S.treeOpen]]);
+  function* profileSteps(key) {
+    if (prepared?.key===key) return;
+    const q=S.spansQuery.trim().toLowerCase();
+    const tree=S.tableTree ? yield* X.profile.treeSteps() : null;
+    const mine=yield* ownTimes(S.sel,tree);
+    const sortKey=(S.sel===null && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
+    const table=yield* tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
+    let maxOneSelf=1e-9,maxOneTotal=1e-9,work=0;
+    if (mine) for (const [k,v] of mine) {
+      if (!(++work&8191)) yield;
+      if (tree ? !(table.rows.flags[v.id]&SHOWN) : q && !k.toLowerCase().includes(q)) continue;
+      maxOneSelf=Math.max(maxOneSelf,v.self); maxOneTotal=Math.max(maxOneTotal,v.total);
+    }
+    prepared={...table,key,tree,q,sortKey,mine,maxOneSelf,maxOneTotal};
   }
   function render() {
-    if (S.view !== 'spans' || X.viewLoader.busy) return;
+    if (S.view!=='spans') return;
+    if (X.viewLoader.busy || prepared?.key!==sourceKey()) X.viewLoader.refresh();
+    if (X.viewLoader.busy) return;
     root.style.top = `${X.contentTop()}px`;
-    // Line the search up with the full row of view/mode buttons, including when that row wraps.
-    root.style.setProperty('--spans-find-width', `${$('controls').querySelector('.row').getBoundingClientRect().width}px`);
-    const tree = S.tableTree, q = (S.spansQuery || '').trim().toLowerCase();
+    const {tree,q,sortKey,mine,maxOneSelf,maxOneTotal,rows,matched,maxSelf,maxTotal,nameWidth,counts}=prepared;
     // Narrow, the part's name goes: its colour stays beside the span's.
     const compact = root.clientWidth < (S.sel !== null ? 1260 : 980);
-    const key = `${tree}|${X.viewKey()}|${S.sel}|${S.sort.key}|${S.sort.dir}|${S.name}|${S.namePath}|${X.T.scheme}|${compact}|${root.clientWidth}|${X.layout.version}|${X.chunksLoaded()}|${tree ? `${S.treeLevel}|${[...S.treeOpen].join()}` : ''}|${q}`;
-    if (key === lastKey) return;
+    const key=JSON.stringify([prepared.key,S.name,S.namePath,X.T.scheme,compact,root.clientWidth,root.clientHeight]);
+    if (key === lastKey) {
+      if (q) X.find.result('spans',matched);
+      return;
+    }
     lastKey = key;
     const scrollTop = root.scrollTop;
     const one = S.sel !== null, {units,groups,totalMs} = X.unitsInView(true), T = X.T;
-
-    const mine=ownTimes(S.sel,tree);
-    const sortKey=(!one && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
-    const {rows,found,matched,visible,maxSelf,maxTotal,nameWidth,counts}=
-      tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
 
     const marks = !tree && groups.size > 1;
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${sortKey === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${sortKey === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
@@ -241,20 +268,15 @@
       return X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side], X.groupName(g));
     }).join('')}</span>` : '');
     const u1 = one ? data.units[S.sel] : null;
-    let maxOneSelf=1e-9,maxOneTotal=1e-9;
-    if (mine) for (const [k,v] of mine) {
-      if (tree ? visible && !visible.has(k) : q && !k.toLowerCase().includes(q)) continue;
-      maxOneSelf=Math.max(maxOneSelf,v.self); maxOneTotal=Math.max(maxOneTotal,v.total);
-    }
     const oneTime = (v, max) => (v === null ? '<td class="num time mine"><span class="v">–</span><span class="meter"></span></td>'
       : `<td class="num time mine" title="${X.fmtPct(u1.ms ? v / u1.ms : 0)} of ${esc(u1.l)}"><span class="v">${X.fmtUs(v)}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`);
     const swatch = (r) => (r.async
       ? `<i class="async${r.mixed ? ' mixed' : ''}" style="--swatch:${r.part >= 0 ? T.cols[r.part] : T.line};border-color:var(--swatch)" title="${r.mixed ? `${X.fmtInt(r.flowN)} of ${X.fmtInt(r.n)} occurrences in separate logical flows` : 'In a separate logical flow'}"></i>`
       : `<i style="background:${r.part >= 0 ? T.cols[r.part] : T.unowned}"></i>`);
     // The selected unit's own name and time are in its chip already.
-    const scope = `<input class="spans-find" data-find type="search" autocomplete="off" spellcheck="false" placeholder="Find a span" aria-label="Find a span" value="${esc(S.spansQuery || '')}">`
-      + `<div class="spans-summary"><span title="${esc(`${X.fmtTotal(totalMs)} total ${X.UNIT} time`)}">${esc(X.nUnits(units.length))}</span>`
-      + (q ? `<span class="found">${tree ? `${X.fmtInt(matched)} ${matched === 1 ? 'path' : 'paths'}` : `${X.fmtInt(matched)} of ${X.fmtInt(found)} names`}</span>` : '') + '</div>';
+    $('spans-summary').textContent=X.nUnits(units.length);
+    $('spans-summary').title=X.fmtTotal(totalMs)+' total '+X.UNIT+' time';
+    X.find.result('spans',matched);
     // In the tree, the waterfall's buttons beside "Span": every node shut, a level less, a level more, every node open.
     const folds = '<span class="tl-folds" role="group" aria-label="Open or shut the tree">'+X.foldButtons()+'</span>';
     const head = (tree ? th('name', 'Span').replace('</th>', `${folds}</th>`) : th('name', 'Span'))
@@ -274,17 +296,13 @@
       const value=mine?.get(r.path ?? r.name);
       return `<tr data-name="${esc(r.name)}"${tree ? ` data-path="${esc(r.path)}"` : ''}${S.name !== r.name ? (r.context ? ' class="context"' : '')
         : !tree || !S.namePath || S.namePath === r.path ? ' class="here"' : ' class="on"'}>`
-        + `<td class="name">${tree ? `<div class="cell">${guide(r, T, !!q, maxDepth)}` : ''}${swatch(r)}<span class="nm" title="${esc(r.name)}${r.part >= 0 ? ' · '+esc(data.columns[r.part].label) : ''}">${X.highlightMatch(r.name,q)}</span>${glyphs(r)}${tree ? '</div>' : ''}</td>`
+        + `<td class="name">${tree ? `<div class="cell">${guide(r, T, !!q, maxDepth,rows)}` : ''}${swatch(r)}<span class="nm" title="${esc(r.name)}${r.part >= 0 ? ' · '+esc(data.columns[r.part].label) : ''}">${X.highlightMatch(r.name,q)}</span>${glyphs(r)}${tree ? '</div>' : ''}</td>`
         + `<td class="part"${(r.partList || []).length > 1 ? ` title="${esc(r.partList.map((p) => data.columns[p].label).join(', '))}"` : ''}>${esc((r.partList || (r.part >= 0 ? [r.part] : [])).map((p) => data.columns[p].label).join(', '))}</td>`
         + `${time(r.self, maxSelf)}${time(r.total, maxTotal)}<td class="num count">${X.fmtInt(r.n)}</td>`
         + (tree ? '' : `<td class="num count">${X.fmtInt(r.callers)}</td><td class="num count">${X.fmtInt(r.callees)}</td>`)
         + `${one ? oneTime(value?.self ?? null, maxOneSelf) + oneTime(value?.total ?? null, maxOneTotal) : ''}<td class="table-fill" aria-hidden="true"></td></tr>`;
     };
-    // Typing in the filter goes on in the new one.
-    const typing = document.activeElement && document.activeElement.matches('[data-find]') ? document.activeElement.selectionStart : null;
-    body.innerHTML = `<div class="spans-wrap"><div class="spans-scope table-scope">${scope}</div>${table}`
-      + (q && !rows.length ? `<p class="spans-none">No span is called anything with “${esc(S.spansQuery.trim())}” in it.</p>` : '') + '</div>';
-    if (typing !== null) { const f = body.querySelector('[data-find]'); f.focus(); f.setSelectionRange(typing, typing); }
+    body.innerHTML = table + (q && !rows.length ? '<p class="spans-none">No matching spans</p>' : '');
     root.scrollTop = scrollTop;
     const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?6:8)+(one?2:0)-(compact?1:0);
     const header=body.querySelector('thead').offsetHeight;
@@ -308,12 +326,12 @@
 
   let recording=X.layout;
   X.on('layout',()=>{
-    treeCache=selected=tableCache=drawRows=null;
+    selected=prepared=tableCache=drawRows=null;
     if (recording!==X.layout) {
       recording=X.layout;
       S.treeOpen.clear();
       S.namePath=null;
     }
   });
-  X.spans = { init, render, pick, profileSteps, invalidate() { lastKey = null; } };
+  X.spans = { init, render, pick, profileSteps, sourceKey, invalidate() { lastKey = null; } };
 })();

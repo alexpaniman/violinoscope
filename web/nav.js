@@ -180,6 +180,18 @@
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
   };
+  // Both time views share the same recorded clock. A search jump moves
+  // the window just like a double click, without picking the occurrence.
+  X.nav.showSpan = (unit,row,reveal=false) => {
+    const nav=model();
+    if (!nav.pos.has(unit)) return;
+    const raw=X.recordedSpans(unit);
+    if (row<0 || (raw ? row>=raw.flat.length/5 : row!==0)) return;
+    const start=nav.start[unit]+(raw ? raw.flat[row*5+2]/1000 : 0);
+    const duration=raw ? raw.flat[row*5+3]/1000 : data.units[unit].ms;
+    const pad=Math.max(duration*.05,1e-3);
+    X.nav.set(start-pad,start+duration+pad,{animate:true,push:true,focus:{unit,row,reveal}});
+  };
   X.nav.fitAll = () => move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
     if (!['unit', 'wall'].includes(mode) || X.meta.sampled_cpu) return;

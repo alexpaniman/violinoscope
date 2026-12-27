@@ -33,7 +33,7 @@ Each top-level projection is an independent analysis with the same rules and no 
 | Branch × | Delete all configured children, including hidden ones. |
 | Layout's clear icon | Keep only the expanded unit root. |
 
-Reordering, aliases, collapse and hiding do not change allocation. A highlighted ring around **+** indicates hidden contributors. Use **+ → Hidden** to see them. Zero-valued selections remain available to inspect or delete. Undo and redo restore exact snapshots, including what-if factors. Deleted nodes cannot pass factors to newly created nodes. Switching to another layout starts a new edit history. Setup has a separate history for changes to path rules.
+Reordering, aliases, collapse and hiding do not change allocation. A highlighted ring around **+** indicates hidden contributors. Use **+ → Hidden** to see them. Zero-valued selections remain available to inspect or delete. Undo and redo follow the order of layout, what-if and path edits across all views. Deleted nodes cannot pass factors to newly created nodes. Switching layouts clears the previous layout's history. Path edits belong to the whole report and remain undoable.
 
 **Rest of P** is P minus all configured children, including hidden ones. Every span node has one, initially hidden. It can only be hidden or revealed; groups have none. It never claims time or highlights +.
 

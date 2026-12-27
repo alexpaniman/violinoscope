@@ -17,10 +17,6 @@
   let lastSummary, timeline;
   function init() {
     const roles=Object.entries(X.report.roles);
-    $('dataset-key').innerHTML=roles.map(([role,label])=>{
-      const color=role==='left' || role==='right' ? 'var(--'+role+')' : 'currentColor';
-      return '<span>'+X.glyph(role,color)+esc(label)+'</span>';
-    }).join('');
     for (const {id,units} of X.report.groups()) {
       const row=document.createElement('div'), name=X.groupName(id);
       row.className='dataset-role';
@@ -42,7 +38,7 @@
   function render() {
     const {counts}=X.unitsInView(true), active=[];
     const comparing=S.tab==='profile' && S.prof==='compare';
-    $('dataset-scope').hidden=!comparing;
+    $('dataset-scope').hidden=!comparing || !rows.some(r=>!['left','right','off'].includes(S.side[r.id]));
     if (timeline!==S.timeline) {
       timeline=S.timeline;
       for (const r of rows) r.titles=r.runs.map(X.runTitle).join('\n');

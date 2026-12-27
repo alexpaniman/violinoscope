@@ -120,13 +120,16 @@
         rgb.set(fill,packed);
       }
       pixels[x]=packed;
-      if (style.dim!=null && node.name!==style.dim) image.data[x*4+3]=77;
+      if (dimmed(node,style)) image.data[x*4+3]=77;
     }
     c.putImageData(image,0,0);
     ctx.save();ctx.imageSmoothingEnabled=false;
     ctx.drawImage(canvas,edges.css(0),y,width/edges.density,h);
     ctx.restore();
     return wide;
+  }
+  function dimmed(node,style) {
+    return style.search ? !node.name?.toLowerCase().includes(style.search) : style.dim!=null && node.name!==style.dim;
   }
   function rows(ctx,chart,{d0,d1,xL,xR,y0,top,bottom},style,T) {
     const rowHeight=style.rowHeight || ROWH, edges=frameEdges(ctx);
@@ -159,7 +162,7 @@
         const node = rc.node, color = style.color(node,T);
         // Asynchronous spans hollow, as in the flame chart.
         const hollow = node.async && bw >= 4, fill = hollow ? shade(T,color) : color;
-        ctx.globalAlpha = style.dim != null && node.name !== style.dim ? 0.3 : 1;
+        ctx.globalAlpha = dimmed(node,style) ? 0.3 : 1;
         edges.add(depth,x0,x1,y,rowHeight-1);
         if (strip) {
           const start=Math.max(rc.x0,d0), end=Math.min(rc.x1,d1);
@@ -175,7 +178,7 @@
           ctx.fillRect(edges.css(x0),y,Math.max(1,x1-x0)/edges.density,rowHeight-1);
         }
         if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), rowHeight - 2.2); }
-        if (node.name===style.selected && bw>=3) {
+        if ((rc===style.found || node.name===style.selected) && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
           ctx.strokeRect(sx+.75,y+.75,bw-1.5,rowHeight-2.5);
         }

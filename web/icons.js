@@ -18,6 +18,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 (function () {
   const shapes = {
+    "search": '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
     "undo": '<path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12h-2"/>',
     "redo": '<path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0 0 12h2"/>',
     "circle-help": '<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.7 2.5c-1.1.7-1.7 1-1.7 2.2M12 17h.01"/>',

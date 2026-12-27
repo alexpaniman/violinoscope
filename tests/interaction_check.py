@@ -228,10 +228,10 @@ async def random_workflow(page, seed, steps=60):
             elif action == 'search':
                 if tab == 'violins':
                     await page.click('[data-phase-view=table]')
-                field = page.locator('input.spans-find:visible')
-                if await field.count():
-                    await field.fill(rng.choice(['Stage','unknown','']))
-                    await field.press('Escape')
+                await page.click('#find-open')
+                field = page.locator('#find-input')
+                await field.fill(rng.choice(['Stage','unknown','']))
+                await field.press('Escape')
             else:
                 selectors = dict(violins='[data-phase-view]', timeline='[data-tl]',
                                  spans='[data-tree]', profile='[data-prof]')

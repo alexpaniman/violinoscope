@@ -241,7 +241,10 @@ async def main():
             }""")
             await page.keyboard.press('Escape')
             await page.click('#comparison-presets')
-            assert await page.locator('#dataset-key span').count()==6
+            assert not await page.locator('#dataset-key').count()
+            options=page.locator('#dataset-roles [role=radiogroup]').first.get_by_role('radio')
+            assert await options.count()==6
+            assert await options.evaluate_all('els=>els.every(e=>e.ariaLabel && e.ariaLabel===e.parentElement.title)')
             assert await page.locator('#dataset-menu').evaluate('el=>el.scrollWidth===el.clientWidth')
             await page.keyboard.press('Escape')
             await page.click('#v-start-main')

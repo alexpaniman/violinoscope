@@ -260,7 +260,7 @@ async def main():
             for view in ('profile', 'timeline'):
                 await page.evaluate('''view => {
                   flowLabels=[];TX.S.sel=0;TX.go(view,view==='profile'?'flame':'chart');
-                  TX.flame.selectionChanged();if(view==='timeline')TX.flame.zoomToSpan(0,0);
+                  TX.flame.selectionChanged();if(view==='timeline')TX.nav.showSpan(0,0);
                 }''', view)
                 await page.wait_for_timeout(600)
                 labels = await page.evaluate('flowLabels')
