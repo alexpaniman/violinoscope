@@ -104,6 +104,22 @@ probe.arm=([type,settleOn,label])=>{
       if (!event.isTrusted) return;
       window.removeEventListener(type,start,true);
       const at=probe.start(event);
+      if (settleOn==='find') {
+        const search=document.querySelector('#find');
+        let previous=at,gap=0,frames=0,first;
+        function measure() {
+          const now=performance.now();
+          gap=Math.max(gap,now-previous);
+          previous=now;
+          if (++frames===2) first=now-at;
+          if (frames>=2 && search.getAttribute('aria-busy')==='false') {
+            clearTimeout(timer);
+            resolve({first,full:now-at,gap});
+          } else requestAnimationFrame(measure);
+        }
+        requestAnimationFrame(measure);
+        return;
+      }
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
         const first=performance.now()-at;
         if (!settleOn) { clearTimeout(timer); resolve({first}); return; }
@@ -179,7 +195,7 @@ async def exercise(page, args, after_edit=None):
               'filterDuration': 'dots', 'clearDuration': 'dots', 'setWhatIf': 'dots', 'undoWhatIf': 'dots',
               'openSetup': 'setup', 'renameSetup': 'setup',
               'applyFilter': 'setup', 'openProfile': 'view', 'colorThrough': 'view', 'openComparison': 'view',
-              'openTimeline': 'view', 'openSpans': 'view', 'openDuration': 'duration'}
+              'openTimeline': 'view', 'openSpans': 'view', 'openPhaseTable': 'view', 'openDuration': 'duration'}
 
     async def perform(label, event, action, *params):
         await page.evaluate('args=>probe.arm(args)', [event, settle.get(label), label])
@@ -188,9 +204,25 @@ async def exercise(page, args, after_edit=None):
         measurements[label].append(round(elapsed['first'], 2))
         if 'full' in elapsed:
             measurements[label+'Full'].append(round(elapsed['full'], 2))
+        if 'gap' in elapsed:
+            measurements[label+'MaxFrameGap'].append(round(elapsed['gap'], 2))
 
     async def click(label, selector):
         await perform(label, 'click', page.locator(selector).first.click)
+
+    async def find(view):
+        if not args.find:
+            return
+        label = 'find' + view
+        settle[label] = 'find'
+        await page.keyboard.press('/')
+        field = page.locator('#find-input')
+        await field.wait_for()
+        await perform(label, 'input', field.fill, args.find)
+        count = page.locator('#find-count')
+        assert await count.is_visible() and (await count.text_content()).strip() not in ('', '…')
+        await field.press('Escape')
+        await page.wait_for_function('!TX.viewLoader.busy && !TX.setup.preparing')
 
     async def wheel(label, dx, dy, zoom=False):
         # Chromium scales injected wheel deltas back to CSS pixels. Keep
@@ -361,7 +393,14 @@ async def exercise(page, args, after_edit=None):
         assert await page.evaluate('TX.S.range===null')
         await page.keyboard.press('Escape')
 
+    if args.find:
+        await find('Phases')
+        await click('openPhaseTable', '[data-phase-view=table]')
+        await find('PhaseTable')
+        await page.click('[data-phase-view=violins]')
+        await page.wait_for_function('!TX.viewLoader.busy')
     await click('openTimeline', '[data-tab=timeline]')
+    await find('Timeline')
     await page.evaluate("probe.mark('fitTimeline')")
     await page.keyboard.press('f')
     await page.wait_for_timeout(350)
@@ -387,6 +426,7 @@ async def exercise(page, args, after_edit=None):
         await click('clearTimelineUnit', 'button[data-clear][aria-label="Clear the selection"]')
         assert await page.evaluate('TX.S.sel===null && TX.S.name===null')
     await click('openWaterfall', '[data-tl=waterfall]')
+    await find('Waterfall')
     if args.extended:
         # A branch fold and a change to the whole depth limit use
         # different row indexes. Exercise both before a scroll burst.
@@ -414,6 +454,7 @@ async def exercise(page, args, after_edit=None):
     assert 0 < await page.locator('.tl-row').count() < 100
 
     await click('openProfile', '[data-tab=profile]')
+    await find('Profile')
     if args.stress:
         await page.locator('#timeline-order summary').click()
         await click('colorThrough', '[data-slab-color=through]')
@@ -435,9 +476,15 @@ async def exercise(page, args, after_edit=None):
     await wheel('scrollSpans', 0, 84)
     assert await page.evaluate("document.querySelector('#spans').scrollTop > 0")
     assert 0 < await page.locator('#spans tr[data-name]').count() < 100
+    if args.find:
+        await find('Spans')
+        await page.click('[data-tree=true]')
+        await page.wait_for_function('!TX.viewLoader.busy')
+        await find('SpansTree')
 
     await click('openSetup', '#open-setup')
     assert await page.evaluate("TX.S.view==='setup'")
+    await find('Setup')
     if args.extended or args.stress:
         await click('showAllSetupPaths', '#setup-expand')
     label = '.setup-path-row:not(.root,.picked) .setup-path-label'
@@ -566,6 +613,7 @@ async def main():
     parser.add_argument('--continuous', action='store_true', help='Send consecutive wheel inputs without waiting for paint')
     parser.add_argument('--density', type=float, default=1, help='Device pixels per CSS pixel')
     parser.add_argument('--query', action='append', help='Search in the root picker, repeat to cycle or pass empty to omit')
+    parser.add_argument('--find', type=str.strip, help='Time this toolbar search in all charts and tables, including Setup')
     parser.add_argument('--group', metavar='QUERY', help='Select all root picker matches, group them and undo')
     parser.add_argument('--engine', choices=('chromium', 'firefox', 'webkit'), default='chromium',
                         help='Playwright browser. Heap measurements and renderer flags require Chromium.')
@@ -594,7 +642,7 @@ async def main():
     report = dict(engine=args.engine, renderer=args.renderer, density=args.density, stress=args.stress, suggest=args.suggest,
                   startClock='event' if args.engine == 'chromium' else 'capture',
                   continuous=args.continuous, memoryEvery=args.memory_every,
-                  steps=args.steps, edits=args.edits, query=args.query, group=args.group,
+                  steps=args.steps, edits=args.edits, query=args.query, group=args.group, find=args.find,
                   repeatPath=args.repeat_path, extended=args.extended,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
     if args.output:

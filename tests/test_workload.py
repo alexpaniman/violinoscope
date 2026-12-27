@@ -49,6 +49,14 @@ class Workloads(unittest.TestCase):
         self.assertIn('webgl to 2d', result.stdout)
         self.assertIn('-3.0', result.stdout)
 
+    def test_find_queries_must_match(self):
+        old = copy.deepcopy(self.data)
+        self.data['find'] = None
+        self.assertEqual(self.run_check(before=old).returncode, 0)
+        self.data['find'] = 'Function'
+        old['find'] = 'Function 304'
+        self.assertIn('differ in find', self.run_check(before=old).stderr)
+
     def test_mismatched_results_and_limits_do_not_pass(self):
         old = copy.deepcopy(self.data)
         for run in old['runs']:

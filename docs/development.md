@@ -13,7 +13,9 @@ Jump to the [measurements](#interactive-results), [sustained scrolling and zoom]
 | Preserve the source | `model.js` treats the recording summary as read-only. Editable presets belong to `report.js`. For an offline copy, `download.js` reuses the recorded units and writes new metadata for the current view and applied rules. |
 | Read a recording | `chunk-codec.js` decodes portable data and transfers typed rows from a worker when available. `recording.js` owns the original chunks. The unit field `k` gives the chunk number, starting at zero with no gaps. `flows.js` checks that parents precede children and calculates flow boundaries, clipped clocks and self time. Timeline always uses the original calls. |
 | Match paths | `path-matching.js` resolves rules keyed by input and original path. `alignment-review.js` projects distinct paths for the preview. `alignment.js` applies the same rules to individual calls and publishes the index and measurements together. Chart roles and duration filters never affect either projection. |
-| Edit the shared tree | `setup-model.js` translates edits to original-path rules. `setup-tree.js` owns traversal, grouping and merge suggestions. `setup-table.js` mounts the visible rows and columns. `setup-paths.js` handles gestures. `setup.js` owns undo, redo, cancellation and pending navigation or downloads. |
+| Edit the shared tree | `setup-model.js` translates edits to original-path rules. `setup-tree.js` owns traversal, grouping and merge suggestions. `setup-table.js` mounts the visible rows and columns. `setup-paths.js` handles gestures. `setup.js` stages updates and handles cancellation and pending navigation or downloads. |
+| Restore edits | `history.js` orders undo and redo across the report. Layout snapshots belong to the active preset. Setup snapshots belong to the report. A failed path update restores only its path history. |
+| Find in a view | `find.js` shares a toolbar across views. Each table owns its filtering. Graph searches count matches by block and rescan one block per jump. Timeline searches the recorded name dictionaries. The Spans tree retains the display order as node IDs with one byte of flags per node. Only the visible window needs row objects. |
 | Index time | `trace-index.js` interns parent and name pairs. Routes distinguish flow boundaries on the same path. `patterns.js` resolves the active calls over each half-open interval. A nested stack needs only its deepest route. `overlap.js` stores ranges for large sets of concurrent calls. Main and projection clocks share boundaries inside the unit. |
 | Edit and measure | `tree-model.js` owns the saved tree, edits and selector priorities. `measurements.js` assigns intervals and counts independently of visibility, filters and display order. A zero-duration observation is present. A missing selector is unavailable. `layout.js` publishes measurements, manages history and invalidates dependent caches. |
 | Choose spans | `edit.js` handles existing violin controls. `picker.js` owns the add dialog and pending selection. `picker-table.js` and `picker-plot.js` render just the visible rows or bars. `picker-scope.js` builds the available paths for an edit. `containment.js` indexes name relationships once per recording, including recursive groups. |
@@ -42,6 +44,8 @@ For the browser checks, install Playwright and its Chromium build in a developme
 python3 tests/run_browser.py
 python3 tests/run_browser.py setup picker controls
 python3 tests/setup_check.py --engine webkit
+python3 tests/toolbar_check.py --engine webkit
+python3 tests/violin_modes_check.py --engine webkit
 ```
 
 `tools/with-browser.sh` can read machine-specific browser paths from the ignored `tools/browser.env`. To refresh a report after changing `web/`, use either its output directory or its portable HTML. The latter requires an explicit destination. Both preserve recording data and layout.
@@ -91,6 +95,8 @@ python3 tests/zoom_bench.py out-stacks/index.html --repeat 3 --view flame --roun
   --renderer swiftshader --output out-stacks/zoom.json
 ```
 
+To measure the shared toolbar in every pane, add `--find` with a query. The timer starts at the trusted input event. Each `find…` measurement ends at the second animation frame. Its `Full` measurement waits for the result count, including any typing delay. `MaxFrameGap` records the longest interval between frames during that search, including the delay to its first frame. The regression checker requires the same search term in both runs.
+
 ### Check another browser
 
 Both `tools/check_report.py` and `tests/workload_bench.py` accept `--engine chromium`, `--engine webkit` or `--engine firefox` with the corresponding Playwright browser installed. For a functional check of local decoding, native scrolling, selection and editing, try the following.
@@ -121,9 +127,40 @@ The example budgets are in milliseconds. Choose limits for the target device and
 
 ## Interactive results
 
+### Shared search and toolbar
+
+The Million paths fixture has 16,600,367 spans, 51,200 units and 1,142,427 distinct paths. Try a broad search that matches over a million paths. Regenerate the fixture after editing the viewer because each report embeds its own copy.
+
+```sh
+python3 tests/large_report.py out-million-paths --stacks 56000 --units 51200
+python3 tests/workload_bench.py out-million-paths/index.html --runs 3 --steps 10 --edits 3 \
+  --extended --stress --query ParseDeclaration --query Allocate --query 'Function 304' \
+  --group a --find Function --renderer canvas --output out-million-paths/search.json
+python3 tools/check_workload.py out-million-paths/search.json
+```
+
+Three fresh Chromium 147.0.7727.15 runs at 1500 × 900, 1×, with the 2D renderer gave the following times in milliseconds. Each search begins after the view opens. The last column is the worst frame gap across all three searches in that view.
+
+| Search | Median first response | Median through count | Largest frame gap |
+| --- | ---: | ---: | ---: |
+| Phases | 33.9 | 33.9 | 23.4 |
+| Phase table | 12.0 | 12.0 | 8.3 |
+| Timeline | 41.5 | 376.5 | 38.9 |
+| Waterfall | 9.3 | 385.4 | 20.1 |
+| Flame graph | 22.3 | 155.9 | 19.6 |
+| Spans list | 12.9 | 12.9 | 12.0 |
+| Spans tree | 14.2 | 166.0 | 16.7 |
+| Setup | 8.9 | 201.6 | 19.7 |
+
+Timeline and Waterfall count recorded occurrences. They store counts for blocks of up to 4,096 calls and revisit one block to jump to a match. The Spans tree holds compact row IDs and flags, then builds cells for the visible rows. The phase table reuses statistics when the query changes. The first visit to that table took a median 309 ms through all measurements.
+
+In the same runs, opening the report took a median 5.71 s. The p95 times for selecting a dot, scrolling Spans, scrolling Setup and zooming Timeline were 14.4, 26.8, 30.4 and 37.7 ms. Adding a violin took a median 27 ms to respond and 617 ms to finish drawing.
+
+**Only shared paths** rebuilds the index and measurements. The median response took 27 ms and completion took 4.16 s. Individual long tasks reached 260 ms during the filter, 113 ms during Timeline zoom and 99 ms when opening the profile. A separate instrumented replay caught a 203 ms pause while indexing paths, including 191 ms of Chromium garbage collection. These pauses remain a limit on consistent frame times with large reports.
+
 ### Shared Setup tree
 
-These are three fresh Chromium 147.0.7727.15 runs per fixture at 1500 × 900, 1×, with the 2D renderer. Use the extended stress command above for Repeat. For [Million paths](#beyond-ten-million-spans) use the Stacks queries and group. Both use 12 steps and three violin additions per run. Times are milliseconds. p95 for a three-sample action is its slowest run.
+This earlier baseline predates the shared toolbar. It used three fresh Chromium 147.0.7727.15 runs per fixture at 1500 × 900, 1×, with the 2D renderer. Use the extended stress command above for Repeat. For [Million paths](#beyond-ten-million-spans) use the Stacks queries and group. Both use 12 steps and three violin additions per run. Times are milliseconds. p95 for a three-sample action is its slowest run.
 
 | Action | Repeat median | Repeat p95 | Million paths median | Million paths p95 |
 | --- | ---: | ---: | ---: | ---: |
