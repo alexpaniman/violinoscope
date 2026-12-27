@@ -78,7 +78,7 @@ For repeatable comparisons, use a [report manifest and persistent preset](docs/r
 
 ## Large recordings
 
-Opening a report indexes all recorded calls. Start with a few phases and add detail where you see a difference. The number of distinct paths affects the first visit to Setup and Flame graph. More units and visible phases increase the cost of drawing dots. [See timings for 10–25 million spans and run the same checks on your traces](docs/development.md#interactive-results).
+Opening a report indexes all recorded calls. Start with a few phases and add detail where you see a difference. The number of distinct paths affects the first visit to Setup and Flame graph. More units and visible phases increase the cost of drawing dots. [See timings for 10–50 million spans and run the same checks on your traces](docs/development.md#interactive-results).
 
 Use `--split-data -o out-report` to write the recording separately. Open `out-report/index.html` and keep its `data/` directory alongside it. Use the default single HTML file when you need to share a portable report.
 

@@ -89,21 +89,26 @@
       dictionary=aliases;
       canRelabel=!filter;
       if (!filter) return;
+      const keep=({from})=>({from,to:from});
       for (const id of plans.keys()) {
         // Explicit mappings override inherited exclusions. Keep their
         // admissions, but leave the actual rename for the name table.
-        const {rules=[],only,subtrees}=spec[id];
-        plans.set(id,only && compile({only,subtrees,rules:rules.map(({from})=>({from,to:from}))},X.UNIT));
+        const {rules=[],admitted,only,subtrees}=spec[id];
+        const selected=admitted ? rules.concat(admitted) : rules;
+        plans.set(id,only && compile({only,subtrees,rules:selected.map(keep)},X.UNIT));
       }
     }
     function retainNames(next) {
-      // The rule arrays are immutable. Reuse the proof of uniqueness
-      // only across a filter edit on the very same rules. Explicit path
-      // lists can introduce new translations and need full projection.
+      // Reuse a proven rename only across a filter edit on the same
+      // immutable rules. An explicit admission can translate ancestors
+      // too. Every component must agree with the shared dictionary.
       if (!dictionary?.size) return;
+      const preserves=({from,to})=>to?.length===from.length &&
+        to.every((name,i)=>name===(dictionary.get(from[i])?.name ?? from[i]));
       for (const id of datasets) {
         const value=next.spec[id];
-        if (value?.rules!==spec[id]?.rules || value?.only && !value.subtrees) return;
+        if (value?.rules!==spec[id]?.rules) return;
+        if (value?.only && value.admitted && !value.admitted.every(preserves)) return;
       }
       next.useDictionary(dictionary,true);
     }

@@ -152,6 +152,23 @@ async def rename_cases(browser, folder, errors):
       await A.apply(structuredClone(limited));
       results.push(JSON.stringify(filtered)===JSON.stringify(current()));
       await A.apply({});
+      // Short allowlists can describe the same filter. Share unchanged
+      // rows only when every admitted destination preserves the rename.
+      const allow=to=>({...shared,A:{...shared.A,only:true,
+        admitted:[{from:['Request','Old'],to}]}});
+      const keepOld=allow(['Request','Old']);
+      await A.apply(shared);
+      await A.apply(keepOld);
+      const listed=current();
+      results.push(listed[0].map(row=>row[0]).join(',')==='Request,Old,Shared',
+        raws.every((rows,i)=>(rows===TX.rawSpans(i).flat)===(TX.data.units[i].ds!=='A')));
+      await A.apply(structuredClone(keepOld));
+      results.push(JSON.stringify(listed)===JSON.stringify(current()));
+      await A.apply({});
+      await A.apply(shared);
+      await A.apply(allow(['Request','New parent','Old']));
+      results.push(TX.layout.hasName('New parent'),TX.layout.hasName('Shared'));
+      await A.apply({});
       // Changing only one dataset splits a path. Merging with another name
       // also needs different IDs. Neither can use a dictionary substitution.
       await A.apply(rename('One side',['A']));

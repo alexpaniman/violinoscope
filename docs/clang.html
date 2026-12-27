@@ -3879,21 +3879,26 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       dictionary=aliases;
       canRelabel=!filter;
       if (!filter) return;
+      const keep=({from})=>({from,to:from});
       for (const id of plans.keys()) {
         // Explicit mappings override inherited exclusions. Keep their
         // admissions, but leave the actual rename for the name table.
-        const {rules=[],only,subtrees}=spec[id];
-        plans.set(id,only && compile({only,subtrees,rules:rules.map(({from})=>({from,to:from}))},X.UNIT));
+        const {rules=[],admitted,only,subtrees}=spec[id];
+        const selected=admitted ? rules.concat(admitted) : rules;
+        plans.set(id,only && compile({only,subtrees,rules:selected.map(keep)},X.UNIT));
       }
     }
     function retainNames(next) {
-      // The rule arrays are immutable. Reuse the proof of uniqueness
-      // only across a filter edit on the very same rules. Explicit path
-      // lists can introduce new translations and need full projection.
+      // Reuse a proven rename only across a filter edit on the same
+      // immutable rules. An explicit admission can translate ancestors
+      // too. Every component must agree with the shared dictionary.
       if (!dictionary?.size) return;
+      const preserves=({from,to})=>to?.length===from.length &&
+        to.every((name,i)=>name===(dictionary.get(from[i])?.name ?? from[i]));
       for (const id of datasets) {
         const value=next.spec[id];
-        if (value?.rules!==spec[id]?.rules || value?.only && !value.subtrees) return;
+        if (value?.rules!==spec[id]?.rules) return;
+        if (value?.only && value.admitted && !value.admitted.every(preserves)) return;
       }
       next.useDictionary(dictionary,true);
     }
@@ -16063,7 +16068,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 (function () {
   'use strict';
   const X=window.TX;
-  const counts=[], trees=new Map(), toggled=new Map();
+  const heights=[], counts=[], trees=new Map(), toggled=new Map();
   let level=Infinity;
 
   function depths({flat,flow}) {
@@ -16133,12 +16138,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     trees.set(i,t);
     return t;
   }
-  // A level button needs the number of visible rows, not their identities.
-  // Cache a cumulative count at each depth only on the first depth change.
-  function byLevel(i) {
-    if (counts[i]) return counts[i];
+  // The first collapse can leave most trees fully visible. Their recorded
+  // height is sufficient until a level actually hides some of their rows.
+  function height(i) {
+    if (heights[i]!==undefined) return heights[i];
     const raw=X.recordedSpans(i);
-    if (!raw) return null;
+    if (!raw) return 0;
+    return heights[i]=raw.flow.asyncRows.length ? byLevel(i,raw).length-1 : raw.flow.mainDepth;
+  }
+  function byLevel(i,raw) {
+    if (counts[i]) return counts[i];
+    raw ||= X.recordedSpans(i);
     const depth=trees.get(i)?.depth || depths(raw);
     // Flow depths restart at each asynchronous root. Its rows may add
     // levels beyond the deepest main call in the recorded waterfall.
@@ -16155,7 +16165,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     else if (action==='all') level=Infinity;
     else {
       let deepest=0;
-      for (const i of units) deepest=Math.max(deepest,(byLevel(i)?.length || 1)-1);
+      for (const i of units) deepest=Math.max(deepest,height(i));
       const current=Math.min(deepest,level);
       level=action==='less' ? Math.max(0,current-1) : current+1>=deepest ? Infinity : current+1;
     }
@@ -16251,8 +16261,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       let count;
       if (toggled.has(i)) count=collect(i,toggled.get(i)).length;
       else if (through===0) count=1;
-      else if (through===Infinity) count=X.spanCount(i) || 1;
-      else count=byLevel(i)?.[through] ?? (X.spanCount(i) || 1);
+      else if (through===Infinity || through>=height(i)) count=X.spanCount(i) || 1;
+      else count=byLevel(i)[through];
       offsets[k+1]=offsets[k]+count;
     }
     function rowsOf(i) {

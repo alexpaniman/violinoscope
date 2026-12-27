@@ -524,6 +524,69 @@ The three ordinary Million paths runs had no main-thread task reaching 50 ms dur
 
 Tracing affects timing. These small samples show how a pause can arise even when the viewer yields between batches. They cannot establish its frequency. The longest interactive task in the three standard Million paths replays lasted 82 ms while adding a violin. This excludes the scripted 77-column fixture. See [capacity planning](#capacity-planning).
 
+### Fifty million spans
+
+The 515 MiB portable fixture repeats the Clang example 61 times. Its
+50,245,151 spans cover 50,752 units but only 884 distinct paths. Use
+Million paths as well to exercise the costs of many different names.
+
+```sh
+python3 tests/large_report.py out-fifty --copies 61
+python3 tests/workload_bench.py out-fifty/index.html --runs 3 --steps 12 \
+  --extended --stress --find Parse --group Class --duration-cycles 2 --display-cycles 1 \
+  --edits 3 --query ParseDeclaration --query ParseClass --query OptFunction \
+  --output out-fifty/actions.json
+python3 tests/workload_bench.py out-fifty/index.html --runs 3 --steps 24 \
+  --extended --stress --find Parse --group Class --continuous --edits 1 \
+  --query ParseDeclaration --output out-fifty/continuous.json
+```
+
+Chromium 147.0.7727.15 used Canvas 2D. Each discrete action starts at
+the input event. Completion includes the asynchronous work for that view.
+With three observations p95 is the slowest run.
+
+| Action | Samples | Median ms | p95 ms |
+| --- | ---: | ---: | ---: |
+| Open the complete page | 3 | 12,520 | 12,568 |
+| Select a dot | 36 | 14.3 | 14.7 |
+| Zoom violins | 36 | 23.4 | 33.0 |
+| Switch violin display, complete | 36 | 156 | 454 |
+| Open the flame picker, complete | 9 | 32.3 | 62.7 |
+| Add a violin, first response | 9 | 26.9 | 28.5 |
+| Add a violin, complete | 9 | 614 | 956 |
+| Apply a duration range, complete | 3 | 448 | 456 |
+| Zoom Timeline | 36 | 33.0 | 42.9 |
+| Scroll Waterfall | 36 | 22.4 | 22.9 |
+| Collapse one level | 3 | 16.2 | 17.3 |
+| Scroll Spans | 36 | 25.5 | 31.1 |
+| Open Setup, complete | 3 | 40.7 | 44.8 |
+| Apply Setup rename, complete | 3 | 1,536 | 1,538 |
+| Restrict a dataset to chosen paths, complete | 3 | 4,234 | 4,427 |
+| Scroll 77 columns | 72 | 25.0 | 34.7 |
+
+With continuous wheel input the p95 gap between frames that moved was
+16.9 ms for Setup and Waterfall, 24.4 ms for Spans and 25.1 ms
+across the 754,692 dots in the wide layout. The corresponding gaps while
+zooming were 21.8 ms for violins and 32.6 ms for Timeline.
+
+The Waterfall now counts rows by depth only for trees that may lose
+rows at the selected level. The first collapse previously took 66.4 ms
+at the median on `eb244b6`. The only observed tasks over 50 ms during
+the interactive replay followed the scripted construction of the wide
+layout. This setup step calls the synchronous model API directly and
+took up to 1.83 s.
+
+After garbage collection the open report retained 851 MiB on the
+JavaScript heap and 3,149 MiB in backing storage. With the wide layout
+at the end of the run those values were about 885 and 3,197 MiB.
+These counters omit browser and GPU overhead.
+
+After a shared rename, Setup can reuse the original rows of unaffected
+recordings even when the filter specifies individual paths. Reuse requires
+every segment of the accepted path to match the shared rename. Before
+this check the same filter took a median 5.10 s and retained 1,444 MiB
+of JavaScript heap at the end of the run.
+
 ### Repeated edits
 
 Each session adds the same violin 60 times with a real picker click and undoes it after every add. Each Undo must restore the starting layout exactly. These are consecutive edits in one browser per fixture, so the first ten include initial cache construction.

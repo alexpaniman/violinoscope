@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const X=window.TX;
-  const counts=[], trees=new Map(), toggled=new Map();
+  const heights=[], counts=[], trees=new Map(), toggled=new Map();
   let level=Infinity;
 
   function depths({flat,flow}) {
@@ -73,12 +73,17 @@
     trees.set(i,t);
     return t;
   }
-  // A level button needs the number of visible rows, not their identities.
-  // Cache a cumulative count at each depth only on the first depth change.
-  function byLevel(i) {
-    if (counts[i]) return counts[i];
+  // The first collapse can leave most trees fully visible. Their recorded
+  // height is sufficient until a level actually hides some of their rows.
+  function height(i) {
+    if (heights[i]!==undefined) return heights[i];
     const raw=X.recordedSpans(i);
-    if (!raw) return null;
+    if (!raw) return 0;
+    return heights[i]=raw.flow.asyncRows.length ? byLevel(i,raw).length-1 : raw.flow.mainDepth;
+  }
+  function byLevel(i,raw) {
+    if (counts[i]) return counts[i];
+    raw ||= X.recordedSpans(i);
     const depth=trees.get(i)?.depth || depths(raw);
     // Flow depths restart at each asynchronous root. Its rows may add
     // levels beyond the deepest main call in the recorded waterfall.
@@ -95,7 +100,7 @@
     else if (action==='all') level=Infinity;
     else {
       let deepest=0;
-      for (const i of units) deepest=Math.max(deepest,(byLevel(i)?.length || 1)-1);
+      for (const i of units) deepest=Math.max(deepest,height(i));
       const current=Math.min(deepest,level);
       level=action==='less' ? Math.max(0,current-1) : current+1>=deepest ? Infinity : current+1;
     }
@@ -191,8 +196,8 @@
       let count;
       if (toggled.has(i)) count=collect(i,toggled.get(i)).length;
       else if (through===0) count=1;
-      else if (through===Infinity) count=X.spanCount(i) || 1;
-      else count=byLevel(i)?.[through] ?? (X.spanCount(i) || 1);
+      else if (through===Infinity || through>=height(i)) count=X.spanCount(i) || 1;
+      else count=byLevel(i)[through];
       offsets[k+1]=offsets[k]+count;
     }
     function rowsOf(i) {

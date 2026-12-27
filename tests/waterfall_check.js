@@ -124,12 +124,16 @@ console.log('Wide and deep subtree ends, sparse exceptions and retained level sn
   const wide=trees.push({rows})-1;
   const deeper=trees.push({rows:[0,-1,0,2,0, 1,0,0,2,0, 2,1,0,1,0]})-1;
   const units=[wide,deeper];
+  const read=X.recordedSpans;
+  X.recordedSpans=i=>i===wide ? {flow:{mainDepth:1,asyncRows:[],
+    get depth(){assert.fail('The wide unit is fully visible at this limit');}}} : read(i);
   W.changeLevel(units,'all');
   W.changeLevel(units,'less');
   const folded=W.index({units});
   assert.equal(folded.n,65538);
   assert.equal(folded.at(65535).unit,wide);
   assert.equal(folded.at(65536).unit,deeper);
+  X.recordedSpans=read;
 }
 
 // Independently subtract direct synchronous children, one tick at a time.
