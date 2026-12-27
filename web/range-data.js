@@ -40,7 +40,7 @@
   // joined stretches, and empty ones between buckets, are veiled.
   const FEW = 5;
   function* bucketShares(rc,breakdown,units) {
-    const P=breakdown.nodes.length, NB=rc.NB;
+    const P=breakdown.labels.length, NB=rc.NB;
     const at=rc.bin;
     const n = new Float64Array(NB), logs = new Float64Array(NB);
     const lows = new Float64Array(NB).fill(Infinity), highs = new Float64Array(NB);
@@ -95,7 +95,7 @@
       support.push(g ? {lo:g.lo, hi:g.hi, n:g.n} : edge ? {lo:edge.lo, hi:edge.hi, n:edge.n, edge:true} : null);
     }
     yield;
-    const mean = X.partSeries(xs, groups.map(g => g.sum), grid, P);
+    const mean = yield* X.partSeriesSteps(xs, groups.map(g => g.sum), grid, P);
     yield;
     return { grid, mean, wide, support, breakdown, value:rc.value };
   }
@@ -104,7 +104,7 @@
   function* breakdownSteps(rc,limit) {
     const {panels}=rc;
     const breakdown=yield* X.layout.breakdownSteps();
-    const {nodes,children,tops,none}=breakdown;
+    const {labels,ids,branches,tops,none}=breakdown;
     for (const panel of panels) {
       if (!panel.source) {
         const units=panel.groups.length===1 ? panel.groups[0].units : panel.groups.flatMap(g=>g.units);
@@ -116,18 +116,22 @@
     // its cut for a different label budget.
     rc.ranking ||= measures.length===1 ? measures[0] :
       {score:ks=>Math.max(measures[0].score(ks),measures[1].score(ks))};
-    const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+nodes[p.node].label
-      : p.kind==='own' ? nodes[p.node].label+': own time' : nodes[p.node].label;
-    const shown=yield* X.partitionSteps(rc.ranking,children,tops,none,limit);
+    const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+labels[p.node]
+      : p.kind==='own' ? labels[p.node]+': own time' : labels[p.node];
+    const shown=yield* X.partitionSteps(rc.ranking,branches,tops,none,limit);
     const order=new Map(),parts=[];
     // Use layout order as the tie-breaker, independent of sample counts.
     const live=shown.filter(p=>!p.silent);
     live.sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
     for (const part of live) {
-      const hue=part.other ? null : X.layout.familyOf(nodes[part.node].id);
+      // The breakdown can split a configured violin into recorded steps.
+      // Those steps still belong to the same colored branch as their owner.
+      let owner=part.node ?? -1;
+      while (owner>=ids.length) owner=branches.parent[owner];
+      const hue=owner<0 ? null : X.layout.familyOf(ids[owner]) ?? null;
       if (!order.has(hue)) order.set(hue,order.size);
       const path=[];
-      if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=nodes[k].parent) path.unshift(nodes[k].label);
+      if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=branches.parent[k]) path.unshift(labels[k]);
       parts.push({...part,label:nameOf(part),path,hue});
     }
     parts.sort((a,b)=>order.get(a.hue)-order.get(b.hue));

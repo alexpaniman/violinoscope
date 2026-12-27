@@ -354,7 +354,7 @@
       let at=details.length;
       while (at && details[at-1].value<value) at--;
       const own=typeof item==='number', node=own ? item : item[0];
-      const label=dom.breakdown.nodes[node].label+(own && dom.breakdown.children[node].length ? ': own time' : '');
+      const label=dom.breakdown.labels[node]+(own && dom.breakdown.branches.first[node] ? ': own time' : '');
       details.splice(at,0,{label,value});
       if (details.length>limit) details.pop();
     }

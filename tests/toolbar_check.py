@@ -127,6 +127,14 @@ async def history(page):
     assert await rules.count()==1
     await page.click('[data-tab=violins]')
     await page.evaluate("TX.setFactor('parse',.5)")
+    selector=page.locator('#violin-mode')
+    await selector.press('/')
+    assert await page.evaluate("document.activeElement.id==='find-input'")
+    await page.keyboard.press('Escape')
+    await selector.press('Control+z')
+    assert await page.evaluate("!TX.S.factors.size")
+    await selector.press('Control+Shift+z')
+    assert await page.evaluate("TX.S.factors.get('parse')")==.5
     await page.click('[data-tab=profile]')
     await page.keyboard.press('Control+z')
     assert await page.evaluate("!TX.S.factors.size && !!Object.keys(TX.alignment.spec).length")

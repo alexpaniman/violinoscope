@@ -7,6 +7,8 @@ animation frame includes handlers and a paint opportunity. Edits record the next
 paint opportunity after deferred dots are visible. This does not measure display
 scanout, OS input latency or completion of animations. Use a fresh browser for
 each run to avoid mixing local presets or JIT state between measurements.
+The optional display cycle times a native selector's change event from
+Playwright. Choosing an item from the operating system menu is excluded.
 """
 import argparse
 import asyncio
@@ -101,7 +103,7 @@ probe.arm=([type,settleOn,label])=>{
   probe.done=new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('Timed out waiting for '+type+' and its render')),30000);
     function start(event) {
-      if (!event.isTrusted) return;
+      if (!event.isTrusted && !(type==='change' && event.target.id==='violin-mode')) return;
       window.removeEventListener(type,start,true);
       const at=probe.start(event);
       if (settleOn==='find') {
@@ -255,6 +257,18 @@ async def exercise(page, args, after_edit=None):
         assert await button.is_visible() and await button.inner_text() == 'Suggest layout'
         await click('suggestLayout', '#v-start-main')
         assert await page.locator('#v-start').is_hidden()
+
+    if args.display_cycles:
+        menu = page.locator('#violin-mode')
+        assert await menu.is_visible(), 'Display cycles need a comparison report'
+        modes = await menu.locator('option').evaluate_all('opts=>opts.map(o=>o.value)')
+        assert await menu.input_value() == modes[0] == 'mixed'
+        settle['switchDisplay'] = 'dots'
+        for _ in range(args.display_cycles):
+            for mode in modes[1:] + modes[:1]:
+                await menu.focus()
+                await perform('switchDisplay', 'change', menu.select_option, mode)
+                assert await page.evaluate("TX.violins.G.p.display?.mode || 'mixed'") == mode
 
     # A sampled process can be one very large thread. Measure a single
     # selection there, and still require switching units on multi-unit reports.
@@ -609,6 +623,8 @@ async def main():
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--steps', type=int, default=12)
     parser.add_argument('--edits', type=int, default=3)
+    parser.add_argument('--display-cycles', type=int, default=0,
+                        help='Cycle through every violin display N times before selection')
     parser.add_argument('--memory-every', metavar='N', type=int, default=0,
                         help='Chromium diagnostic. Collect garbage and sample memory after the first, last and every Nth undo')
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
@@ -631,6 +647,8 @@ async def main():
         parser.error('Choose one query to repeat a path')
     if args.runs < 1 or args.steps < 2 or args.edits < 1:
         parser.error('Use at least one run, two steps and one edit')
+    if args.display_cycles < 0:
+        parser.error('Display cycles must be nonnegative')
     if args.memory_every < 0 or (args.memory_every and args.engine != 'chromium'):
         parser.error('Use --memory-every with a positive interval and Chromium')
     if not math.isfinite(args.density) or args.density <= 0:
@@ -648,7 +666,7 @@ async def main():
                   startClock='event' if args.engine == 'chromium' else 'capture',
                   continuous=args.continuous, memoryEvery=args.memory_every,
                   steps=args.steps, edits=args.edits, query=args.query, group=args.group, find=args.find,
-                  repeatPath=args.repeat_path, extended=args.extended,
+                  repeatPath=args.repeat_path, extended=args.extended, displayCycles=args.display_cycles,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
     if args.output:
         args.output.parent.mkdir(exist_ok=True, parents=True)

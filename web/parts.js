@@ -4,14 +4,29 @@
   const X = window.TX;
   // Sum cubic coefficients, rather than materializing a grid value for every call path.
   // Slopes belong to individual paths: interpolating their sum would change the result.
-  X.partSeries = (xs, groups, grid, count) => {
+  X.partSeriesSteps = function* (xs, groups, grid, count) {
     const offsets = new Uint32Array(count + 1);
-    for (const group of groups) for (const k of group.keys()) offsets[k + 1]++;
-    for (let k = 0; k < count; k++) offsets[k + 1] += offsets[k];
+    // One dense duration bin can contain every path in the trace.
+    // Yield by entry, including while building the sparse index.
+    let work=0;
+    for (const group of groups) for (const k of group.keys()) {
+      offsets[k+1]++;
+      if (!(++work&65535)) yield;
+    }
+    for (let k=0;k<count;k++) {
+      offsets[k+1]+=offsets[k];
+      if (!(k&262143) && k) yield;
+    }
     const cursor = offsets.slice(), bins = new Uint32Array(offsets[count]), ys = new Float64Array(bins.length), slopes = new Float64Array(bins.length);
-    groups.forEach((group, b) => { for (const [k, value] of group) { const at = cursor[k]++; bins[at] = b; ys[at] = value; } });
+    for (let b=0;b<groups.length;b++) for (const [k,value] of groups[b]) {
+      const at=cursor[k]++;
+      bins[at]=b;
+      ys[at]=value;
+      if (!(++work&65535)) yield;
+    }
     const h = xs.slice(1).map((x, b) => x - xs[b]);
     for (let k = 0; k < count; k++) for (let at = offsets[k]; at < offsets[k + 1]; at++) {
+      if (at && !(at&65535)) yield;
       const b = bins[at], y = ys[at];
       const before = at > offsets[k] && bins[at - 1] === b - 1 ? ys[at - 1] : 0;
       const after = at + 1 < offsets[k + 1] && bins[at + 1] === b + 1 ? ys[at + 1] : 0;
@@ -78,6 +93,7 @@
     }
     const sample=j=>a[j]*y[left[j]]+b[j]*m[left[j]]+c[j]*y[right[j]]+d[j]*m[right[j]];
     const total=new Float64Array(size);
+    if (count>=65536) yield;
     collect(null);
     for (let j=first; j<last; j++) total[j]=sample(j);
     const share=j=>total[j]>0 ? Math.max(0,sample(j))/total[j] : 0;
@@ -125,25 +141,26 @@
 
   // Score only branches that can appear at this size. Keep their split offers
   // while the user drags the corner. All sizes use the same sequence of splits.
-  function* partitions(mean, children, tops, none) {
+  function* partitions(mean, branches, tops, none) {
     const offers = new Map();
     const roots = [...tops, none];
-    // Each branch occupies one contiguous range. Use explicit exit markers
-    // so even a recorded stack deeper than the JS call stack is valid.
-    const n=Math.max(children.length,none+1);
+    // Each branch occupies a contiguous range in preorder. Walk back
+    // through the parent links so even a deep stack needs no recursion.
+    const {parent,first:child,next}=branches, n=parent.length;
     const order=new Uint32Array(n),start=new Uint32Array(n),end=new Uint32Array(n);
-    const stack=roots.slice().reverse();
     let length=0;
-    while (stack.length) {
-      const k=stack.pop();
-      if (k<0) { end[~k]=length; continue; }
-      start[k]=length;
-      order[length++]=k;
-      if ((length&16383)===0) yield;
-      const kids=children[k];
-      if (!kids?.length) { end[k]=length; continue; }
-      stack.push(~k);
-      for (let j=kids.length-1;j>=0;j--) stack.push(kids[j]);
+    for (const root of roots) {
+      let k=root;
+      while (true) {
+        start[k]=length;
+        order[length++]=k;
+        if (!(length&16383)) yield;
+        if (child[k]) {k=child[k];continue;}
+        end[k]=length;
+        while (k!==root && !next[k]) {k=parent[k];end[k]=length;}
+        if (k===root) break;
+        k=next[k];
+      }
     }
 
     function piece(node, kind, ks) {
@@ -170,19 +187,22 @@
       while (true) {
         let items = p.components;
         if (!items) {
-          if (p.kind !== 'whole' || !children[p.node]?.length) return null;
-          const own=piece(p.node,'own',[p.node]), kids=children[p.node];
+          if (p.kind !== 'whole' || !child[p.node]) return null;
+          const own=piece(p.node,'own',[p.node]), head=child[p.node];
           // A wrapper has the same series as its only child. Do not copy
           // and score the entire remaining stack once at every depth.
-          if (!own.score && kids.length===1) {
+          if (!own.score && !next[head]) {
             zeros.push(own);
-            p={kind:'whole',node:kids[0]};
+            p={kind:'whole',node:head};
             continue;
           }
           items = [own];
-          for (const k of kids) {
+          let work=0;
+          for (let k=head;k;k=next[k]) {
             items.push(branch(k));
-            if ((items.length&2047)===0) yield;
+            // Three children can still cover millions of paths.
+            work+=end[k]-start[k];
+            if (work>=65536 || !(items.length&2047)) {work=0;yield;}
           }
         }
         const live = [];
@@ -204,15 +224,17 @@
       for (const p of part.components || [part]) {
         details.push(p.node);
         if (!(details.length & 8191)) yield;
-        if (p.kind==='whole') for (const k of children[p.node] || []) {
-          details.push(children[k]?.length ? under(k) : k);
+        if (p.kind==='whole') for (let k=child[p.node];k;k=next[k]) {
+          details.push(child[k] ? under(k) : k);
           if (!(details.length & 8191)) yield;
         }
       }
       return details;
     }
 
+    if (length>=65536) yield;
     const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
+    if (length>=65536) yield;
     const first = liveRoots.length ? remainder(null,liveRoots) : null;
     return function* cut(limit) {
       const silent = rootParts.filter(p => !p.score), bands = first ? [first] : [];
@@ -235,10 +257,10 @@
     };
   }
   const cuts = new WeakMap();
-  X.partitionSteps = function* (mean, children, tops, none, limit=14) {
+  X.partitionSteps = function* (mean, branches, tops, none, limit=14) {
     let entry = cuts.get(mean);
-    if (!entry || entry.children !== children || entry.tops !== tops || entry.none !== none) {
-      entry = {children,tops,none,cut:yield* partitions(mean,children,tops,none)};
+    if (!entry || entry.branches !== branches || entry.tops !== tops || entry.none !== none) {
+      entry = {branches,tops,none,cut:yield* partitions(mean,branches,tops,none)};
       cuts.set(mean,entry);
     }
     return yield* entry.cut(limit);

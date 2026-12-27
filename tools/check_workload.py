@@ -35,6 +35,7 @@ def conditions(data):
     options['engine'] = data.get('engine', 'chromium')
     options['startClock'] = data.get('startClock', 'event')
     options['memoryEvery'] = data.get('memoryEvery', 0)
+    options['displayCycles'] = data.get('displayCycles', 0)
     options['find'] = data.get('find') or None
     options['actions'] = {name: None if data['continuous'] else sample['n']
                           for name, sample in data['summaryMs'].items()}

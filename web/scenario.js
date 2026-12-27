@@ -101,47 +101,56 @@
     // Their structure is independent of factors and the selected time range.
     function* composition() {
       const {plan:main, ownedPatterns} = analyses.get(tree.unit);
-      const nodes = [], children = [], positions = new Map(), leaf=Object.freeze([]);
-      const add = (id, text, parent) => {
-        const at = nodes.length;
-        if (id !== null) positions.set(id, at);
-        nodes.push({ id, label: text, parent });
-        children.push(leaf);
-        if (parent>=0) {
-          if (children[parent]===leaf) children[parent]=[at];
-          else children[parent].push(at);
-        }
-        return at;
-      };
-      for (const [id] of tree.nodes) if (tree.analysis.get(id) === tree.unit)
-        add(id, tree.label(id), positions.get(tree.parents.get(id)) ?? -1);
-      // Each recorded path has just one main route. Resolve its ancestry
-      // on demand and never use a synthetic string as a layout ID.
-      const detail = new Int32Array(routes.length).fill(-1);
+      // A graph can have a million implicit descendants and just a few
+      // named columns. Only columns have IDs. Each route adds at most
+      // one label, and no per-path object or child array is needed.
+      const ids=[], labels=[], positions=new Map();
+      const parent=new Int32Array(tree.nodes.size+routes.length+1);
+      for (const [id] of tree.nodes) if (tree.analysis.get(id) === tree.unit) {
+        const at=labels.length;
+        positions.set(id,at);
+        ids.push(id);
+        labels.push(tree.label(id));
+        parent[at]=positions.get(tree.parents.get(id)) ?? -1;
+      }
+      const detail=new Int32Array(routes.length).fill(-1), chain=[];
       function recorded(r) {
-        if (detail[r] >= 0) return detail[r];
-        const owner = main.owners[r], chain = [];
-        let parent = positions.get(owner);
-        while (r >= 0 && main.owners[r] === owner && !main.selected[r] && routes[r].path >= 0) {
-          if (detail[r] >= 0) { parent = detail[r]; break; }
+        if (detail[r]>=0) return detail[r];
+        const owner=main.owners[r];
+        let k=positions.get(owner);
+        while (r>=0 && main.owners[r]===owner && !main.selected[r] && routes[r].path>=0) {
+          if (detail[r]>=0) {k=detail[r];break;}
           chain.push(r);
-          r = routes[r].parent;
+          r=routes[r].parent;
         }
         while (chain.length) {
-          const route = chain.pop();
-          parent = detail[route] = add(null, routes[route].name, parent);
+          const route=chain.pop();
+          parent[labels.length]=k;
+          k=detail[route]=labels.length;
+          labels.push(routes[route].name);
         }
-        return parent;
+        return k;
       }
-      const patternOwn = new Uint32Array(patterns.length);
+      const patternOwn=new Uint32Array(patterns.length);
       let p=0;
       for (const r of patterns.details(main,ownedPatterns)) {
-        const owner = main.all[ownedPatterns[p]].id;
+        const owner=main.all[ownedPatterns[p]].id;
         patternOwn[p++]=r<0 ? positions.get(owner) : recorded(r);
-        if ((p&8191)===0) yield;
+        if (!(p&8191)) yield;
       }
-      const none = add(null, 'Outside the included spans', -1);
-      return {nodes, children, tops:[0], none, patternOwn};
+      const none=labels.length;
+      labels.push('Outside the included spans');
+      parent[none]=-1;
+      // Reverse insertion preserves the original sibling order. Zero
+      // ends each list because the root is never a child.
+      const first=new Uint32Array(labels.length), next=new Uint32Array(labels.length);
+      for (let k=none-1;k>0;k--) {
+        const at=parent[k];
+        if (at>=0) {next[k]=first[at];first[at]=k;}
+        if (!(k&65535)) yield;
+      }
+      const branches={parent:parent.subarray(0,labels.length),first,next};
+      return {labels,ids,branches,tops:[0],none,patternOwn};
     }
 
     let structure, breakdownCache;

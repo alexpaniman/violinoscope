@@ -348,7 +348,7 @@
       if (e.key==='Escape' && cancelGesture()) {e.preventDefault();return;}
       if (e.key==='Escape' && X.layouts.cancelSuggestion()) {e.preventDefault();return;}
       if (S.view==='setup' && X.setup.key(e)) return;
-      const typing=e.target.isContentEditable || e.target.closest('input:not([type=checkbox],[type=radio]),select,textarea');
+      const typing=e.target.isContentEditable || e.target.closest('input:not([type=checkbox],[type=radio]),textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         stepHistory(e.shiftKey?'redo':'undo');
@@ -374,6 +374,9 @@
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '?') { e.preventDefault(); cancelGesture(); X.showHelp(); return; }
+      // Closed selectors can use search and history. Leave letters,
+      // numbers and arrows to their native type-ahead navigation.
+      if (e.target.closest('select')) return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && S.view === 'violins' && X.picked.size) { X.edit.removePicked(); e.preventDefault(); return; }
       if (S.view === 'flame' && X.flame.key(e)) { e.preventDefault(); return; }
       if (S.view === 'timeline' && (e.key === 'f' || e.key === 'F')) { X.nav.fitAll(); e.preventDefault(); return; }

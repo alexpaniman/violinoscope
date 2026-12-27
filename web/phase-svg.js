@@ -67,7 +67,7 @@
     const outline = (c, h) => {
       const g = h.density;
       let d = '';
-      for (const i of R.outlineSamples(g,half)) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
+      for (const i of R.outlineSamples(g.grid,[g.dens],half)) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
       return d;
     };
     const area = (c, h, path) => {

@@ -62,48 +62,75 @@
       if (changes.has(name) || from.slice(0,-1).some(part=>changes.has(part))) return null;
     return changes;
   }
+  // Match filters against recorded paths. Apply proven, one-to-one
+  // aliases to the final name table once, after any rows are removed.
+  function renameNames(names,aliases) {
+    if (!aliases?.size) return names;
+    if (aliases.size>sparseNameLimit) return names.map(name=>aliases.get(name)?.name ?? name);
+    let result=names;
+    for (const [source,{name}] of aliases)
+      for (let i=names.indexOf(source);i>=0;i=names.indexOf(source,i+1)) {
+        if (result===names) result=names.slice();
+        result[i]=name;
+      }
+    return result;
+  }
   function projection(spec) {
     const plans=new Map(), cache=new Map();
     for (const [id,rules] of Object.entries(spec)) {
       const plan=compile(rules,X.UNIT);
       if (plan) plans.set(id,plan);
     }
-    let dictionary=plans.size ? null : new Map();
+    // Only the recorded index or one made by relabel() knows how to
+    // reverse earlier aliases. A full rebuild forgets that mapping, even
+    // when removing a filter happens to restore every recorded row.
+    let dictionary=null, canRelabel=!plans.size;
+    function useDictionary(aliases,filter=false) {
+      dictionary=aliases;
+      canRelabel=!filter;
+      if (!filter) return;
+      for (const id of plans.keys()) {
+        // Explicit mappings override inherited exclusions. Keep their
+        // admissions, but leave the actual rename for the name table.
+        const {rules=[],only,subtrees}=spec[id];
+        plans.set(id,only && compile({only,subtrees,rules:rules.map(({from})=>({from,to:from}))},X.UNIT));
+      }
+    }
+    function retainNames(next) {
+      // The rule arrays are immutable. Reuse the proof of uniqueness
+      // only across a filter edit on the very same rules. Explicit path
+      // lists can introduce new translations and need full projection.
+      if (!dictionary?.size) return;
+      for (const id of datasets) {
+        const value=next.spec[id];
+        if (value?.rules!==spec[id]?.rules || value?.only && !value.subtrees) return;
+      }
+      next.useDictionary(dictionary,true);
+    }
     function* prepare(k,recorded) {
       if (!plans.size) return recorded;
-      if (dictionary) {
-        // Most global edits rename one symbol. Search the name table
-        // directly, and share parts in which no changed symbol occurs.
-        let names=recorded.names;
-        if (dictionary.size<=sparseNameLimit) {
-          for (const [source,{name}] of dictionary)
-            for (let i=recorded.names.indexOf(source);i>=0;i=recorded.names.indexOf(source,i+1)) {
-              if (names===recorded.names) names=names.slice();
-              names[i]=name;
-            }
-          if (names===recorded.names) return recorded;
-        } else names=names.map(name=>dictionary.get(name)?.name ?? name);
-        const result={...recorded,names};
-        cache.set(k,result);
-        return result;
+      let trees=recorded.trees, dict;
+      if (!canRelabel) {
+        const first=X.chunkStart(k);
+        for (let j=0;j<trees.length;j++) {
+          const plan=plans.get(dataset(X.data.units[first+j]));
+          if (!plan) continue;
+          if (dict) yield;
+          dict ||= projector(recorded.names);
+          const tree=yield* dict.steps(trees[j],plan);
+          if (tree===trees[j]) continue;
+          if (trees===recorded.trees) trees=trees.slice();
+          trees[j]=tree;
+        }
       }
-      const first=X.chunkStart(k), trees=recorded.trees.slice();
-      let dict;
-      for (let j=0;j<trees.length;j++) {
-        const plan=plans.get(dataset(X.data.units[first+j]));
-        if (!plan) continue;
-        if (dict) yield;
-        dict ||= projector(recorded.names);
-        trees[j]=yield* dict.steps(trees[j],plan);
-      }
-      if (!dict) return recorded;
-      const result={...recorded,names:dict.names,trees};
+      const names=renameNames(dict?.names || recorded.names,dictionary);
+      if (trees===recorded.trees && names===recorded.names) return recorded;
+      const result={...recorded,names,trees};
       cache.set(k,result);
       return result;
     }
-    return {spec,prepare,
-      changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k),
-      get samePaths(){return !!dictionary;},useDictionary(names){dictionary=names;}};
+    return {spec,prepare,useDictionary,retainNames,get canRelabel(){return canRelabel;},
+      changes:id=>plans.has(id),chunk:k=>cache.get(k) || X.recordedChunk(k)};
   }
 
   const review=X.pathReview(dataset,id=>active.changes(id),datasets);
@@ -118,10 +145,11 @@
       // Yield before work so the progress message paints even on small reports.
       await X.yieldTask();
       check();
-      const aliases=active.samePaths && dictionaryChanges(config);
+      const aliases=active.canRelabel && dictionaryChanges(config);
       const named=aliases && X.layout.rebuild(aliases);
       const next=named || X.layout.rebuild();
       if (named) fresh.useDictionary(aliases);
+      else active.retainNames(fresh);
       // Share one task budget across parts. Awaiting a resolved promise
       // per small part can otherwise starve input for the entire recording.
       function* update() {

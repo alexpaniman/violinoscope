@@ -56,6 +56,11 @@ async def main():
             window.partsProbe={args,parts};
             return parts;
           };
+          const breakdown=TX.rangeData.breakdownSteps;
+          TX.rangeData.breakdownSteps=function*(rc,limit){
+            yield* breakdown(rc,limit);
+            partsProbe.drawn=rc.panels[0].dom.parts;
+          };
         }''')
         await page.click('#range-chip')
         await page.locator('#range-svg .band-label').first.wait_for()
@@ -64,13 +69,28 @@ async def main():
         labels = await page.locator('.band-label').all_text_contents()
         assert labels and not any(label.startswith('Rest of ') for label in labels)
         measured = await page.evaluate('''() => {
-          const d=TX.layout.breakdown(), {parts,args:[mean]}=partsProbe;
-          const ks=parts.flatMap(p=>Array.from(p.ks)),costNode=d.nodes.findIndex(n=>n.label==='Run cost model'),cost=costNode>=0;
-          const under=k=>[k,...d.children[k].flatMap(under)];
+          const d=TX.layout.breakdown(), {parts,drawn,args:[mean]}=partsProbe;
+          const ks=parts.flatMap(p=>Array.from(p.ks)),costNode=d.labels.indexOf('Run cost model'),cost=costNode>=0;
+          const {parent,first,next}=d.branches;
+          const under=k=>{
+            const ids=[k];
+            for(let c=first[k];c;c=next[c])ids.push(...under(c));
+            return ids;
+          };
           const costPeak = cost ? Math.max(...mean.values(under(costNode))) : 0;
-          const underCost=k=>{for(;k>=0;k=d.nodes[k].parent)if(k===costNode)return true;return false;};
-          window.costPart=parts.findIndex(p=>!p.other&&underCost(p.node));
-          return {nodes:d.nodes.length,unique:new Set(ks).size,count:ks.length,
+          const underCost=k=>{for(;k>=0;k=parent[k])if(k===costNode)return true;return false;};
+          // Display order follows phase colors, independently of the order
+          // in which the allocation algorithm discovered the bands.
+          const colors=[];
+          for (const p of drawn) {
+            if (colors.at(-1)!==p.hue) colors.push(p.hue);
+            let k=p.node ?? -1;
+            while (k>=d.ids.length) k=parent[k];
+            if (p.hue!==(TX.layout.familyOf(d.ids[k]) ?? null)) throw Error('Wrong branch color');
+          }
+          if (new Set(colors).size!==colors.length) throw Error('Scattered phase colors');
+          window.costPart=drawn.findIndex(p=>!p.other&&underCost(p.node));
+          return {nodes:d.labels.length,unique:new Set(ks).size,count:ks.length,
             maxError:Math.max(...d.rows.map(row=>Math.abs(Array.from(row.values()).reduce((a,b)=>a+b,0)-1))),
             costPeak,costShown:window.costPart>=0,
             bandError:Math.max(...Array.from({length:mean.length},(_,j)=>Math.abs(parts.reduce((a,p)=>a+mean.values(p.ks)[j],0)-1)))};
@@ -82,7 +102,7 @@ async def main():
             cost=await page.evaluate('window.costPart')
             await page.locator(f'.band-label[data-k="{cost}"]').hover()
             assert await page.locator('#tip').is_visible()
-            label=await page.evaluate('TX.layout.breakdown().nodes[partsProbe.parts[window.costPart].node].label')
+            label=await page.evaluate('partsProbe.drawn[window.costPart].label')
             assert label in await page.locator('#tip').inner_text()
             if args.shots:
                 Path(args.shots).mkdir(parents=True, exist_ok=True)

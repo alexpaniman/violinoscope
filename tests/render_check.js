@@ -156,7 +156,7 @@ for (const values of [
 ]) {
   const g=R.kde(values);
   for (const half of [10,23.8,100]) {
-    const indices=R.outlineSamples(g,half);
+    const indices=R.outlineSamples(g.grid,[g.dens],half);
     assert.equal(indices[0],0);
     assert.equal(indices.at(-1),g.grid.length-1);
     for (let i=1;i<indices.length;i++) {
@@ -165,6 +165,22 @@ for (const values of [
         const line=g.dens[a]+(g.dens[b]-g.dens[a])*(j-a)/(b-a);
         assert.ok(Math.abs(g.dens[j]-line)*half<=.060001);
       }
+    }
+  }
+}
+
+// The same indices have to keep two irregularly spaced boundaries in
+// order. One curve has a narrow spike that the other does not share.
+{
+  const x=[0,.0001,.01,.5,.50001,.50002,.9,1];
+  const a=[0,.1,.4,.4,1,.4,.3,0], b=[.4,.4,.5,.7,1,.7,.5,.3];
+  const samples=R.outlineSamples(x,[a,b],20);
+  assert.ok(samples.includes(4));
+  for (let i=1;i<samples.length;i++) {
+    const lo=samples[i-1],hi=samples[i];
+    for (let j=lo+1;j<hi;j++) for (const y of [a,b]) {
+      const line=y[lo]+(y[hi]-y[lo])*(x[j]-x[lo])/(x[hi]-x[lo]);
+      assert.ok(Math.abs(y[j]-line)*20<=.060001);
     }
   }
 }

@@ -63,22 +63,25 @@
     return {grid,dens,width,magnitude:peak/(n*bw)};
   }
 
-  // The KDE grid is uniform. Skip redundant SVG segments while bounding
-  // horizontal error at every sample, including narrow peaks. Point
-  // placement and statistics always use the full density.
-  function outlineSamples(density, half) {
-    const d=density.dens, out=[0], tolerance=.06/half;
-    function trace(a,b) {
+  // Skip redundant SVG segments while bounding horizontal error at each
+  // knot. Adjacent bands must use the same samples so their edges agree,
+  // even where two datasets have very different bandwidths.
+  function outlineSamples(grid,curves,pixels) {
+    const out=[0], ends=[grid.length-1], tolerance=.06/pixels;
+    let a=0;
+    while (ends.length) {
+      const b=ends.at(-1), span=grid[b]-grid[a];
       let error=tolerance, split=-1;
-      const slope=(d[b]-d[a])/(b-a);
-      for (let j=a+1; j<b; j++) {
-        const delta=Math.abs(d[j]-d[a]-slope*(j-a));
-        if (delta>error) { error=delta; split=j; }
+      for (let j=a+1;j<b;j++) {
+        const t=span ? (grid[j]-grid[a])/span : (j-a)/(b-a);
+        for (const d of curves) {
+          const delta=Math.abs(d[j]-d[a]-(d[b]-d[a])*t);
+          if (delta>error) {error=delta;split=j;}
+        }
       }
-      if (split<0) out.push(b);
-      else { trace(a,split); trace(split,b); }
+      if (split>=0) ends.push(split);
+      else {out.push(b);a=ends.pop();}
     }
-    trace(0,d.length-1);
     return out;
   }
 

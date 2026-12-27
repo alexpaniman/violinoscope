@@ -51,7 +51,7 @@ def fixture(folder):
 async def deep_views(page):
     await page.click('#range-chip')
     await page.locator('#range-svg .band-label').first.wait_for()
-    assert await page.evaluate('TX.layout.breakdown().nodes.length') >= DEPTH
+    assert await page.evaluate('TX.layout.breakdown().labels.length') >= DEPTH
     await page.keyboard.press('Escape')
     await page.evaluate("""()=>{
       TX.layout.fresh(); TX.S.treeLevel=Infinity; TX.S.tableTree=true; TX.go('spans');

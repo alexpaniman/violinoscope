@@ -122,6 +122,36 @@ async def rename_cases(browser, folder, errors):
       results.push(same(),TX.layout.hasName('Next'),!TX.layout.hasName('Shared'));
       await A.apply({});
       results.push(same(),TX.layout.availability(id).every(Boolean),TX.chunk(0)===raw);
+      // Changing only the matched subtrees preserves a proven global
+      // alias. Even an explicitly excluded rename is still admitted.
+      const shared=rename('Shared');
+      await A.apply(shared);
+      const limited={...shared,A:{...shared.A,only:true,subtrees:[
+        {from:['Request','Old'],keep:false},{from:['Request','Common'],keep:false}]}};
+      const raws=TX.data.units.map((_,i)=>TX.recordedSpans(i).flat);
+      function current() {
+        return TX.data.units.map((_,i)=>{
+          const {flat,names}=TX.rawSpans(i), span=[];
+          for(let j=0;j<flat.length;j+=5)span.push([names[flat[j]],...flat.slice(j+1,j+5)]);
+          return span;
+        });
+      }
+      await A.apply(limited);
+      const filtered=current();
+      results.push(!TX.layout.hasName('Old'),TX.layout.hasName('Shared'),
+        filtered.every(rows=>rows.some(row=>row[0]==='Shared')),
+        raws.every((rows,i)=>(rows===TX.rawSpans(i).flat)===(TX.data.units[i].ds!=='A')));
+      await A.apply(shared);
+      results.push(TX.layout.hasName('Old'),raws.every((rows,i)=>rows===TX.rawSpans(i).flat));
+      // A filtered index may have lost the reverse alias. Subsequent
+      // global edits must still use the original name as their source.
+      await A.apply(rename('After filter'));
+      results.push(!TX.layout.hasName('Shared'),TX.layout.hasName('After filter'),
+        current().every(rows=>rows.some(row=>row[0]==='After filter')));
+      // Freshly decoded rules take the full projection path.
+      await A.apply(structuredClone(limited));
+      results.push(JSON.stringify(filtered)===JSON.stringify(current()));
+      await A.apply({});
       // Changing only one dataset splits a path. Merging with another name
       // also needs different IDs. Neither can use a dictionary substitution.
       await A.apply(rename('One side',['A']));

@@ -168,10 +168,13 @@
       if (!Number.isFinite(h.median)) return;
       ticks+='<path d="M'+x(mid-r)+' '+y(h.median)+'H'+x(mid+r)+'" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round"/>';
     }
-    function ribbon(grid,a,b,color,alpha,stroke='none',dash='') {
+    function ribbon(grid,samples,a,b,color,alpha,stroke='none',dash='') {
       let d='';
-      for (let j=0;j<grid.length;j++) d+=(j?'L':'M')+x(a(j))+' '+n1(yOfU(grid[j]));
-      for (let j=grid.length-1;j>=0;j--) d+='L'+x(b(j))+' '+n1(yOfU(grid[j]));
+      for (const j of samples) d+=(j?'L':'M')+x(a(j))+' '+n1(yOfU(grid[j]));
+      for (let i=samples.length-1;i>=0;i--) {
+        const j=samples[i];
+        d+='L'+x(b(j))+' '+n1(yOfU(grid[j]));
+      }
       shapes+='<path d="'+d+'Z" fill="'+color+'" fill-opacity="'+alpha+'" stroke="'+stroke+'" stroke-linejoin="round" stroke-width="1.2"'+
         (dash ? ' stroke-dasharray="'+dash+'"' : '')+'/>';
     }
@@ -183,7 +186,8 @@
           if (projected) shapes+='<path d="M'+x(mid-(sign===1?0:r*.8))+' '+y(d.median)+'H'+x(mid+(sign===-1?0:r*.8))+'" stroke="'+color+'" stroke-dasharray="3 2"/>';
           return;
         }
-        ribbon(g.grid,j=>mid-(sign===1 ? 0 : r*g.dens[j]),j=>mid+(sign===-1 ? 0 : r*g.dens[j]),
+        const samples=R.outlineSamples(g.grid,[g.dens],r*half);
+        ribbon(g.grid,samples,j=>mid-(sign===1 ? 0 : r*g.dens[j]),j=>mid+(sign===-1 ? 0 : r*g.dens[j]),
           color,projected ? 0 : opacity,color,projected ? '3 3' : dash);
       };
       curve(h,false);
@@ -191,9 +195,11 @@
     }
     if (combined) {
       const {bands,grid,peak}=combined;
+      const edges=[bands[0].inner,...bands.map(b=>b.outer)];
+      const samples=R.outlineSamples(grid,edges,half/peak);
       if (mode==='delta') {
         const common=j=>bands[0].inner[j]/peak;
-        ribbon(grid,j=>-common(j),common,T.muted,.25);
+        ribbon(grid,samples,j=>-common(j),common,T.muted,.25);
       }
       bands.forEach(({inner,outer},i)=>{
         const h=filled[i];
@@ -201,7 +207,7 @@
         const both=filled.every(s=>s.density);
         const color=mode==='delta' && !both ? T.muted : T[h.key];
         for (const sign of mode==='delta' ? [h.side] : [-1,1])
-          ribbon(grid,j=>sign*inner[j]/peak,j=>sign*outer[j]/peak,color,.75);
+          ribbon(grid,samples,j=>sign*inner[j]/peak,j=>sign*outer[j]/peak,color,.75);
       });
     }
     if (pooled) {

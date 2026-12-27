@@ -138,22 +138,22 @@ the flame graph. The workload switches to Tree to add a named selector.
 
 | Median completion, ms | Repeat | Paths | Units | Stacks | Million paths |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Open report | 2,598 | 3,218 | 3,308 | 3,479 | 6,017 |
-| First open of + | 29 | 298 | 50 | 386 | 698 |
-| Add one violin, including dots | 135 | 210 | 258 | 296 | 512 |
-| Open duration breakdown | 46 | 304 | 104 | 322 | 525 |
-| Open Setup | 24 | 277 | 31 | 625 | 1,158 |
-| Rename in Setup | 435 | 785 | 554 | 798 | 1,251 |
-| Apply Only shared paths | 1,140 | 1,577 | 1,099 | 2,039 | 3,897 |
+| Open report | 2,545 | 3,141 | 3,219 | 3,102 | 5,406 |
+| First open of + | 28 | 283 | 49 | 354 | 628 |
+| Add one violin, including dots | 134 | 198 | 250 | 282 | 467 |
+| Open duration breakdown | 46 | 282 | 116 | 293 | 507 |
+| Open Setup | 24 | 331 | 41 | 537 | 1,065 |
+| Rename in Setup | 436 | 735 | 550 | 760 | 1,353 |
+| Apply Only shared paths | 1,141 | 1,563 | 1,091 | 1,655 | 3,051 |
 
 | 95th percentile, ms | Repeat | Paths | Units | Stacks | Million paths |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Select a dot | 14.6 | 14.6 | 14.4 | 14.6 | 14.6 |
-| Zoom Phases | 33.9 | 33.9 | 33.8 | 34.3 | 33.6 |
-| Zoom Timeline | 39.1 | 33.1 | 33.3 | 32.9 | 35.9 |
-| Scroll Waterfall | 23.1 | 22.9 | 23.0 | 22.8 | 24.0 |
-| Scroll Spans | 26.4 | 26.5 | 26.2 | 27.1 | 26.8 |
-| Add one violin, including dots | 226.5 | 299.0 | 381.7 | 371.5 | 658.5 |
+| Select a dot | 14.7 | 14.7 | 14.7 | 14.6 | 16.4 |
+| Zoom Phases | 33.7 | 33.5 | 33.7 | 34.0 | 33.6 |
+| Zoom Timeline | 34.8 | 38.0 | 36.8 | 43.0 | 41.5 |
+| Scroll Waterfall | 23.1 | 23.1 | 24.2 | 23.1 | 23.2 |
+| Scroll Spans | 28.5 | 26.6 | 30.8 | 27.3 | 27.0 |
+| Add one violin, including dots | 223.4 | 299.0 | 374.5 | 346.7 | 668.2 |
 
 The add rows use nine edits. The input rows use 36 or more events. Wheel
 and selection measurements run through the second animation frame. A cold
@@ -164,11 +164,58 @@ In two profiled openings, JavaScript heap growth at the first displayed
 graph fell from 383 to 191 MiB. After forced collection the graph retained
 110 MiB of heap and 55 MiB of buffers, up from 106 and 38 MiB.
 
-The slowest operation is still a full change to the set of shared paths.
-It recomputes the projected measurements. The first response took 26 ms on
-Million paths. Occasional main-thread pauses remain. The longest observed during normal
-commands was 108 ms opening the profile. This excludes the harness building
-a synthetic 75-column layout to measure wide scrolling.
+On Million paths, adding a violin took a median 27 ms to respond and 467 ms
+through the final dots. The longest observed main-thread pause was 116 ms
+opening the duration chart. This excludes the harness constructing a
+75-column layout. A well-timed response to a gesture can still be followed
+by a missed frame during a calculation or garbage collection.
+
+Two separate memory checks on that fixture used forced garbage collection
+before and after each action. They measure Chromium's JavaScript heap and
+backing stores, which exclude other browser memory.
+
+* After the same global rename in both datasets, enabling **Only shared
+  paths** took 27 ms to respond and 3.05 s to finish in the timing runs.
+  The filter still rebuilds measurements. Reusing the proven name mapping
+  reduced the extra retained heap from 334 to 5 MiB. Backing storage grew
+  by 4 MiB in both cases. Five successive toggles stayed within 1 MiB
+  when comparing visits to the same state.
+* Opening the two duration charts builds a cached breakdown. Compact
+  parent and sibling indices reduced the extra heap from 93 to 34 MiB.
+  Backing storage rose from 49 to 61 MiB. Both versions produced identical
+  SVG in a replay before the change to inherited branch colors.
+
+### Switching violin displays
+
+The menu can show one distribution per dataset, split it by side or
+combine samples. Time all twelve choices three times in one open report.
+Use either the Units or Million paths fixture. Repeat with
+`--renderer swiftshader` to force a software compositor.
+
+```sh
+python3 tests/workload_bench.py out-units/index.html --runs 1 --steps 4 --edits 1 \
+  --display-cycles 3 --query ParseDeclaration --output out-units/displays.json
+python3 tools/check_workload.py out-units/displays.json
+```
+
+The display test uses Playwright's selector change event. It excludes the
+time spent choosing a menu item. Times are milliseconds across 36 changes,
+with the same browser and viewport as above. All four runs used the 2D
+dot renderer. The browser still composites the SVG curves separately.
+
+| Fixture | Browser graphics | First response median | Redraw median | Redraw p95 |
+| --- | --- | ---: | ---: | ---: |
+| Units, 479,318 dots | Default | 29 | 131 | 194 |
+| Million paths, 947,587 dots | Default | 32 | 194 | 362 |
+| Units | SwiftShader | 119 | 182 | 377 |
+| Million paths | SwiftShader | 75 | 235 | 326 |
+
+Plotting every knot of stacked densities led to delays even on the next
+display change. The viewer now simplifies adjacent outlines together,
+keeping their edges aligned. The horizontal interpolation error at each
+knot is at most 0.06 plot pixels before SVG rounding. Dot positions, hit
+testing and statistics use the full samples. In a separate replay on Units
+with forced SwiftShader, the 95th percentile fell from 1,654 to 384 ms.
 
 ### Shared search and toolbar
 

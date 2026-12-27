@@ -1,9 +1,22 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);let checks=0;const test=(name,f)=>{f();checks++;console.log('ok '+name);};
 const X={};
-for(const name of ['tasks','parts'])
+for(const name of ['tasks','parts','range-data'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window:{TX:X}});
-const partition=(...args)=>X.tasks.finish(X.partitionSteps(...args));
+const seriesOf=(...args)=>X.tasks.finish(X.partSeriesSteps(...args));
+const packed=new WeakMap();
+function partition(mean,children,tops,none,limit) {
+ if(!packed.has(children)){
+  const n=Math.max(children.length,none+1);
+  const parent=new Int32Array(n).fill(-1),first=new Uint32Array(n),next=new Uint32Array(n);
+  children.forEach((kids,k)=>kids.forEach((v,i)=>{
+   parent[v]=k;
+   if (i) next[kids[i-1]]=v; else first[k]=v;
+  }));
+  packed.set(children,{parent,first,next});
+ }
+ return X.tasks.finish(X.partitionSteps(mean,packed.get(children),tops,none,limit));
+}
 test('duration and share labels distinguish recorded zero from a positive value',()=>{
   const window={};
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/model.js`,'utf8'),{window});
@@ -41,7 +54,7 @@ test('recursive dominant parts conserve the partition',()=>{
 });
 test('duration details cover each band once and reuse whole subtrees at different sizes',()=>{
  const children=[[1,2],[4,3],[],[],[5],[],[]], row=[.05,.05,.22,.21,.03,.44,0];
- const mean=X.partSeries([0],[new Map(row.map((v,k)=>[k,v]))],[0],row.length);
+ const mean=seriesOf([0],[new Map(row.map((v,k)=>[k,v]))],[0],row.length);
  const tops=[0];
  const parts=limit=>Array.from(partition(mean,children,tops,6,limit)).filter(p=>!p.silent);
  const [whole]=parts(1);
@@ -92,7 +105,7 @@ test('sparse cubic sums equal separately interpolated paths',()=>{
  for(let n=1;n<20;n++){
   const xs=Array.from({length:n},(_,i)=>i*i+.3*i), count=25;
   const groups=xs.map((_,i)=>new Map(Array.from({length:count},(_,k)=>[k,(i*17+k*23)%7<3?0:((i+k)%13)/13]).filter(([,v])=>v)));
-  const grid=Array.from({length:100},(_,i)=>-1+(xs.at(-1)+2)*i/99),series=X.partSeries(xs,groups,grid,count);
+  const grid=Array.from({length:100},(_,i)=>-1+(xs.at(-1)+2)*i/99),series=seriesOf(xs,groups,grid,count);
   const columns=Array.from({length:count},(_,k)=>grid.map(x=>curve(xs,groups.map(g=>g.get(k)||0),x)));
   for(const ks of [[0],[1,2,5],Array.from({length:count},(_,k)=>k)]){
    const values=series.values(ks);
@@ -106,10 +119,40 @@ test('sparse cubic sums equal separately interpolated paths',()=>{
   }
  }
 });
+test('recorded substeps inherit their owner color and stay adjacent on both plots',()=>{
+ const labels=['Compile','Prepare','Optimize','Parse','Inline','Outside'];
+ const branches={parent:[-1,0,0,1,2,-1],first:[1,3,4,0,0,0],next:[0,2,0,0,0,0]};
+ X.layout={
+  *breakdownSteps(){return {labels,ids:['all','pre','opt'],branches,tops:[0],none:5};},
+  familyOf:id=>({pre:'gold',opt:'blue'})[id]
+ };
+ function plot(row){
+  const mean=seriesOf([0],[new Map(row.map((v,k)=>[k,v]))],[0],labels.length);
+  return {source:{mean,grid:[0]}};
+ }
+ const panels=[plot([0,.1,.2,.3,.4]),plot([0,.4,.3,0,.3])];
+ X.tasks.finish(X.rangeData.breakdownSteps({panels},8));
+ for (const {dom} of panels) {
+  assert.deepEqual(Array.from(dom.parts,p=>p.hue),['gold','gold','blue','blue']);
+  assert.deepEqual(Array.from(dom.parts,p=>p.node),[1,3,2,4]);
+  near(dom.cum[0].at(-1),1);
+ }
+ near(panels[1].dom.mean[0][1],0);
+});
+test('one dense bucket can yield before its sparse index is complete',()=>{
+ const n=140000, group=new Map();
+ for(let k=0;k<n;k++)group.set(k,1/n);
+ const steps=X.partSeriesSteps([1],[group],[0,1,2],n);
+ assert.equal(steps.next().done,false);
+ const series=X.tasks.finish(steps);
+ near(series.valueAt(n-1,2),1/n);
+ const half=Uint32Array.from({length:n/2},(_,i)=>2*i);
+ for(const value of series.values(half))near(value,.5);
+});
 test('a deep chain of wrappers is traversed without rescoring each subtree',()=>{
  const n=25000,children=Array.from({length:n+3},(_,k)=>k<n ? [k+1] : []);
  children[n-1].push(n+1);
- const mean=X.partSeries([0],[new Map([[n,.6],[n+1,.4]])],[0],n+3);
+ const mean=seriesOf([0],[new Map([[n,.6],[n+1,.4]])],[0],n+3);
  const {score}=mean;let visits=0;
  mean.score=ks=>{visits+=ks.length;return score(ks);};
  const parts=Array.from(partition(mean,children,[0],n+2,10));
@@ -120,12 +163,12 @@ test('a deep chain of wrappers is traversed without rescoring each subtree',()=>
 test('very wide breakdowns score branches without materializing a curve per leaf',()=>{
  const n=145000, children=Array.from({length:n+2},()=>[]);
  for(let k=1;k<=n;k++)children[0].push(k);
- const mean=X.partSeries([0,1],[new Map([[1,.6],[2,.4]]),new Map([[1,.3],[n,.7]])],[0,.5,1],n+2);
+ const mean=seriesOf([0,1],[new Map([[1,.6],[2,.4]]),new Map([[1,.3],[n,.7]])],[0,.5,1],n+2);
  mean.values=()=>assert.fail('Only displayed bands need full curves');
  const parts=partition(mean,children,[0],n+1,12);
  assert.equal(parts.reduce((sum,p)=>sum+p.ks.length,0),n+2);
  assert.deepEqual(Array.from(parts).filter(p=>!p.silent).map(p=>p.node).sort((a,b)=>a-b),[1,2,n]);
- const blank=X.partSeries([],[],[1,2,3],n);
+ const blank=seriesOf([],[],[1,2,3],n);
  near(blank.score([10]),0);
  near(blank.valueAt(10,1),0);
 });
