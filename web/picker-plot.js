@@ -4,7 +4,8 @@
 (function () {
   'use strict';
   const X=window.TX, {esc,flamePaint:P}=X, height=P.rowHeight;
-  X.pickerPlotSteps=function* (list,{bars,strip},query,ticked) {
+  X.pickerPlotSteps=function* (list,source,query,ticked) {
+    const {bars,strip,block,maxWidth}=source;
     const body=list.querySelector('.add-rows'), needle=query.trim().toLowerCase();
     const matches=needle && new Uint8Array(bars.length);
     let lo=0, hi=1;
@@ -24,10 +25,13 @@
     }
     // Paint even the subpixel frames. Only the interactive index below
     // depends on zoom, and only the viewport needs DOM hit targets.
-    const chart={levels:[]};
-    for (let i=0;i<bars.length;i++) {
-      if (i && !(i&16383)) yield;
-      if (!needle || matches[i]) (chart.levels[bars[i].depth] ||= []).push(bars[i]);
+    const chart=needle ? {levels:[]} : source;
+    if (needle) {
+      for (let i=0;i<bars.length;i++) {
+        if (i && !(i&16383)) yield;
+        if (matches[i]) (chart.levels[bars[i].depth] ||= []).push(bars[i]);
+      }
+      yield* X.flameGeometry.packLevels(chart.levels);
     }
     const plot=document.createElement('div');
     plot.className='picker-plot';
@@ -190,16 +194,22 @@
       width=Math.max(1,list.clientWidth-10)*zoom;
       scale=width/(hi-lo);
       let match,firstHit;
-      for (let i=0;i<bars.length;i++) {
-        if (needle && !matches[i]) continue;
-        if (right(i)-left(i)<1) continue;
-        const {depth,route,pick}=bars[i];
-        (levels[depth] ||= []).push(i);
-        if (!hit(i)) continue;
-        firstHit ??= i;
-        if (!pick) continue;
-        selectable.push(route);
-        match ??= i;
+      for (let b=0;b<maxWidth.length;b++) {
+        // The painter still samples subpixel frames. Only frames at
+        // least one CSS pixel wide have hit targets or bulk selections.
+        if (maxWidth[b]*scale<.5) continue;
+        const end=Math.min(bars.length,(b+1)*block);
+        for (let i=b*block;i<end;i++) {
+          if (needle && !matches[i]) continue;
+          if (right(i)-left(i)<1) continue;
+          const {depth,route,pick}=bars[i];
+          (levels[depth] ||= []).push(i);
+          if (!hit(i)) continue;
+          firstHit ??= i;
+          if (!pick) continue;
+          selectable.push(route);
+          match ??= i;
+        }
       }
       if (!levels.length) {
         mounted.clear();

@@ -121,6 +121,25 @@ test('a shared rename keeps mixed clocks only if timing priority and track ident
   assert.equal(old.relabel(alias('Decode')),null);
   assert.equal(build(0).relabel(alias('Read')),null);
 });
+test('one-pass picker timings keep zero-duration paths, overlaps and separate flows',()=>{
+  const {X}=fixture(), names=['Root','Parse','Read','Zero'], index=X.traceIndex(3);
+  for (const [i,[start,async]] of [[10,0],[4,0],[11,1]].entries()) {
+    const rows=[0,-1,0,20,0, 1,0,0,10,0, 2,0,start,10,async, 3,0,20,0,0];
+    X.tasks.finish(index.addSteps(i,{rows},names));
+  }
+  X.tasks.finish(index.finishSteps());
+  assert.ok(index.units[0].nestedFlow);
+  for (const unit of index.units) for (const main of [false,true]) {
+    const present=new Uint8Array(index.routes.length), expected=present.slice();
+    const times=[], reference=[];
+    X.tasks.finish(index.routeSteps(unit,r=>{expected[r]=1;}));
+    index.eachDuration(unit,main,(p,t)=>reference.push([p,t]));
+    X.tasks.finish(index.durationSteps(unit,main,(p,t)=>times.push([p,t]),present));
+    assert.deepEqual(present,expected);
+    assert.ok(present[unit.rowRoute[3]]);
+    assert.deepEqual(times,reference);
+  }
+});
 test('a concurrent selection cannot reuse the scratch slots of a suspended long thread',()=>{
   const {X}=fixture(), names=['Root','Parse','Read'];
   const n=131080, rows=[0,-1,0,n,0];

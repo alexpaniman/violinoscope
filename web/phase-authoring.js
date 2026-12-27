@@ -7,7 +7,7 @@
 
   // These observations depend on the recording and the compared units.
   // They never depend on which selector currently owns an interval.
-  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,routeSteps}) {
+  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -37,14 +37,12 @@
       for (const samples of reference) {
         const duration=new Float64Array(patterns.length), recorded=new Uint8Array(routes.length);
         let total=0;
-        const mark=r=>{recorded[r]=1;};
         for (const {i,weight} of samples) {
           const u=units[i];
           yield* visitDurations(u,main,(p,us)=>{
             duration[p]+=us*weight/1000;
             if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
-          });
-          yield* routeSteps(u,mark);
+          },recorded);
           total+=u.L*weight/1000;
           if ((work+=u.ids.length)>=32768) {work=0;yield;}
         }

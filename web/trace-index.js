@@ -426,11 +426,14 @@
       }
     }
     // Direct self time equals pattern duration only for plain stacks.
-    function eachDuration(unit, main, visit, first=0, end=Infinity) {
+    function eachDuration(unit, main, visit, first=0, end=Infinity, recorded=null) {
       if (unit.nestedFlow) {
         const stop=Math.min(end,unit.ids.length);
-        for (let j=first; j<stop; j++)
-          if (unit.self[j]>0) visit(selfPatterns[unit.ids[j]],unit.self[j]);
+        for (let j=first; j<stop; j++) {
+          const id=unit.ids[j];
+          if (recorded) recorded[mainRoutes[id]]=1;
+          if (unit.self[j]>0) visit(selfPatterns[id],unit.self[j]);
+        }
       } else {
         const list=main ? unit.slices : unit.projectionSlices;
         const stop=Math.min(3*end,list.length);
@@ -438,11 +441,15 @@
       }
     }
     // One sampled thread can contain the entire recording.
-    function* durationSteps(unit,main,visit) {
+    function* durationSteps(unit,main,visit,recorded=null) {
+      // The picker needs presence even for zero-duration calls. Plain
+      // stacks already visit every recorded path while summing self time.
+      // A slice sweep has no such guarantee.
+      if (recorded && !unit.nestedFlow) yield* routeSteps(unit,r=>{recorded[r]=1;});
       const count=unit.nestedFlow ? unit.ids.length : (main ? unit.slices : unit.projectionSlices).length/3;
       for (let first=0;first<count;first+=65536) {
         if (first) yield;
-        eachDuration(unit,main,visit,first,first+65536);
+        eachDuration(unit,main,visit,first,first+65536,recorded);
       }
     }
     // The endpoint sweep emits both clocks at the same boundaries inside

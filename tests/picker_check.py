@@ -112,9 +112,11 @@ async def check_graph(page,menu):
     # Packed overlapping siblings fill their parent's width. Every horizontal
     # position must have the same phase color at both depths.
     paint=await page.evaluate("""()=>{
-      const forest=()=>({*timedSteps(visit){visit(0,0,10);visit(1,2,6);visit(1,1,6);},byName:(a,b)=>a-b});
+      const forest=()=>({*timedSteps(visit){visit(0,0,10);visit(1,2,6);visit(1,1,6);},
+        weight:r=>r===0?10:6,byName:(a,b)=>a-b,independent:r=>r===1});
       function* coverageSteps(){return new Map([[2,[4,6,0]],[3,[4,0,6]],[0,[2,0,0]]]);}
-      const {bars,strip}=TX.tasks.finish(TX.pickerFlameSteps({forest,coverageSteps},0));
+      const {bars,strip,levels}=TX.tasks.finish(TX.pickerFlameSteps({forest,coverageSteps},0));
+      if (!bars[1].async || bars[1]!==levels[1][0] || bars[2].async) return false;
       return bars.map(({x0,x1})=>{
         const out=[];
         TX.flameGeometry.visitStrip(strip,x0,x1,(a,b,part)=>out.push([a,b,part]));

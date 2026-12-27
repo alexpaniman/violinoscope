@@ -128,6 +128,48 @@ The example budgets are in milliseconds. Choose limits for the target device and
 
 ## Interactive results
 
+### Flame picker and paired duration charts
+
+These are three fresh Chromium 147.0.7727.15 runs per fixture at 1500 × 900,
+1×, with the 2D renderer. Use the extended stress command above. Add
+`--find Parse` for Repeat, Paths and Units, `--find Allocate` for Stacks and
+`--find Function` for Million paths (generated below). The picker opens on
+the flame graph. The workload switches to Tree to add a named selector.
+
+| Median completion, ms | Repeat | Paths | Units | Stacks | Million paths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open report | 2,598 | 3,218 | 3,308 | 3,479 | 6,017 |
+| First open of + | 29 | 298 | 50 | 386 | 698 |
+| Add one violin, including dots | 135 | 210 | 258 | 296 | 512 |
+| Open duration breakdown | 46 | 304 | 104 | 322 | 525 |
+| Open Setup | 24 | 277 | 31 | 625 | 1,158 |
+| Rename in Setup | 435 | 785 | 554 | 798 | 1,251 |
+| Apply Only shared paths | 1,140 | 1,577 | 1,099 | 2,039 | 3,897 |
+
+| 95th percentile, ms | Repeat | Paths | Units | Stacks | Million paths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Select a dot | 14.6 | 14.6 | 14.4 | 14.6 | 14.6 |
+| Zoom Phases | 33.9 | 33.9 | 33.8 | 34.3 | 33.6 |
+| Zoom Timeline | 39.1 | 33.1 | 33.3 | 32.9 | 35.9 |
+| Scroll Waterfall | 23.1 | 22.9 | 23.0 | 22.8 | 24.0 |
+| Scroll Spans | 26.4 | 26.5 | 26.2 | 27.1 | 26.8 |
+| Add one violin, including dots | 226.5 | 299.0 | 381.7 | 371.5 | 658.5 |
+
+The add rows use nine edits. The input rows use 36 or more events. Wheel
+and selection measurements run through the second animation frame. A cold
+picker on Million paths took 777–845 ms before sharing the packed rows and
+combining the clock and presence passes, then 664–743 ms. Its p95 zoom
+fell from 30.6 to 24.7 ms. Caching the row index costs memory while browsing.
+In two profiled openings, JavaScript heap growth at the first displayed
+graph fell from 383 to 191 MiB. After forced collection the graph retained
+110 MiB of heap and 55 MiB of buffers, up from 106 and 38 MiB.
+
+The slowest operation is still a full change to the set of shared paths.
+It recomputes the projected measurements. The first response took 26 ms on
+Million paths. Occasional main-thread pauses remain. The longest observed during normal
+commands was 108 ms opening the profile. This excludes the harness building
+a synthetic 75-column layout to measure wide scrolling.
+
 ### Shared search and toolbar
 
 The Million paths fixture has 16,600,367 spans, 51,200 units and 1,142,427 distinct paths. Try a broad search that matches over a million paths. Regenerate the fixture after editing the viewer because each report embeds its own copy.

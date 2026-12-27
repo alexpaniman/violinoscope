@@ -6032,11 +6032,14 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       }
     }
     // Direct self time equals pattern duration only for plain stacks.
-    function eachDuration(unit, main, visit, first=0, end=Infinity) {
+    function eachDuration(unit, main, visit, first=0, end=Infinity, recorded=null) {
       if (unit.nestedFlow) {
         const stop=Math.min(end,unit.ids.length);
-        for (let j=first; j<stop; j++)
-          if (unit.self[j]>0) visit(selfPatterns[unit.ids[j]],unit.self[j]);
+        for (let j=first; j<stop; j++) {
+          const id=unit.ids[j];
+          if (recorded) recorded[mainRoutes[id]]=1;
+          if (unit.self[j]>0) visit(selfPatterns[id],unit.self[j]);
+        }
       } else {
         const list=main ? unit.slices : unit.projectionSlices;
         const stop=Math.min(3*end,list.length);
@@ -6044,11 +6047,15 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       }
     }
     // One sampled thread can contain the entire recording.
-    function* durationSteps(unit,main,visit) {
+    function* durationSteps(unit,main,visit,recorded=null) {
+      // The picker needs presence even for zero-duration calls. Plain
+      // stacks already visit every recorded path while summing self time.
+      // A slice sweep has no such guarantee.
+      if (recorded && !unit.nestedFlow) yield* routeSteps(unit,r=>{recorded[r]=1;});
       const count=unit.nestedFlow ? unit.ids.length : (main ? unit.slices : unit.projectionSlices).length/3;
       for (let first=0;first<count;first+=65536) {
         if (first) yield;
-        eachDuration(unit,main,visit,first,first+65536);
+        eachDuration(unit,main,visit,first,first+65536,recorded);
       }
     }
     // The endpoint sweep emits both clocks at the same boundaries inside
@@ -6421,12 +6428,14 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           if (!value) continue;
           const p=routes[r].parent;
           if (mask[p] && !slots[p]) continue;
+          const name=routes[r].name;
+          if (allowed[r] && configured.has(name) && !conflicts.has(name)) yield* checkSteps(name);
           slots[r]=++count;
           visit(slots[p] || 0,r,value);
         }
       }
       const result={row,rowSteps,weight,canPick,timedSteps,byName,
-        children:p=>X.tasks.finish(childSteps(p)),label:r=>label(routes[r].name)};
+        children:p=>X.tasks.finish(childSteps(p)),independent:r=>routes[r].independent,label:r=>label(routes[r].name)};
       if (!needle) views.set(side,result);
       return result;
     }
@@ -6444,7 +6453,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // These observations depend on the recording and the compared units.
   // They never depend on which selector currently owns an interval.
-  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations,routeSteps}) {
+  X.pickerSamples = function ({units,routes,patterns,durationSteps:visitDurations}) {
     function querySamples(pairs, side) {
       const groups = pairs.map((pair) => pair[side]).filter((group) => group.length);
       const samples = [];
@@ -6474,14 +6483,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       for (const samples of reference) {
         const duration=new Float64Array(patterns.length), recorded=new Uint8Array(routes.length);
         let total=0;
-        const mark=r=>{recorded[r]=1;};
         for (const {i,weight} of samples) {
           const u=units[i];
           yield* visitDurations(u,main,(p,us)=>{
             duration[p]+=us*weight/1000;
             if (last[p]!==i+1) {last[p]=i+1;offsets[p]++;}
-          });
-          yield* routeSteps(u,mark);
+          },recorded);
           total+=u.L*weight/1000;
           if ((work+=u.ids.length)>=32768) {work=0;yield;}
         }
@@ -10356,10 +10363,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   }
   // Allocate each bar once and sort on its measured weight. The preorder
   // keeps children together for the ownership strip, including deep stacks.
-  function* chartSteps(nodes, root, weight, scale, tieBreak) {
+  // A tree with a dedicated node per occurrence may supply its own bars.
+  // Only x0 and x1 are written, all other fields are read-only.
+  function* chartSteps(nodes, root, weight, scale, tieBreak,
+                      bar=(k,w)=>({x0:0,x1:Infinity,k,w,node:nodes[k],depth:nodes[k].depth})) {
     const rects=[],levels=[];
     let width=0;
-    const bar=(k,w)=>({x0:0,x1:Infinity,k,w,node:nodes[k],depth:nodes[k].depth});
     const order=(a,b)=>b.w-a.w || (tieBreak ? tieBreak(a.k,b.k) : 0);
     const stack=[bar(root,0)], scales=[scale];
     let visited=0;
@@ -10408,13 +10417,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         stack.push(children[j]);scales.push(inner);
       }
     }
-    // Pack large rows while this build can yield. Deferring the copy
-    // until the first draw blocks input on graphs with many siblings.
+    yield* packLevels(levels);
+    return {rects,levels,maxDepth:levels.length-1,width};
+  }
+  // Pack large rows while the builder can yield. Deferring the copy
+  // until the first draw blocks input on graphs with many siblings.
+  function* packLevels(levels) {
     for (let d=1;d<levels.length;d++) {
       if (!(d&16383)) yield;
       if (levels[d]?.length>=8192) yield* packSteps(levels[d]);
     }
-    return {rects,levels,maxDepth:levels.length-1,width};
   }
   const chartTree=(...args)=>window.TX.tasks.finish(chartSteps(...args));
 
@@ -10551,7 +10563,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,miniSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,packLevels,miniSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
 })();
 </script>
 <script data-v="flame-paint">
@@ -10771,19 +10783,33 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   'use strict';
   const X=window.TX, {chartSteps,phaseStripSteps}=X.flameGeometry;
   const cache=new WeakMap();
-  // Keep the temporary palette and chart out of the cached plot. Only
-  // callers with several colors need a map while composing the strip.
-  function* geometry(forest,colors) {
-    const empty=[], nodes=[{depth:-1,kids:empty}];
+  X.pickerFlameSteps = function* (scope,side) {
+    const forest=scope.forest(side);
+    if (cache.has(forest)) return cache.get(forest);
+    let colors=yield* scope.coverageSteps(side);
+    // A timed picker path occurs exactly once. Make the path its own bar
+    // so the layout, ownership strip and canvas can share one object.
     class Frame {
-      constructor(route,depth,weight) {
-        this.route=route;this.depth=depth;this.weight=weight;
-        this.kids=empty; this.part=0;
+      constructor(k,route,depth,w) {
+        this.k=k;this.route=route;this.depth=depth;
+        this.x0=NaN;this.x1=Infinity;
+        this.part=0;
+        const free=colors.get(0)?.[route] || 0;
+        let best=free;
         for (const [part,times] of colors) {
-          if (times[route]>(colors.get(this.part)?.[route] || 0)) this.part=part;
+          const value=times[route];
+          if (value>best) {this.part=part;best=value;}
         }
-        this.share=1-(colors.get(0)?.[route] || 0)/weight;
+        this.share=1-free/w;
       }
+      get node() {return this;}
+      get w() {return forest.weight(this.route);}
+      get kids() {return children[this.k] || empty;}
+      get async() {return forest.independent(this.route);}
+      get name() {return forest.label(this.route);}
+      get pick() {return forest.canPick(this.route);}
+      get row() {return forest.row(this.route);}
+      get detail() {return this.text ??= scope.detail(this.route,side);}
       get solidPart() {
         if (!this.share) return 0;
         let color;
@@ -10797,43 +10823,35 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         for (const [part,times] of colors) if (times[this.route]) visit(times[this.route],part);
       }
     }
+    const empty=[], root={depth:-1,kids:[]}, nodes=[root];
+    const children=[root.kids];
     let total=0;
     yield* forest.timedSteps((k,r,weight)=>{
       const parent=nodes[k];
       if (!k) total+=weight;
-      if (parent.kids===empty) parent.kids=[];
-      parent.kids.push(nodes.length);
-      nodes.push(new Frame(r,parent.depth+1,weight));
+      if (children[k]) children[k].push(nodes.length);
+      else children[k]=[nodes.length];
+      children.push(null);
+      nodes.push(new Frame(nodes.length,r,parent.depth+1,weight));
     });
     const tieBreak=(a,b)=>forest.byName(nodes[a].route,nodes[b].route);
-    const chart=yield* chartSteps(nodes,0,k=>nodes[k].weight,1/(total||1),tieBreak);
-    return {rects:chart.rects,strip:yield* phaseStripSteps(chart,{nodes})};
-  }
-  X.pickerFlameSteps = function* (scope,side) {
-    const forest=scope.forest(side);
-    if (cache.has(forest)) return cache.get(forest);
-    const {rects,strip}=yield* geometry(forest,yield* scope.coverageSteps(side));
-    // Drop the temporary weights and parent links before caching. The
-    // renderer only needs a rectangle, name and dominant label color.
-    class Slab {
-      constructor({node,x0,x1,depth}) {
-        this.route=node.route; this.share=node.share; this.part=node.part;
-        this.x0=x0; this.x1=x1; this.depth=depth;
-      }
-      get node() {return this;}
-      get name() {return forest.label(this.route);}
-      get pick() {return forest.canPick(this.route);}
-      get row() {return forest.row(this.route);}
-      get detail() {return this.text ??= scope.detail(this.route,side);}
+    const bar=k=>k ? nodes[k] : {node:root,x0:0,x1:Infinity,depth:-1,w:0};
+    const chart=yield* chartSteps(nodes,0,k=>nodes[k].w,1/(total||1),tieBreak,bar);
+    const strip=yield* phaseStripSteps(chart,{nodes}), bars=chart.rects;
+    // The paint and interaction passes only use the packed order. Release
+    // the per-phase totals and child arrays before caching the graph. Index
+    // the maximum width in short runs for hit testing after a zoom.
+    colors=null;
+    children.length=nodes.length=0;
+    const block=128, maxWidth=new Float64Array(Math.ceil(bars.length/block));
+    for (let i=0;i<bars.length;i++) {
+      if (i && !(i&16383)) yield;
+      const {x0,x1}=bars[i], b=Math.floor(i/block);
+      maxWidth[b]=Math.max(maxWidth[b],x1-x0);
     }
-    const bars=[];
-    for (const rect of rects) {
-      if (bars.length && !(bars.length&16383)) yield;
-      bars.push(new Slab(rect));
-    }
-    const chart={bars,strip};
-    cache.set(forest,chart);
-    return chart;
+    const result={bars,levels:chart.levels,strip,block,maxWidth};
+    cache.set(forest,result);
+    return result;
   };
 })();
 </script>
@@ -10959,7 +10977,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 (function () {
   'use strict';
   const X=window.TX, {esc,flamePaint:P}=X, height=P.rowHeight;
-  X.pickerPlotSteps=function* (list,{bars,strip},query,ticked) {
+  X.pickerPlotSteps=function* (list,source,query,ticked) {
+    const {bars,strip,block,maxWidth}=source;
     const body=list.querySelector('.add-rows'), needle=query.trim().toLowerCase();
     const matches=needle && new Uint8Array(bars.length);
     let lo=0, hi=1;
@@ -10979,10 +10998,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     // Paint even the subpixel frames. Only the interactive index below
     // depends on zoom, and only the viewport needs DOM hit targets.
-    const chart={levels:[]};
-    for (let i=0;i<bars.length;i++) {
-      if (i && !(i&16383)) yield;
-      if (!needle || matches[i]) (chart.levels[bars[i].depth] ||= []).push(bars[i]);
+    const chart=needle ? {levels:[]} : source;
+    if (needle) {
+      for (let i=0;i<bars.length;i++) {
+        if (i && !(i&16383)) yield;
+        if (matches[i]) (chart.levels[bars[i].depth] ||= []).push(bars[i]);
+      }
+      yield* X.flameGeometry.packLevels(chart.levels);
     }
     const plot=document.createElement('div');
     plot.className='picker-plot';
@@ -11145,16 +11167,22 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       width=Math.max(1,list.clientWidth-10)*zoom;
       scale=width/(hi-lo);
       let match,firstHit;
-      for (let i=0;i<bars.length;i++) {
-        if (needle && !matches[i]) continue;
-        if (right(i)-left(i)<1) continue;
-        const {depth,route,pick}=bars[i];
-        (levels[depth] ||= []).push(i);
-        if (!hit(i)) continue;
-        firstHit ??= i;
-        if (!pick) continue;
-        selectable.push(route);
-        match ??= i;
+      for (let b=0;b<maxWidth.length;b++) {
+        // The painter still samples subpixel frames. Only frames at
+        // least one CSS pixel wide have hit targets or bulk selections.
+        if (maxWidth[b]*scale<.5) continue;
+        const end=Math.min(bars.length,(b+1)*block);
+        for (let i=b*block;i<end;i++) {
+          if (needle && !matches[i]) continue;
+          if (right(i)-left(i)<1) continue;
+          const {depth,route,pick}=bars[i];
+          (levels[depth] ||= []).push(i);
+          if (!hit(i)) continue;
+          firstHit ??= i;
+          if (!pick) continue;
+          selectable.push(route);
+          match ??= i;
+        }
       }
       if (!levels.length) {
         mounted.clear();

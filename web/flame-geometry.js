@@ -164,10 +164,12 @@
   }
   // Allocate each bar once and sort on its measured weight. The preorder
   // keeps children together for the ownership strip, including deep stacks.
-  function* chartSteps(nodes, root, weight, scale, tieBreak) {
+  // A tree with a dedicated node per occurrence may supply its own bars.
+  // Only x0 and x1 are written, all other fields are read-only.
+  function* chartSteps(nodes, root, weight, scale, tieBreak,
+                      bar=(k,w)=>({x0:0,x1:Infinity,k,w,node:nodes[k],depth:nodes[k].depth})) {
     const rects=[],levels=[];
     let width=0;
-    const bar=(k,w)=>({x0:0,x1:Infinity,k,w,node:nodes[k],depth:nodes[k].depth});
     const order=(a,b)=>b.w-a.w || (tieBreak ? tieBreak(a.k,b.k) : 0);
     const stack=[bar(root,0)], scales=[scale];
     let visited=0;
@@ -216,13 +218,16 @@
         stack.push(children[j]);scales.push(inner);
       }
     }
-    // Pack large rows while this build can yield. Deferring the copy
-    // until the first draw blocks input on graphs with many siblings.
+    yield* packLevels(levels);
+    return {rects,levels,maxDepth:levels.length-1,width};
+  }
+  // Pack large rows while the builder can yield. Deferring the copy
+  // until the first draw blocks input on graphs with many siblings.
+  function* packLevels(levels) {
     for (let d=1;d<levels.length;d++) {
       if (!(d&16383)) yield;
       if (levels[d]?.length>=8192) yield* packSteps(levels[d]);
     }
-    return {rects,levels,maxDepth:levels.length-1,width};
   }
   const chartTree=(...args)=>window.TX.tasks.finish(chartSteps(...args));
 
@@ -359,5 +364,5 @@
     }
   }
 
-  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,miniSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
+  window.TX.flameGeometry = {laneAllocator,timeIndex,timeIndexSteps,visibleRows,sampleRows,chartTree,chartSteps,packLevels,miniSteps,frameAt,pixelRow,phaseStrip,phaseStripSteps,visitStrip};
 })();

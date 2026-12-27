@@ -221,12 +221,14 @@
           if (!value) continue;
           const p=routes[r].parent;
           if (mask[p] && !slots[p]) continue;
+          const name=routes[r].name;
+          if (allowed[r] && configured.has(name) && !conflicts.has(name)) yield* checkSteps(name);
           slots[r]=++count;
           visit(slots[p] || 0,r,value);
         }
       }
       const result={row,rowSteps,weight,canPick,timedSteps,byName,
-        children:p=>X.tasks.finish(childSteps(p)),label:r=>label(routes[r].name)};
+        children:p=>X.tasks.finish(childSteps(p)),independent:r=>routes[r].independent,label:r=>label(routes[r].name)};
       if (!needle) views.set(side,result);
       return result;
     }
