@@ -65,9 +65,9 @@ button { cursor: pointer; }
 .chip-x:hover { color: var(--ink); }
 #view-loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
   padding:16px; gap:8px; overflow-wrap:anywhere; color:var(--muted); font-size:13px; }
-:is(#flame,#spans,#violins)[aria-busy=true]:not([data-refresh]) { visibility:hidden; }
+:is(#flame,#spans,#phase-overview,#violins)[aria-busy=true]:not([data-refresh]) { visibility:hidden; }
 #violins[data-refresh]:not([inert]) ~ #view-loading { pointer-events:none; }
-#violins[data-refresh] ~ #view-loading span { color:var(--ink); background:var(--surface);
+:is(#violins,#spans,#phase-overview)[data-refresh] ~ #view-loading span { color:var(--ink); background:var(--surface);
   border:1px solid var(--edge); border-radius:7px; padding:9px 14px; box-shadow:var(--shadow);
   animation:show-update .15s steps(1,end); }
 @keyframes show-update { from { opacity:0; } }
@@ -146,6 +146,7 @@ canvas.layer { transform-origin:0 0; }
 @media (min-width:621px) {
   /* Leave room for a selection. Picking a point should not move the chart. */
   .controls .chips { flex:1 1 440px; pointer-events:none; }
+  .controls .chips:has(#find-open[aria-expanded=true]) { flex-basis:650px; }
   .controls .chips > * { pointer-events:auto; }
   .controls .sel-chip { flex:1 1 162px; max-width:max-content; }
 }
@@ -158,6 +159,34 @@ canvas.layer { transform-origin:0 0; }
 #name-text b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .span-glyph { width: 14px; height: 7px; border-radius: 2px; background: var(--muted); flex: none; }
 .controls .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+#history, #find { display:flex; align-items:center; }
+#history[aria-busy=true] { position:relative; cursor:progress; }
+#history[aria-busy=true]::after {
+  content:""; position:absolute; bottom:0; width:100%; height:2px; background:var(--left);
+  animation:show-update .2s steps(1,end);
+}
+@media (prefers-reduced-motion:no-preference) {
+  #history[aria-busy=true]::after {
+    width:40%; animation:show-update .2s steps(1,end),history-progress .75s .2s ease-in-out infinite alternate;
+  }
+}
+@keyframes history-progress { to { transform:translateX(150%); } }
+#find:has(#find-input:not([hidden])) {
+  border:1px solid var(--edge); background:var(--surface); border-radius:7px;
+  width:min(300px,100%); box-sizing:border-box;
+}
+#find:has(#find-input:focus) { outline:2px solid var(--sel); outline-offset:-1px; }
+#find .quiet-btn { flex:none; }
+#find-input { min-width:0; flex:1; border:none; outline:none; padding:4px 2px; color:var(--ink);
+  font:12.5px var(--sans); background:none; appearance:none; }
+#find-input::-webkit-search-cancel-button { display:none; }
+#find-count, #spans-summary { color:var(--muted); font:11.5px var(--sans);
+  white-space:nowrap; font-variant-numeric:tabular-nums; margin:0 6px; }
+#find-count { max-width:90px; white-space:normal; text-align:right; line-height:1.13; }
+@media (pointer:coarse) {
+  #find-input { font-size:16px; }
+  #history .quiet-btn, #find .quiet-btn { width:32px; height:34px; }
+}
 .seg { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 2px; }
 .seg button { border: 0; background: none; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
@@ -354,13 +383,6 @@ canvas.layer { transform-origin:0 0; }
 .empty { color: var(--muted); padding: 8px 18px; margin: 0; }
 
 /* Spans */
-.spans-scope { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; min-height: 30px; font-size: 13px; }
-.spans-scope b { font-weight: 600; }
-.spans-scope span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.spans-scope.table-scope { flex-wrap: wrap; gap: 6px 16px; }
-.spans-scope .spans-find { flex: 0 0 auto; width: min(var(--spans-find-width, 430px), 100%); box-sizing: border-box; border: 1px solid var(--edge); background: var(--surface); border-radius: 7px; padding: 5px 9px; font: 12.5px var(--sans); color: var(--ink); }
-.spans-scope .spans-find:focus { outline: 2px solid var(--sel); outline-offset: -1px; }
-.spans-summary { display: flex; flex: 1; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 12px; min-width: min(230px, 100%); margin-left: auto; text-align: right; font-size: 11.5px; }
 .spans-table tr.context .nm { color: var(--muted); }
 .spans-none { color: var(--muted); font-size: 13px; margin: 14px 2px; }
 .spans-table th.mine, .spans-table td.mine { background: var(--band); }
@@ -646,10 +668,6 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .dataset-editor { border-inline-start:1px solid var(--edge); padding-inline-start:12px; }
 #dataset-menu .layout-head { height:32px; box-sizing:border-box; }
 #dataset-menu .layout-list, #dataset-roles { margin-top:4px; }
-#dataset-key { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:4px 8px; padding:8px 2px 6px;
-  color:var(--muted); font-size:11.5px; }
-#dataset-key span { display:flex; align-items:center; gap:4px; }
-#dataset-key svg { flex:none; }
 #dataset-scope { margin:2px 2px 6px; font-size:11.5px; color:var(--muted); }
 #dataset-roles { max-height:min(52vh,400px); overflow:auto; }
 #dataset-menu .dataset-close { position:absolute; top:8px; right:10px; }
@@ -674,7 +692,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 #range-resize { position:absolute; left:3px; bottom:2px; cursor:nesw-resize; touch-action:none; }
 #range-resize svg { width:13px; height:13px; }
 .phase-table { width:100%; }
-.spans-table mark,#setup-paths mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
+.spans-table mark,#setup-paths mark,.tl-name mark { background:color-mix(in srgb, #e1ae38 38%, transparent); color:inherit; border-radius:2px; }
 .phase-table .phase-name { white-space:nowrap; }
 .phase-table td.phase-name { box-shadow:inset -1px 0 var(--edge); }
 .phase-table td.phase-name { overflow:hidden; text-overflow:ellipsis; }
@@ -797,6 +815,7 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   #active-datasets { gap:5px; }
   .active-dataset { gap:2px; }
   .controls .chips { gap:2px; }
+  #find:has(#find-input:not([hidden])) { order:1; width:100%; }
   .range-chip { max-width:min(53vw,210px); }
 
 }
@@ -821,29 +840,25 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 /* Alignment is report-wide. Leave chart filters intact for the analysis
    views, but never suggest they limit the paths in this tree. */
 #controls[data-setup] #comparison-presets,
-#controls[data-setup] .chips > :not(#help,#download) { display:none; }
+#controls[data-setup] .chips > :not(#help,#download,#history,#find,#setup-reset,#setup-highlight),
+#controls:not([data-setup]) :is(#setup-reset,#setup-highlight) { display:none; }
 #controls[data-setup] .chips { flex:0 0 auto; }
 #setup {
-  --height:34px; --lane:80px; --indent:18px; --bar:0px;
-  --pick:color-mix(in srgb,var(--left) 12%,var(--bg));
-  --link:color-mix(in srgb,var(--left) 5%,var(--bg));
+  --height:31px; --lane:80px; --indent:16px; --bar:0px;
   --accent:color-mix(in srgb,var(--left) 70%,var(--ink));
-  display:flex; flex-direction:column; overflow:hidden; padding-bottom:8px; max-width:1100px; margin-inline:auto;
-  font-size:13px;
+  display:flex; flex-direction:column; overflow:hidden; padding-bottom:8px;
+  font-size:12.5px;
 }
 #setup * { box-sizing:border-box; }
 #setup :focus-visible { outline-offset:-2px; }
-.setup-toolbar, #setup-columns, #setup-headings, .setup-label, #setup-recording,
+#setup-columns, #setup-headings, .setup-label, #setup-recording,
 #setup-tools, #setup-pages, .setup-folds, #setup-loading { display:flex; align-items:center; }
-.setup-toolbar { min-height:38px; gap:4px; flex-wrap:wrap; margin-bottom:5px; }
-.setup-toolbar h2 { font-size:14px; font-weight:600; margin:0 14px 0 0; }
 #setup input:not([type=checkbox]) { min-width:0; color:var(--ink); background:var(--surface);
   border:1px solid var(--line); padding:3px 8px; border-radius:6px; height:28px; }
-#setup-find { width:clamp(128px,20vw,270px); }
 #setup-highlight { max-width:min(25vw,280px); text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
-#setup-columns { margin-right:var(--bar); background:var(--band); border-block:1px solid var(--edge);
-  color:var(--muted); font-size:12px; min-height:32px; flex:none; }
-#setup-columns .setup-label { padding-left:9px; gap:8px; white-space:nowrap; }
+#setup-columns { margin-right:var(--bar); box-shadow:inset 0 -1px 0 var(--grid);
+  color:var(--muted); font-size:12px; font-weight:500; min-height:31px; flex:none; }
+#setup-columns .setup-label { padding-left:8px; gap:12px; white-space:nowrap; }
 #setup-headings, .setup-folds, #setup-pages { flex:none; }
 #setup-pages { margin-left:auto; font-variant-numeric:tabular-nums; flex-shrink:1; min-width:0; }
 #setup-pages span { overflow:hidden; text-overflow:ellipsis; }
@@ -859,23 +874,22 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 #setup-paths[aria-busy=true] { opacity:.6; }
 #setup-empty { padding:8px; text-align:center; color:var(--muted); }
 .setup-path-row { left:0; right:0; position:absolute; display:flex; height:var(--height);
-  color:var(--muted); user-select:none; -webkit-user-select:none; }
-.setup-path-row:is(.split,.root) { color:var(--ink); font-weight:500; }
-.setup-path-row.root { font-weight:600; }
-.setup-path-row.related { background:var(--link); }
+  border-bottom:1px solid var(--grid); user-select:none; -webkit-user-select:none; }
+.setup-path-row.split { font-weight:500; }
+.setup-path-row.related { background:var(--band); }
 .setup-path-row.related .setup-path-label { color:var(--accent); }
-.setup-path-row:hover { background:var(--band); }
-.setup-path-row.picked { background:var(--pick); box-shadow:inset 3px 0 var(--left); color:var(--ink); font-weight:500; }
+.setup-path-row:hover, .setup-path-row.picked { background:var(--raised); }
+.setup-path-row.picked { box-shadow:inset 2px 0 var(--sel); }
 .setup-path-row[data-source] { opacity:.55; }
-.setup-path-row[data-over] { background:var(--pick); box-shadow:inset 0 0 0 2px var(--left); }
-.setup-label { flex:1; min-width:0; position:relative; padding-left:calc(6px + var(--depth,0) * var(--indent)); }
-.setup-arm { position:absolute; top:0; bottom:0; margin-left:6px; width:0; border-left:1px solid var(--line); pointer-events:none; }
+.setup-path-row[data-over] { background:var(--raised); box-shadow:inset 0 0 0 2px var(--left); }
+.setup-label { flex:none; width:var(--space); position:relative; padding-left:calc(6px + var(--depth,0) * var(--indent)); }
+.setup-arm { position:absolute; top:0; bottom:-1px; width:0; border-left:1px solid var(--line); pointer-events:none; }
 .setup-arm.last { height:50%; }
 .setup-arm.elbow::after { content:""; position:absolute; top:calc(var(--height) / 2);
-  width:calc(var(--indent) - 6px); height:1px; background:var(--line); }
+  width:calc(var(--indent) - 10px); height:1px; background:var(--line); }
 #setup .setup-fold, .setup-path-label, .setup-cell, .setup-heading { border:0; background:none; padding:0; }
 #setup .setup-fold { display:inline-flex; align-items:center; justify-content:center;
-  height:100%; width:21px; flex:none; color:var(--muted); }
+  height:100%; width:18px; flex:none; color:var(--muted); }
 #setup button.setup-fold:hover { background:var(--raised); color:var(--ink); }
 #setup .setup-fold[aria-expanded=true] svg { transform:rotate(90deg); }
 #setup .setup-fold.fork { color:var(--accent); }
@@ -887,6 +901,9 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .setup-path-row:not(.root) .setup-path-label, button.setup-cell { cursor:grab; touch-action:pan-y; }
 .setup-path-row.root .setup-path-label { cursor:default; }
 .setup-cell, .setup-heading { flex:none; width:var(--lane); display:flex; align-items:center; justify-content:center; }
+.setup-label + .setup-cell { box-shadow:inset 1px 0 var(--edge); }
+.setup-heading { position:relative; }
+.setup-heading::before { content:""; position:absolute; left:0; height:15px; border-left:1px solid var(--line); }
 .setup-heading { gap:3px; min-width:0; padding:0 3px; min-height:30px; }
 .setup-heading span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .setup-heading:hover, .setup-heading[aria-pressed=true] { color:var(--ink); background:var(--raised); }
@@ -897,13 +914,14 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transparent); }
 .setup-cell[aria-pressed=true] i { outline:1.5px solid var(--chip); outline-offset:3px; background:var(--chip); }
 .scoped .setup-cell[aria-pressed=false] i { opacity:.4; }
-#setup-tools { gap:4px; background:var(--pick); white-space:nowrap; min-height:var(--height);
+#setup-tools { gap:4px; background:var(--raised); white-space:nowrap; min-height:calc(var(--height) - 1px);
   padding:0 6px; flex:none; justify-content:flex-end; }
 #setup-paths > #setup-tools { position:absolute; right:calc(100% - var(--space)); max-width:calc(var(--space) - 14px); }
 #setup-paths > #setup-tools[data-edit] { left:6px; }
 #setup-tools .quiet-btn { flex:none; }
 #setup-tools .quiet-btn:hover { background:var(--surface); }
-#setup-tools #setup-skip { color:var(--accent); }
+#setup-tools #setup-skip { color:var(--muted); }
+#setup-tools #setup-skip:hover { color:var(--ink); background:var(--surface); }
 #setup-tools .text-btn { min-height:26px; padding:3px 8px; }
 #setup-tools .primary { color:white; background:color-mix(in srgb,var(--left) 82%,#102844); }
 #setup-name { flex:1; }
@@ -919,9 +937,6 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
 #setup[data-small] #setup-columns .setup-label:has(#setup-pages:not([hidden])) > :is(span,.setup-folds) { display:none; }
 @media (max-width:620px) {
   #setup { padding-inline:6px; }
-  .setup-toolbar h2 { font-size:13px; margin-right:2px; }
-  #setup .setup-toolbar { gap:2px; }
-  #setup-find { width:100px; flex:1; }
   #setup-highlight { display:none; }
   #setup-columns .setup-label { gap:3px; padding-left:4px; }
   .setup-heading { font-size:11px; }
@@ -929,7 +944,6 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
   #setup-recording strong { max-width:24%; }
 }
 @media (max-width:430px) {
-  .setup-toolbar h2 { display:none; }
   #setup-columns .setup-label:has(#setup-group:not([hidden])) .setup-folds { display:none; }
 }
 @media (pointer:coarse) {
@@ -976,24 +990,15 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     <div class="view" id="flame" hidden><canvas id="flame-canvas" role="img" aria-label="Spans stacked: where they ran, or merged heaviest first"></canvas></div>
     <div class="view list" id="timeline" hidden></div>
     <div class="view list" id="spans" hidden><div id="spans-body"></div></div>
+    <div class="view list" id="phase-overview" hidden></div>
     <div id="view-loading" role="status" hidden>
       <span></span><button type="button" class="text-btn" hidden>Retry</button>
     </div>
 
-    <div class="view list" id="phase-overview" hidden></div>
-    <section class="view list" id="setup" aria-labelledby="setup-title" hidden>
-      <div class="setup-toolbar">
-        <h2 id="setup-title">Align recordings</h2>
-        <input type="search" id="setup-find" aria-label="Find a path" aria-controls="setup-paths" placeholder="Find a path…" autocomplete="off" spellcheck="false">
-        <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
-        <div class="spacer"></div>
-        <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset</button>
-        <button type="button" class="quiet-btn" id="setup-undo" title="Undo path edit (Ctrl or ⌘ Z)" aria-label="Undo" disabled><i data-icon="undo"></i></button>
-        <button type="button" class="quiet-btn" id="setup-redo" title="Redo path edit (Ctrl or ⌘ Shift Z)" aria-label="Redo" disabled><i data-icon="redo"></i></button>
-      </div>
+    <section class="view list" id="setup" aria-label="Align recordings" hidden>
       <div id="setup-columns">
         <div class="setup-label">
-          <span>Call tree</span>
+          <span>Span</span>
           <div class="setup-folds">
             <button type="button" class="quiet-btn" id="setup-collapse" aria-label="Collapse to differences" title="Collapse to differences"><i data-icon="chevrons-up"></i></button>
             <button type="button" class="quiet-btn" id="setup-expand" aria-label="Expand all" title="Expand all"><i data-icon="chevrons-down"></i></button>
@@ -1084,11 +1089,26 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
         <div class="chips">
+          <span id="spans-summary" data-for="spans" hidden></span>
+          <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
+          <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
           <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured"><i data-icon="x"></i></button></span>
           <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
           <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
+          <div id="find" role="search">
+            <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i></button>
+            <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
+            <span id="find-count" role="status" hidden></span>
+            <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
+            <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
+            <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
+          </div>
+          <div id="history" role="group" aria-label="Edit history">
+            <button type="button" class="quiet-btn" id="undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled><i data-icon="undo"></i></button>
+            <button type="button" class="quiet-btn" id="redo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled><i data-icon="redo"></i></button>
+          </div>
           <button class="quiet-btn" id="picture" type="button" data-for="violins" data-for-phase="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
           <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><i data-icon="panels-top-left"></i></button>
           <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><i data-icon="download"></i></button>
@@ -1110,7 +1130,6 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
         <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
-        <div id="dataset-key" aria-hidden="true"></div>
         <p id="dataset-scope" hidden>Only left and right fills are compared.</p>
         <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
       </section>
@@ -1687,7 +1706,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     side: Object.create(null), compareFlame: false, range: null, factors: new Map(),
     sel: null, card: null, hover: null, hoverCol: null,
     sort: { key: 'self', dir: -1 }, name: null, namePath: null, profileRoot: null,
-    tableTree: false, spansQuery: '', treeOpen: new Map(), treeLevel: 2,
+    tableTree: false, treeOpen: new Map(), treeLevel: 2,
+    spansQuery: '', phaseQuery: '', pathQuery: '',
   };
   X.readView = () => ({mode:S.mode, ...(S.stat === 'median' ? {} : {stat:S.stat}), linear:S.linear, range:S.range, axisMs:S.axisMs || null});
   X.applyView = (view={}) => Object.assign(S,{mode:'share',stat:'median',linear:false,range:null,axisMs:null},view);
@@ -7502,18 +7522,65 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   };
 })();
 </script>
+<script data-v="history">
+// One order for report edits. Each owner keeps its own snapshots so a new
+// layout preset can forget its edits and a failed path update can roll back
+// without restoring an unrelated layout. Only user edits branch the history.
+(function () {
+  'use strict';
+  const X=window.TX;
+  let serial=0;
+  function journal() {
+    let past=[],future=[],branch=0;
+    function push(stack,value) {
+      stack.push({order:++serial,value});
+      if (stack.length>100) stack.shift();
+    }
+    return {
+      get undo(){return past.at(-1);},
+      get redo(){
+        // A later edit in either journal invalidates an older redo. Keep
+        // this reversible until a staged path edit actually succeeds.
+        const top=future.at(-1);
+        if (top && top.order>Math.max(layout.branch,setup.branch)) return top;
+      },
+      get branch(){return branch;},
+      record(value) {
+        push(past,value);
+        branch=serial;
+        future.length=0;
+      },
+      step(direction,value) {
+        const undo=direction==='undo';
+        (undo?past:future).pop();
+        push(undo?future:past,value);
+      },
+      clear(){past.length=future.length=0;},
+      snapshot(){return {past:past.slice(),future:future.slice(),branch};},
+      restore(saved){past=saved.past.slice();future=saved.future.slice();branch=saved.branch;},
+    };
+  }
+  const layout=journal(),setup=journal();
+  function next(direction) {
+    const a=layout[direction], b=setup[direction];
+    if (b && (!a || b.order>a.order)) return 'setup';
+    if (a) return 'layout';
+  }
+  X.history={layout,setup,next};
+})();
+</script>
 <script data-v="layout">
-(function install(history,previous) {
+(function install(staged,previous) {
   'use strict';
   const X = window.TX,
     data = X.data,
     meta = X.meta;
   const V = window.ViolinTree;
-  const index = history?.index || X.traceIndex(X.NU);
+  const index = staged?.index || X.traceIndex(X.NU);
   let reuse=previous && index.reuseFrom(previous);
   const {paths, routes, units, patterns, variants, routesByName, derivedRoutes, observed} = index;
   const preview = X.selectorPreview(index);
-  let indexed = history?.index ? X.NU : 0, ready = false, resumed = false, starting;
+  let indexed = staged?.index ? X.NU : 0, ready = false, resumed = false, starting;
 
   // Loading builds the active index incrementally. A rules edit builds a
   // separate index without changing any observable view until commit().
@@ -7649,10 +7716,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     if (n?.group !== undefined) return n.children.flatMap((c) => matchedRoutes(c.id));
     return plan?.matches.get(normal(id)) || [];
   }
-  function includesDerived(id,cohort) {
-    if (!derivedRoutes.size) return false;
-    const routes=matchedRoutes(isRest(id) ? id.slice(6) : id);
-    return routes.some(r=>derivedRoutes.has(r) && cohort.some(i=>derivedRoutes.get(r).has(i)));
+  // Resolve the relevant routes once per phase, even when comparing
+  // thousands of distinct queries for that phase.
+  function derivedTest(id) {
+    if (!derivedRoutes.size) return null;
+    const routes=matchedRoutes(isRest(id) ? id.slice(6) : id).filter(r=>derivedRoutes.has(r));
+    if (!routes.length) return null;
+    return cohort=>routes.some(r=>cohort.some(i=>derivedRoutes.get(r).has(i)));
   }
   const independent = (id) => matchedRoutes(id).length > 0 && matchedRoutes(id).every((r) => routes[r].independent);
   const flowOf = (id) => matchedRoutes(id).some((r) => routes[r].independent || paths[routes[r].path]?.flow);
@@ -7866,7 +7936,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     apply(prepared);
   }
   async function commit(publish,check) {
-    if (!history || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
+    if (!staged || indexed!==X.NU || ready) throw Error('The new trace index is incomplete.');
     // Users may continue editing during preparation. Recheck the revision
     // before publishing, so a late edit or undo cannot be overwritten.
     let prepared;
@@ -7884,7 +7954,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     X.layout = layout;
     apply(prepared);
   }
-  const {past, future} = history || {past:[], future:[]};
+  const history=X.history.layout;
   // Factor changes participate in the same undo sequence, but do not
   // replace the measured layout, invalidate profiles or touch saved presets.
   const snapshot = () => ({layout:JSON.stringify(tree.state), factors:JSON.stringify([...factors()])});
@@ -7897,21 +7967,20 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     if (X.S) X.S.factors = new Map(JSON.parse(value.factors));
     if (same) applyFactors();
     else apply();
-    X.emit('history', { edit: false });
   }
-  function stepHistory(from,to) {
-    if (!from.length) return false;
-    const before = snapshot(), target = from.pop();
-    to.push(before);
-    try { restore(target,before); }
+  function stepHistory(direction) {
+    const target=history[direction];
+    if (!target) return false;
+    const before = snapshot();
+    try { restore(target.value,before); }
     catch (error) {
       // Earlier edits may conflict with paths introduced by a Setup rule.
-      from.push(target);
-      to.pop();
       restore(before);
       X.toast?.(error.message);
       return false;
     }
+    history.step(direction,before);
+    X.emit('history', { edit: false });
     return true;
   }
   function change(fn, action = fn.name, measured) {
@@ -7929,9 +7998,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           V.validate(rootKey(),tree.state);
           apply(X.tasks.finish(prepare(measured)));
         }
-        past.push(before);
-        if (past.length > 100) past.shift();
-        future.length = 0;
+        history.record(before);
         X.emit('history', { edit: true, action });
         return result;
       } catch (error) {
@@ -8044,11 +8111,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   }
   let sampleKey, samples, author;
   const layout = {
-    indexChunk, includesDerived, partitionOf, suggestionSteps,
+    indexChunk, derivedTest, partitionOf, suggestionSteps,
     rebuild(aliases) {
-      if (!aliases) return install({past,future},index);
+      if (!aliases) return install({},index);
       const renamed=index.relabel(aliases);
-      return renamed && install({past,future,index:renamed});
+      return renamed && install({index:renamed});
     },
     get author() {
       // apply() invalidates the plan and previews. Only changing the
@@ -8084,7 +8151,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       return saved();
     },
     get canUndo() {
-      return past.length > 0;
+      return !!history.undo;
     },
     rootKey: () => (ready ? rootKey() : null),
     progress: () => [X.chunksLoaded(), X.chunkCount],
@@ -8096,7 +8163,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     load: change(load),
     // A named preset owns its edit history. Undo must never autosave an edit
     // from the previous preset into this one, even if the two trees are equal.
-    resetHistory() { past.length = future.length = 0; },
+    resetHistory() { history.clear(); X.emit('history',{edit:false}); },
     fresh: change(fresh),
     reset: change(() => load(saved()?.layout)),
     shown,
@@ -8242,13 +8309,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     scenarioActive: fs => !!whatIf().scenarioKey(fs),
     breakdownSteps: () => whatIf().breakdownSteps(factors()),
     breakdown: () => X.tasks.finish(whatIf().breakdownSteps(factors())),
-    undo: () => stepHistory(past,future),
-    redo: () => stepHistory(future,past),
+    undo: () => stepHistory('undo'),
+    redo: () => stepHistory('redo'),
     check,
   };
   // A staged rebuild only accepts recording parts. Its views, edits and
   // history become accessible together when commit() publishes the layout.
-  if (history) return {indexSteps,commit};
+  if (staged) return {indexSteps,commit};
   X.layout=layout;
 })();
 </script>
@@ -9140,6 +9207,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       ctx.globalAlpha = 1;
     };
     if (S.card) { const c = G.p.cols.findIndex((col) => col.id === S.card); if (c >= 0) tint(c, 0.06); }
+    if (X.find.term) {
+      for (let c=first;c<end;c++) {
+        if (c===X.find.current?.i) tint(c,.14);
+        else if (G.p.cols[c].label.toLowerCase().includes(X.find.term)) tint(c,.055);
+      }
+    }
     if (lift && lift.moved) {
       for (const c of lift.columns) tint(c, 0.05);
       if (lift.to !== null && lift.to >= 0) tint(lift.to, 0.14);
@@ -9543,6 +9616,15 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       }
     });
   }
+  // Finding a column is a viewport change, never an edit selection.
+  function reveal(c) {
+    cancelAnimationFrame(fitFrame);
+    const x=G.xOf(c)*Z.z, edge=G.colW*Z.z/2;
+    if (x+Z.x<edge || x+Z.x>G.W-edge) {
+      Z.x=G.W/2-x;
+      zoomed();
+    } else drawHover();
+  }
   function zoomAt(px, py, f) {
     const z = clamp(Z.z * f, 1, MAX_ZOOM), k = z / Z.z;
     Z.x = px - (px - Z.x) * k; Z.y = py - (py - Z.y) * k; Z.z = z;
@@ -9811,7 +9893,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // Stop reading strips from the previous layout even without a render.
     if (G && G.layoutVersion!==X.layout.version) pendingDots=null;
   }
-  X.violins = { init, render, finishDots, drawHover, move, leave, click, rezoom, wheel, down, up, dbl, fit,
+  X.violins = { init, render, finishDots, drawHover, reveal, move, leave, click, rezoom, wheel, down, up, dbl, fit,
     nameAt, redrawDots, invalidate, closeMenu, get zoomed() { return Z.z > 1; }, get G() { return G; } };
 })();
 </script>
@@ -10303,13 +10385,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         rgb.set(fill,packed);
       }
       pixels[x]=packed;
-      if (style.dim!=null && node.name!==style.dim) image.data[x*4+3]=77;
+      if (dimmed(node,style)) image.data[x*4+3]=77;
     }
     c.putImageData(image,0,0);
     ctx.save();ctx.imageSmoothingEnabled=false;
     ctx.drawImage(canvas,edges.css(0),y,width/edges.density,h);
     ctx.restore();
     return wide;
+  }
+  function dimmed(node,style) {
+    return style.search ? !node.name?.toLowerCase().includes(style.search) : style.dim!=null && node.name!==style.dim;
   }
   function rows(ctx,chart,{d0,d1,xL,xR,y0,top,bottom},style,T) {
     const rowHeight=style.rowHeight || ROWH, edges=frameEdges(ctx);
@@ -10342,7 +10427,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const node = rc.node, color = style.color(node,T);
         // Asynchronous spans hollow, as in the flame chart.
         const hollow = node.async && bw >= 4, fill = hollow ? shade(T,color) : color;
-        ctx.globalAlpha = style.dim != null && node.name !== style.dim ? 0.3 : 1;
+        ctx.globalAlpha = dimmed(node,style) ? 0.3 : 1;
         edges.add(depth,x0,x1,y,rowHeight-1);
         if (strip) {
           const start=Math.max(rc.x0,d0), end=Math.min(rc.x1,d1);
@@ -10358,7 +10443,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           ctx.fillRect(edges.css(x0),y,Math.max(1,x1-x0)/edges.density,rowHeight-1);
         }
         if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), rowHeight - 2.2); }
-        if (node.name===style.selected && bw>=3) {
+        if ((rc===style.found || node.name===style.selected) && bw>=3) {
           ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
           ctx.strokeRect(sx+.75,y+.75,bw-1.5,rowHeight-2.5);
         }
@@ -11262,6 +11347,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     renderList();
     menu.querySelector('[data-filter]').focus({ preventScroll: true });
   }
+  function focusFilter() {
+    if (menu.hidden) return false;
+    const filter=menu.querySelector('[data-filter]');
+    filter.focus({preventScroll:true});filter.select();
+    return true;
+  }
   function openHidden(ids, rect) {
     closeAdd();
     if (ids.length === 1) { X.layout.unskip(ids[0]); return; }
@@ -11521,7 +11612,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     group.disabled=ticked.size<2;
   }
   X.picker = {
-    init, openAdd, openHidden, renderList, closeAdd, cancelAdd,
+    init, openAdd, openHidden, renderList, closeAdd, cancelAdd, focusFilter,
     get adding() { return !!accepting; },
     get preparing() { return !!preparing || !!table?.busy; },
     get open() { return !!menu && !menu.hidden; },
@@ -11888,6 +11979,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 (function () {
   const shapes = {
+    "search": '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
     "undo": '<path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12h-2"/>',
     "redo": '<path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0 0 12h2"/>',
     "circle-help": '<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.7 2.5c-1.1.7-1.7 1-1.7 2.2M12 17h.01"/>',
@@ -12447,6 +12539,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       return;
     }
     if (model().pos.has(i)) X.nav.set(...extent(i), {animate:timeView(),unit:i,push:true});
+  };
+  // Both time views share the same recorded clock. A search jump moves
+  // the window just like a double click, without picking the occurrence.
+  X.nav.showSpan = (unit,row,reveal=false) => {
+    const nav=model();
+    if (!nav.pos.has(unit)) return;
+    const raw=X.recordedSpans(unit);
+    if (row<0 || (raw ? row>=raw.flat.length/5 : row!==0)) return;
+    const start=nav.start[unit]+(raw ? raw.flat[row*5+2]/1000 : 0);
+    const duration=raw ? raw.flat[row*5+3]/1000 : data.units[unit].ms;
+    const pad=Math.max(duration*.05,1e-3);
+    X.nav.set(start-pad,start+duration+pad,{animate:true,push:true,focus:{unit,row,reveal}});
   };
   X.nav.fitAll = () => move(...range(),{animate:true,push:true});
   X.nav.arrange = (mode) => {
@@ -13485,10 +13589,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   function* build(units) {
     const roots = X.TRACKS.map((_,k) => 1+k);
+    let deepest=0;
     const nodes = [0,...roots].map(k => ({name:'', part:-1, parent:-1, depth:-1, async:k>0,
       kids:new Map(), dur:0, n:0, self:0, path:k ? '~'+k : ''}));
     const {calls,recorded}=callIndex(nodes,(parent,name,part,id)=>{
       const node=new Call(name,part ?? X.layout.partOfPath(id),parent,nodes[parent],id);
+      deepest=Math.max(deepest,node.depth);
       if (part===undefined) node.ownPart=X.layout.colors.mainPart(X.layout.path(id).selfPattern);
       return node;
     });
@@ -13554,7 +13660,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     for (const root of [0,...roots]) for (const k of nodes[root].kids.values()) nodes[root].dur+=nodes[k].dur;
     if (loaded<units.length) X.prefetchChunks();
-    return {nodes,roots,loaded,all:units.length};
+    return {nodes,roots,deepest,loaded,all:units.length};
   }
 
   // Keep the full view and at most one selection. Opening a selected unit
@@ -14311,6 +14417,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
     const {width,density,offset,first,last}=strip, {flat,flow}=sp;
+    const q=X.find.term;
     const pxPerUs=scale*density/1000, origin=a*density+offset;
     const through=S.slabColors.timeline === 'through';
     if (through) X.layout.colors.sampleMain(i,(start+.5-origin)/pxPerUs,1/pxPerUs,strip.owners,start,stop);
@@ -14342,12 +14449,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         if (S.name===null && strip.pixels[pos] && strip.units[pos]===i) continue;
         right=left+1;
       }
-      const match=S.name!==null && sp.names[flat[r*5]]===S.name;
+      const name=sp.names[flat[r*5]];
+      const match=q ? name.toLowerCase().includes(q) : S.name!==null && name===S.name;
       if (match) {
         (strip.outlines ||= []).push((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
           Math.max(1,bw/density-1.5));
       }
-      const opacity=S.name===null || match ? 1 : -1;
+      const opacity=(!q && S.name===null) || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
       const colorStart=origin+flow.lo[r]*pxPerUs, colorEnd=origin+flow.hi[r]*pxPerUs;
       const part=through || d===0 ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
@@ -14399,7 +14507,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // Multiple subpixel spans on one row can share a physical pixel.
     const lastPx = new Float64Array(1 + l.depth + (lanes ? lanes.total : 0)).fill(-1);
     const root = T.flameRoot;
-    const dim = S.name !== null, through = S.slabColors.timeline === 'through';
+    const q=X.find.term, found=X.find.current, dim=!!q || S.name!==null, through=S.slabColors.timeline==='through';
+    const activeUnit=q ? found?.item : spanHi?.unit, activeRow=q ? found?.i : spanHi?.row;
+    const matches=name=>q ? name.toLowerCase().includes(q) : name===S.name;
     const edges=P.frameEdges(ctx), {density,offset,pixel,css,snap}=edges;
     let strip, asyncTicks;
     function ensureStrip() {
@@ -14421,7 +14531,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       // No main span in this unit can fit text. Rasterize its actual intervals at device
       // pixel centers. Units with overlapping tails retain the ordinary draw order.
       const spanStart=X_(line.spanStart[j]), spanEnd=X_(line.spanEnd[j]);
-      const compact=!sel && spanHi?.unit!==i && spanEnd-spanStart<=26 && line.disjoint[j];
+      const compact=!sel && activeUnit!==i && spanEnd-spanStart<=26 && line.disjoint[j];
       const start=Math.max(0,pixel(spanStart)), stop=Math.min(canvas.width,pixel(spanEnd));
       let isolated=false;
       if (compact && w<1 && l.y0+ROWH>top && l.y0<H) {
@@ -14470,8 +14580,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
             ensureStrip();
             const pos=(flow.depth[r]-firstDepth)*strip.width+x;
             const part=through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
-            const match=dim && names[f[r*5]]===S.name;
-            if (match || (spanHi?.unit===i && spanHi.row===r))
+            const match=dim && matches(names[f[r*5]]);
+            if (match || (activeUnit===i && activeRow===r))
               (strip.outlines ||= []).push(css(x)+.75,l.y0+flow.depth[r]*ROWH+.75,1);
             strip.pixels[pos]=(dim && !match ? -1 : 1)*(part<0 ? NEUTRAL_FILL : FIRST_PHASE+part);
             strip.units[pos]=i; strip.rows[pos]=r;
@@ -14492,7 +14602,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           const part = through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
           const color = s.depth === 0 ? root : part >= 0 ? T.cols[part] : async && through ? T.faint : T.unowned;
           const hollow = async && bw >= 4 && h >= 5, fill = hollow ? shade(T,color) : color;
-          if (dim || fade !== 1) ctx.globalAlpha = (dim && s.name !== S.name ? 0.3 : 1) * fade;
+          const match=dim && matches(s.name);
+          if (dim || fade !== 1) ctx.globalAlpha = (dim && !match ? 0.3 : 1) * fade;
           const x0=pixel(sx), x1=pixel(ex);
           edges.add(row-1,x0,x1,y,h);
           const start=Math.max(css(x0),xL), stop=Math.min(css(x1),xR);
@@ -14534,7 +14645,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
             if (t) barText(ctx,t,tx,y+h/2,fill);
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
-          if ((dim && s.name === S.name) || (spanHi && spanHi.unit === i && spanHi.row === r)) {
+          if (match || (activeUnit===i && activeRow===r)) {
             ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
             ctx.strokeRect(sx + 0.75, y + 0.75, Math.max(1, bw - 1.5), h - 1.5);
           }
@@ -14587,10 +14698,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   function heavyRows(chart, y0, T) {
     const xL=LEFT, xR=W-RIGHT, h=profile;
+    const q=X.find.term, hit=X.find.current;
     const strip=!h.comparison && S.slabColors.profile==='through' ? phaseStrip(chart,h) : null;
     hot.profiles.push({chart,y0,xL,unit:(win.d1-win.d0)/(xR-xL),start:win.d0});
     P.rows(ctx,chart,{d0:win.d0,d1:win.d1,xL,xR,y0,top:X.contentTop()+AXIS,bottom:H}, {
       color:heavyColor,strip,selected:h.comparison ? null : S.name,dim:h.comparison ? S.name : null,
+      search:q,found:hit?.item===chart ? chart.rects[hit.i] : null,
       label:node=>!h.comparison && node.depth===0 && !node.async && !h.focus
         ? (h.unit!==null ? data.units[h.unit].l : X.nUnits(h.units))+' · '+X.fmtMs(h.total) : node.name,
     },T);
@@ -14706,15 +14819,20 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (!b) return;
     if (b.heavy) { setWindow(b.heavy.x0 - (b.heavy.x1 - b.heavy.x0) * 0.03, b.heavy.x1 + (b.heavy.x1 - b.heavy.x0) * 0.03, true); return; }
     X.select(b.i, {keepWindow:true});
-    zoomToSpan(b.i, Math.max(0, b.r), true);
+    const row=Math.max(0,b.r);
+    spanHi={unit:b.i,row};
+    X.nav.showSpan(b.i,row,true);
   }
-  function zoomToSpan(unit, row, reveal = false) {
-    if (S.flame!=='time' || !timeModel().lineOf[unit]) return;
-    const raw = X.recordedSpans(unit);
-    if (!raw || row < 0 || row >= raw.flat.length / 5) return;
-    const a = timeline.nav.start[unit] + raw.flat[row * 5 + 2] / 1000, duration = raw.flat[row * 5 + 3] / 1000;
-    spanHi = {unit, row};
-    X.nav.set(a - duration * .05, a + duration * 1.05, {animate:true, push:true, focus:{unit, row, reveal}});
+  function revealFrame(chart,rect) {
+    const line=hot?.profiles.find(p=>p.chart===chart);
+    if (line) {
+      const y=line.y0+rect.depth*ROWH, top=X.contentTop()+AXIS;
+      if (y<top || y+ROWH>H) scrollTo(scrollY+y-top-ROWH);
+    }
+    const {x0,x1}=rect, margin=(x1-x0)*.15;
+    if (x0<heavyWin.d0 || x1>heavyWin.d1 || x1-x0<(heavyWin.d1-heavyWin.d0)*.06)
+      setWindow(x0-margin,x1+margin,true);
+    else request();
   }
   function wheel(e, px) {
     const scale = e.deltaMode === 1 ? ROWH : e.deltaMode === 2 ? Math.max(1, H - X.contentTop() - AXIS) : 1;
@@ -14784,7 +14902,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     heavyWindow() { return [heavyWin.d0, heavyWin.d1]; },
     setHeavyWindow(d0, d1, animate) { setWindow(d0, d1, animate); },
     highlightSpan(unit, row) { spanHi = unit === null ? null : { unit, row }; request(); },
-    zoomToSpan,
+    revealFrame,
     // Spans count toward other columns now: their colours, merged again.
     layoutChanged() {
       profile=null;
@@ -14928,22 +15046,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (e.target.closest('canvas, button, input, label')) return;
       if (S.name !== null) pick(null);
     });
-    // Typing keeps the rows whose name has it; Escape clears it first.
-    root.addEventListener('input', (e) => {
-      if (!e.target.matches('[data-find]')) return;
-      S.spansQuery=e.target.value;
-      root.scrollTop=0;
-      render();
-    });
     let scrollFrame = 0;
     root.addEventListener('scroll',()=>{
       if (!scrollFrame) scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;drawRows?.();});
-    });
-    root.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !e.target.matches('[data-find]') || !e.target.value) return;
-      S.spansQuery = '';
-      render();
-      e.stopPropagation();
     });
   }
 
@@ -14958,16 +15063,28 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   // The selected unit's times alongside the full view. Match by actual
   // parents so identical names on other tracks stay independent.
-  let treeCache = null, selected=null;
-  function ownTimes(unit,tree) {
+  let selected=null;
+  function* ownTimes(unit,tree) {
     if (unit===null) return null;
     if (selected?.unit===unit && selected.tree===tree && selected.version===X.layout.version) return selected.times;
     const times=new Map();
     if (tree) {
-      for (const n of X.profile.tree(unit).nodes) if (n.depth>=0) times.set(n.path,{self:n.self,total:n.dur});
+      // Resolve just the selected unit's paths into the merged tree.
+      // A visibility test then costs one byte lookup per selected row.
+      const {nodes}=yield* X.profile.treeSteps(unit);
+      const ids=new Uint32Array(nodes.length);
+      for (let k=0;k<nodes.length;k++) {
+        if (k && !(k&8191)) yield;
+        const n=nodes[k];
+        if (n.depth<0) {ids[k]=k;continue;}
+        const kids=tree.nodes[ids[n.parent]].kids;
+        ids[k]=Array.isArray(kids)?kids[0]:kids.get(n.name);
+        times.set(n.path,{self:n.self,total:n.dur,id:ids[k]});
+      }
     } else {
       const u=X.layout.pathsOf(unit);
       for (let j=0;j<u.ids.length;j++) {
+        if (j && !(j&8191)) yield;
         const name=X.layout.path(u.ids[j]).name, m=times.get(name) || {self:0,total:0};
         m.self+=u.self[j]/1000; m.total+=u.dur[j]/1000;
         times.set(name,m);
@@ -14981,15 +15098,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const isOpen = node => S.treeOpen.size && S.treeOpen.has(node.path) ? S.treeOpen.get(node.path) : node.depth < S.treeLevel;
   // Every node shut or open down to a level, as the waterfall's buttons do.
   function setLevel(how) {
-    if (!treeCache) return;
-    const deepest = treeCache.nodes.reduce((m, q) => Math.max(m, q.depth), 0), now = Math.min(S.treeLevel, deepest + 1);
+    if (!prepared?.tree) return;
+    const {deepest}=prepared.tree, now=Math.min(S.treeLevel,deepest+1);
     S.treeLevel = { none: 0, less: Math.max(0, now - 1), more: now + 1 > deepest ? Infinity : now + 1, all: Infinity }[how];
     S.treeOpen.clear();
     lastKey = null;
     render();
   }
   function toggle(k) {
-    const node=treeCache?.nodes[k];
+    const node=prepared?.tree?.nodes[k];
     if (!node) return;
     S.treeOpen.set(node.path,!isOpen(node));
     lastKey = null;
@@ -14998,7 +15115,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   const VALUE = {
     name: (r) => r.name, part: (r) => (r.part >= 0 ? data.columns[r.part].label : '~'),
-    self: (r) => r.self, total: (r) => r.total, n: (r) => r.n, callers: (r) => r.callers, callees: (r) => r.callees,
+    self: (r) => r.self, total: (r) => r.total ?? r.dur, n: (r) => r.n, callers: (r) => r.callers, callees: (r) => r.callees,
   };
   const compare = (key,mine) => {
     const field=key==='oneSelf' ? 'self' : 'total', dir=S.sort.dir;
@@ -15009,50 +15126,66 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     };
   };
 
-  // The tree's rows in order, open nodes' children after them, each with which of its ancestors were last. Found: the
-  // paths whose name has q and those above them, all open; the ones above only to show where they are.
-  function treeRows(tree, cmp, q) {
-    const { nodes, roots } = tree, out = [];
-    // Parents precede children. Mark hits and propagate the descendant
-    // bit once, even for chains deeper than the JavaScript call stack.
-    const matches=q ? new Uint8Array(nodes.length) : null;
+  // Keep the display order as node IDs. Even an all-matching search
+  // materializes row objects only for the current scroll window.
+  const HIT=1, OPEN=2, LAST=4, SHOWN=8;
+  function* treeRows(tree,cmp,q) {
+    const {nodes,roots}=tree, flags=new Uint8Array(nodes.length);
+    // Parents precede children, so propagate context in one reverse pass.
     if (q) for (let k=nodes.length-1;k>=0;k--) {
+      if (!(k&8191)) yield;
       const node=nodes[k];
       if (node.depth<0) continue;
-      if (node.name.toLowerCase().includes(q)) matches[k]|=1;
-      if (matches[k]) matches[node.parent]|=2;
+      if (node.name.toLowerCase().includes(q)) flags[k]|=HIT;
+      if (flags[k]) flags[node.parent]|=OPEN;
     }
-    const rowOf = (k) => {
-      const nd = nodes[k];
-      return { k, name: nd.name, part: nd.part, async: nd.async, path: nd.path, kids: nd.kids.size ?? nd.kids.length,
-        open: q ? !!(matches[k]&2) : isOpen(nd), context: q ? !(matches[k]&1) : false,
-        self: nd.self, total: nd.dur, n: nd.n, depth:nd.depth };
-    };
-    const pending=[];
-    const push=(list,parent)=>{
-      const rows=(q ? list.filter(k=>matches[k]) : list).map(rowOf).sort(cmp);
-      for (let j=rows.length-1;j>=0;j--) {
-        const r=rows[j];
-        r.parent=parent;r.last=j===rows.length-1;
-        pending.push(r);
+    const ids=[], stack=[], order=(a,b)=>cmp(nodes[a],nodes[b]);
+    let work=0;
+    function* push(parents) {
+      let children=[];
+      for (const p of parents) for (const k of nodes[p].kids.values()) {
+        if (!(++work&8191)) yield;
+        if (!q || flags[k]) children.push(k);
       }
-    };
-    push([...nodes[0].kids.values(), ...roots.flatMap(k=>[...nodes[k].kids.values()])], null);
-    while (pending.length) {
-      const row=pending.pop();
-      out.push(row);
-      if (row.open && row.kids) push([...nodes[row.k].kids.values()],row);
+      if (!children.length) return;
+      if (children.length>1) children=yield* X.rows.sortSteps(children,order);
+      flags[children.at(-1)]|=LAST;
+      for (let j=children.length-1;j>=0;j--) {
+        if (!(++work&8191)) yield;
+        stack.push(children[j]);
+      }
     }
-    return out;
+    yield* push([0,...roots]);
+    while (stack.length) {
+      if (!(++work&8191)) yield;
+      const k=stack.pop(), n=nodes[k];
+      flags[k]|=SHOWN;
+      ids.push(k);
+      if (!q && isOpen(n)) flags[k]|=OPEN;
+      if (!(flags[k]&OPEN)) continue;
+      if (n.kids.length===1) {
+        const child=n.kids[0];
+        flags[child]|=LAST;
+        stack.push(child);
+      } else if (n.kids.size) yield* push([k]);
+    }
+    function row(k) {
+      const n=nodes[k];
+      return {k,name:n.name,part:n.part,async:n.async,path:n.path,kids:n.kids.size ?? n.kids.length,
+        self:n.self,total:n.dur,n:n.n,depth:n.depth,parent:n.parent,open:!!(flags[k]&OPEN),
+        last:!!(flags[k]&LAST),context:q && !(flags[k]&HIT)};
+    }
+    return {ids,nodes,flags,length:ids.length,slice:(a,b)=>ids.slice(a,b).map(row)};
   }
   // The tree's lines beside a row: through for each ancestor with more below it, and into the row itself; then the
   // arrow that opens or shuts it, but while finding, when the tree is open just to the paths found.
-  function guide(r, T, finding, maxDepth) {
+  function guide(r, T, finding, maxDepth, {nodes,flags}) {
     // Keep the most recent branches and the toggle visible at any depth.
-    const d = Math.min(maxDepth,r.depth), skip=r.depth-d;
+    const d = Math.min(maxDepth,r.depth);
     const w = d * INDENT + 14, h = 30, m = h / 2, open = r.kids && r.open;
     let p = '';
-    for (let a=r.parent;a?.depth>skip;a=a.parent) if (!a.last) p += `M${(a.depth - skip - 1) * INDENT + 7.5} 0V${h}`;
+    for (let k=r.parent,depth=d-1;depth>0;depth--,k=nodes[k].parent)
+      if (!(flags[k]&LAST)) p += `M${(depth-1) * INDENT + 7.5} 0V${h}`;
     if (d > 0) {
       const x = (d - 1) * INDENT + 7.5;
       p += `M${x} 0V${r.last ? m : h}M${x} ${m}H${x + 6}`;
@@ -15065,60 +15198,72 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   // Selecting a recording changes two columns, usually without changing
   // row order. Keep the sorted rows and widths independent of that selection.
-  let tableCache=null;
-  function tableData(tree,base,q,sortKey,mine) {
-    const key=JSON.stringify([base,tree,q,sortKey,S.sort.dir,VALUE[sortKey]?null:S.sel,
+  let tableCache=null,prepared=null;
+  function* tableData(tree,base,q,sortKey,mine) {
+    const key=JSON.stringify([base,!!tree,q,sortKey,S.sort.dir,VALUE[sortKey]?null:S.sel,
       tree && S.treeLevel,tree && [...S.treeOpen]]);
     if (tableCache?.key===key) return tableCache;
     const cmp=compare(sortKey,mine);
-    let rows,found=0;
+    let rows;
     if (tree) {
-      treeCache=X.profile.tree();
-      rows=treeRows(treeCache,cmp,q);
+      rows=yield* treeRows(tree,cmp,q);
     } else {
-      const names=X.profile.names();
-      found=names.length;
-      rows=q ? names.filter(r=>r.name.toLowerCase().includes(q)) : names.slice();
+      const names=yield* X.profile.nameSteps();
+      rows=[];
+      for (let i=0;i<names.length;i++) {
+        if (i && !(i&8191)) yield;
+        if (!q || names[i].name.toLowerCase().includes(q)) rows.push(names[i]);
+      }
     }
-    const visible=tree && (q || S.treeLevel!==Infinity || S.treeOpen.size) ? new Set() : null;
     let maxSelf=1e-9, maxTotal=1e-9, nameWidth=220, matched=0;
     let n=0, callers=0, callees=0;
-    for (const r of rows) {
-      if (visible) visible.add(r.path);
-      if (!r.context) matched++;
-      maxSelf=Math.max(maxSelf,r.self);maxTotal=Math.max(maxTotal,r.total);
+    for (let i=0;i<rows.length;i++) {
+      if (i && !(i&16383)) yield;
+      const k=tree && rows.ids[i], r=tree ? tree.nodes[k] : rows[i];
+      if (!tree || !q || (rows.flags[k]&HIT)) matched++;
+      maxSelf=Math.max(maxSelf,r.self);maxTotal=Math.max(maxTotal,tree?r.dur:r.total);
       n=Math.max(n,r.n);
       if (!tree) {callers=Math.max(callers,r.callers);callees=Math.max(callees,r.callees);}
       nameWidth=Math.max(nameWidth,Math.min(440,36+Math.min(400,r.name.length*7)+(tree?Math.min(r.depth,14)*12:0)));
     }
     const counts=(tree ? [n] : [n,callers,callees]).map(value=>Math.max(84,X.fmtInt(value).length*8+28));
-    if (!tree) rows=X.rows.ordered(rows,cmp);
-    return tableCache={key,rows,found,matched,visible,maxSelf,maxTotal,nameWidth,counts};
+    if (!tree) rows=yield* X.rows.orderedSteps(rows,cmp,0,100);
+    return tableCache={key,rows,matched,maxSelf,maxTotal,nameWidth,counts};
   }
   let drawRows = null;
-  function* profileSteps() {
-    if (!S.tableTree) return yield* X.profile.nameSteps();
-    yield* X.profile.treeSteps();
-    if (S.sel!==null) yield* X.profile.treeSteps(S.sel);
+  const sourceKey=()=>JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.sel,S.sort.key,S.sort.dir,
+    S.spansQuery.trim().toLowerCase(),S.tableTree && S.treeLevel,S.tableTree && [...S.treeOpen]]);
+  function* profileSteps(key) {
+    if (prepared?.key===key) return;
+    const q=S.spansQuery.trim().toLowerCase();
+    const tree=S.tableTree ? yield* X.profile.treeSteps() : null;
+    const mine=yield* ownTimes(S.sel,tree);
+    const sortKey=(S.sel===null && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
+    const table=yield* tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
+    let maxOneSelf=1e-9,maxOneTotal=1e-9,work=0;
+    if (mine) for (const [k,v] of mine) {
+      if (!(++work&8191)) yield;
+      if (tree ? !(table.rows.flags[v.id]&SHOWN) : q && !k.toLowerCase().includes(q)) continue;
+      maxOneSelf=Math.max(maxOneSelf,v.self); maxOneTotal=Math.max(maxOneTotal,v.total);
+    }
+    prepared={...table,key,tree,q,sortKey,mine,maxOneSelf,maxOneTotal};
   }
   function render() {
-    if (S.view !== 'spans' || X.viewLoader.busy) return;
+    if (S.view!=='spans') return;
+    if (X.viewLoader.busy || prepared?.key!==sourceKey()) X.viewLoader.refresh();
+    if (X.viewLoader.busy) return;
     root.style.top = `${X.contentTop()}px`;
-    // Line the search up with the full row of view/mode buttons, including when that row wraps.
-    root.style.setProperty('--spans-find-width', `${$('controls').querySelector('.row').getBoundingClientRect().width}px`);
-    const tree = S.tableTree, q = (S.spansQuery || '').trim().toLowerCase();
+    const {tree,q,sortKey,mine,maxOneSelf,maxOneTotal,rows,matched,maxSelf,maxTotal,nameWidth,counts}=prepared;
     // Narrow, the part's name goes: its colour stays beside the span's.
     const compact = root.clientWidth < (S.sel !== null ? 1260 : 980);
-    const key = `${tree}|${X.viewKey()}|${S.sel}|${S.sort.key}|${S.sort.dir}|${S.name}|${S.namePath}|${X.T.scheme}|${compact}|${root.clientWidth}|${X.layout.version}|${X.chunksLoaded()}|${tree ? `${S.treeLevel}|${[...S.treeOpen].join()}` : ''}|${q}`;
-    if (key === lastKey) return;
+    const key=JSON.stringify([prepared.key,S.name,S.namePath,X.T.scheme,compact,root.clientWidth,root.clientHeight]);
+    if (key === lastKey) {
+      if (q) X.find.result('spans',matched);
+      return;
+    }
     lastKey = key;
     const scrollTop = root.scrollTop;
     const one = S.sel !== null, {units,groups,totalMs} = X.unitsInView(true), T = X.T;
-
-    const mine=ownTimes(S.sel,tree);
-    const sortKey=(!one && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
-    const {rows,found,matched,visible,maxSelf,maxTotal,nameWidth,counts}=
-      tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
 
     const marks = !tree && groups.size > 1;
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${sortKey === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${sortKey === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
@@ -15131,20 +15276,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       return X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side], X.groupName(g));
     }).join('')}</span>` : '');
     const u1 = one ? data.units[S.sel] : null;
-    let maxOneSelf=1e-9,maxOneTotal=1e-9;
-    if (mine) for (const [k,v] of mine) {
-      if (tree ? visible && !visible.has(k) : q && !k.toLowerCase().includes(q)) continue;
-      maxOneSelf=Math.max(maxOneSelf,v.self); maxOneTotal=Math.max(maxOneTotal,v.total);
-    }
     const oneTime = (v, max) => (v === null ? '<td class="num time mine"><span class="v">–</span><span class="meter"></span></td>'
       : `<td class="num time mine" title="${X.fmtPct(u1.ms ? v / u1.ms : 0)} of ${esc(u1.l)}"><span class="v">${X.fmtUs(v)}</span><span class="meter"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span></td>`);
     const swatch = (r) => (r.async
       ? `<i class="async${r.mixed ? ' mixed' : ''}" style="--swatch:${r.part >= 0 ? T.cols[r.part] : T.line};border-color:var(--swatch)" title="${r.mixed ? `${X.fmtInt(r.flowN)} of ${X.fmtInt(r.n)} occurrences in separate logical flows` : 'In a separate logical flow'}"></i>`
       : `<i style="background:${r.part >= 0 ? T.cols[r.part] : T.unowned}"></i>`);
     // The selected unit's own name and time are in its chip already.
-    const scope = `<input class="spans-find" data-find type="search" autocomplete="off" spellcheck="false" placeholder="Find a span" aria-label="Find a span" value="${esc(S.spansQuery || '')}">`
-      + `<div class="spans-summary"><span title="${esc(`${X.fmtTotal(totalMs)} total ${X.UNIT} time`)}">${esc(X.nUnits(units.length))}</span>`
-      + (q ? `<span class="found">${tree ? `${X.fmtInt(matched)} ${matched === 1 ? 'path' : 'paths'}` : `${X.fmtInt(matched)} of ${X.fmtInt(found)} names`}</span>` : '') + '</div>';
+    $('spans-summary').textContent=X.nUnits(units.length);
+    $('spans-summary').title=X.fmtTotal(totalMs)+' total '+X.UNIT+' time';
+    X.find.result('spans',matched);
     // In the tree, the waterfall's buttons beside "Span": every node shut, a level less, a level more, every node open.
     const folds = '<span class="tl-folds" role="group" aria-label="Open or shut the tree">'+X.foldButtons()+'</span>';
     const head = (tree ? th('name', 'Span').replace('</th>', `${folds}</th>`) : th('name', 'Span'))
@@ -15164,17 +15304,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       const value=mine?.get(r.path ?? r.name);
       return `<tr data-name="${esc(r.name)}"${tree ? ` data-path="${esc(r.path)}"` : ''}${S.name !== r.name ? (r.context ? ' class="context"' : '')
         : !tree || !S.namePath || S.namePath === r.path ? ' class="here"' : ' class="on"'}>`
-        + `<td class="name">${tree ? `<div class="cell">${guide(r, T, !!q, maxDepth)}` : ''}${swatch(r)}<span class="nm" title="${esc(r.name)}${r.part >= 0 ? ' · '+esc(data.columns[r.part].label) : ''}">${X.highlightMatch(r.name,q)}</span>${glyphs(r)}${tree ? '</div>' : ''}</td>`
+        + `<td class="name">${tree ? `<div class="cell">${guide(r, T, !!q, maxDepth,rows)}` : ''}${swatch(r)}<span class="nm" title="${esc(r.name)}${r.part >= 0 ? ' · '+esc(data.columns[r.part].label) : ''}">${X.highlightMatch(r.name,q)}</span>${glyphs(r)}${tree ? '</div>' : ''}</td>`
         + `<td class="part"${(r.partList || []).length > 1 ? ` title="${esc(r.partList.map((p) => data.columns[p].label).join(', '))}"` : ''}>${esc((r.partList || (r.part >= 0 ? [r.part] : [])).map((p) => data.columns[p].label).join(', '))}</td>`
         + `${time(r.self, maxSelf)}${time(r.total, maxTotal)}<td class="num count">${X.fmtInt(r.n)}</td>`
         + (tree ? '' : `<td class="num count">${X.fmtInt(r.callers)}</td><td class="num count">${X.fmtInt(r.callees)}</td>`)
         + `${one ? oneTime(value?.self ?? null, maxOneSelf) + oneTime(value?.total ?? null, maxOneTotal) : ''}<td class="table-fill" aria-hidden="true"></td></tr>`;
     };
-    // Typing in the filter goes on in the new one.
-    const typing = document.activeElement && document.activeElement.matches('[data-find]') ? document.activeElement.selectionStart : null;
-    body.innerHTML = `<div class="spans-wrap"><div class="spans-scope table-scope">${scope}</div>${table}`
-      + (q && !rows.length ? `<p class="spans-none">No span is called anything with “${esc(S.spansQuery.trim())}” in it.</p>` : '') + '</div>';
-    if (typing !== null) { const f = body.querySelector('[data-find]'); f.focus(); f.setSelectionRange(typing, typing); }
+    body.innerHTML = table + (q && !rows.length ? '<p class="spans-none">No matching spans</p>' : '');
     root.scrollTop = scrollTop;
     const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?6:8)+(one?2:0)-(compact?1:0);
     const header=body.querySelector('thead').offsetHeight;
@@ -15198,14 +15334,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   let recording=X.layout;
   X.on('layout',()=>{
-    treeCache=selected=tableCache=drawRows=null;
+    selected=prepared=tableCache=drawRows=null;
     if (recording!==X.layout) {
       recording=X.layout;
       S.treeOpen.clear();
       S.namePath=null;
     }
   });
-  X.spans = { init, render, pick, profileSteps, invalidate() { lastKey = null; } };
+  X.spans = { init, render, pick, profileSteps, sourceKey, invalidate() { lastKey = null; } };
 })();
 </script>
 <script data-v="waterfall">
@@ -15604,9 +15740,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     layerEl.addEventListener('dblclick', (e) => {
       const el = e.target.closest('[data-j]');
       if (!el || !M || e.target.closest('[data-fold]')) return;
-      const {unit,row,start,end} = rowAt(Number(el.dataset.j)), pad = Math.max((end-start)*0.05, 1e-3);
+      const {unit,row} = M.at(Number(el.dataset.j));
       window.getSelection()?.removeAllRanges();
-      X.nav.set(start-pad, end+pad, { animate: true, push: true, focus: {unit,row} });
+      X.nav.showSpan(unit,row);
     });
     root.addEventListener('pointermove', (e) => {
       const el = e.target.closest('[data-j]');
@@ -15892,9 +16028,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (r === 0) {
       const side = X.sideKey(u.g);
       label = `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
-    } else label = `<i style="background:${color}"></i><span class="nm">${esc(name)}</span>`;
+    } else label = `<i style="background:${color}"></i><span class="nm">${X.highlightMatch(name,X.find.term)}</span>`;
     // With a compilation selected the others recede, so it stands out wherever it is.
-    const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${hi && hi.unit === i && hi.row === r ? ' on' : ''}${S.name === name ? ' named' : ''}`;
+    const found=X.find.current;
+    const on=(hi && hi.unit===i && hi.row===r) || (found?.item===i && found.i===r);
+    const cls = `tl-row${r === 0 ? ' root' : ''}${i === S.sel ? ' sel' : S.sel !== null ? ' dim' : ''}${on ? ' on' : ''}${S.name === name ? ' named' : ''}`;
     return `<div class="${cls}" data-j="${j}" data-unit="${i}" data-row="${r}" style="top:${y.toFixed(1)}px">`
       + `<div class="tl-name" style="padding-left:min(${4 + depth * INDENT}px,var(--name) - 95px)">${tw}${label}`
       + `${isFolded ? `<em>${t.end(r)-r-1}</em>` : ''}${flags & 2 ? '<span class="tl-err">error</span>' : ''}</div>`
@@ -15925,6 +16063,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   X.timeline = {
     init, render,
+    reveal(unit,row) {
+      if (M.indexOf(unit,row)>=0) return;
+      const t=treeOf(unit);
+      for (let r=t.flat[row*5+1];r>=0;r=t.flat[r*5+1]) {
+        if (X.waterfall.folded(unit,t,r)) X.waterfall.toggle(unit,r);
+      }
+      rebuild();
+    },
     highlightSpan(unit,row) { hi={unit,row}; if (S.view==='timeline') schedule(); },
     // The window follows a selection through X.nav; here its rows come up, unless it was picked from them, and the
     // other compilations' rows recede.
@@ -16192,7 +16338,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // Summarize a typical count only when it represents a majority and
   // no other count occurs in 5% of observations. Otherwise show the spread.
   function runsOf(k, groups, col) {
-    if (groups.some(({units})=>X.layout.includesDerived(col.id,units)))
+    const derived=X.layout.derivedTest(col.id);
+    if (derived && groups.some(({units})=>derived(units)))
       return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
     const counts = new Map();
     const calls=data.measuredColumns[k].count;
@@ -16409,7 +16556,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     for (const [l,r] of cohort.groups) record(stats,mean(l),mean(r));
     const row=result(stats,cohort.independent);
-    if (cohort.groups.some(pair=>pair.some(units=>X.layout.includesDerived(id,units)))) {row.speed=row.delta=NaN;row.derived=true;}
+    const derived=X.layout.derivedTest(id);
+    if (derived && cohort.groups.some(pair=>pair.some(derived))) {row.speed=row.delta=NaN;row.derived=true;}
     phaseCache.set(id,row);
     return row;
   }
@@ -16591,24 +16739,40 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function groups() {
     const out=X.phaseStats.groups();
     const match=S.sel===null ? null : X.comparison.queryKey(S.sel);
-    for (const group of out) {
-      if (S.sel!==null) group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
-      group.queries=X.comparison.byQuery(group.units);
-    }
+    if (S.sel!==null) for (const group of out)
+      group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
     const left=out.find(g=>g.key==='left');
-    if(left) for(const group of out) if(group!==left) group.comparison=X.comparison.align(left.queries,group.queries);
+    let queries;
+    if (left) for (const group of out) if (group!==left) {
+      group.comparison=group.key==='right' ? X.comparison.selection() :
+        X.comparison.align(queries ||= X.comparison.byQuery(left.units),X.comparison.byQuery(group.units));
+    }
     return out;
   }
   // Each shared query has one vote. For totals, sum the per-query mean times:
   // duplicate samples on one side must not manufacture a speedup.
-  function ratioOf(col, comparison) {
+  function* ratioOf(col, comparison) {
     const {independent,groups,pairs}=comparison;
     const sides=[[],[]], stat=S.stat==='median' ? 'median' : 'mean';
+    const derived=col.root ? null : X.layout.derivedTest(col.id);
+    const available=col.root ? null : X.layout.availability(col.id);
+    // A single observation is both its mean and its median. Avoid
+    // preparing and sorting an array for each such query on each side.
+    function value(units) {
+      if (!units.length) return NaN;
+      if (units.length>1) return samples(col,units,'ms',stat).value;
+      const i=units[0];
+      if (available && !available[i]) return NaN;
+      return col.times ? col.times[i] : X.colMs(i,col,true);
+    }
+    let work=0;
     for (const pair of independent ? groups : pairs) {
-      if (!col.root && pair.some(side=>X.layout.includesDerived(col.id,side))) return {speed:NaN,derived:true};
-      const v=pair.map(units=>samples(col,units,'ms',stat).value);
-      if (!independent && !v.every(Number.isFinite)) continue;
-      v.forEach((n,i)=>{if (Number.isFinite(n)) sides[i].push(n);});
+      if (!(++work&8191)) yield;
+      if (derived && pair.some(derived)) return {speed:NaN,derived:true};
+      const a=value(pair[0]),b=value(pair[1]);
+      if (!independent && !(Number.isFinite(a) && Number.isFinite(b))) continue;
+      if (Number.isFinite(a)) sides[0].push(a);
+      if (Number.isFinite(b)) sides[1].push(b);
     }
     const [left,right]=sides.map(values=>stat==='median' ? X.median(values) :
       values.reduce((sum,n)=>sum+n,0)/values.length);
@@ -16628,29 +16792,42 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return `<span class="range-mark" title="${hint}" aria-label="${hint}">${X.icon(scattered?'ellipsis':'minus',13)}</span>`;
   }
 
-  let search = '';
-  let cachedKey, model, markup, order = null;
-  function tableModel() {
-    const key = JSON.stringify([X.layout.version, X.viewKey(), S.sel, S.mode, S.stat, !!search.trim()]);
-    if (cachedKey === key) return model;
-    const columns = groups(), left = columns.find(c => c.key === 'left');
+  // A search can reveal folded descendants. The numbers for every
+  // existing row stay the same as the filter changes or clears.
+  let cache, markup, order = null;
+  const scope=()=>S.phaseQuery.trim()?'all':'shown';
+  function request() {
+    const key=JSON.stringify([X.layout.version,X.viewKey(),S.sel,S.mode,S.stat]);
+    const which=scope();
+    if (cache?.key===key && cache[which]) return;
+    return {key:key+which,steps:()=>prepare(key,which),refresh:!!region.firstElementChild,
+      label:'Summarizing phases…'};
+  }
+  function* prepare(key,which) {
+    if (cache?.key!==key) cache={key,columns:groups(),cells:new Map()};
+    const {columns,cells}=cache, left=columns.find(c=>c.key==='left');
     const shown = X.columnsFor();
-    const phases = search.trim() ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
-    const children = new Map(), rows = phases.map(col => {
-      if (!col.root && col.base === undefined) col.times = X.layout.msOf(col.id);
+    const phases = which==='all' ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
+    const children=new Map(),rows=[];
+    for (const col of phases) {
       const id = col.root ? X.layout.rootKey() : col.id;
-      const row = {col, id, depth:col.root ? 0 : col.depth ?? X.data.columns[col.base].depth, cells:new Map()};
-      for (const group of columns) {
-        const observed = samples(col, group.units, S.mode, S.stat);
-        row.cells.set(group.key, {...observed, mark:continuity(id,group.units)});
-        if (left && group !== left) row.cells.set('ratio:'+group.key, ratioOf(col,group.comparison));
+      if (!cells.has(id)) {
+        yield;
+        if (!col.root && col.base===undefined) col.times=X.layout.msOf(id);
+        const values=new Map();
+        for (const group of columns) {
+          const observed=samples(col,group.units,S.mode,S.stat);
+          values.set(group.key,{...observed,mark:continuity(id,group.units)});
+          if (left && group!==left) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
+        }
+        cells.set(id,values);
       }
+      const row={col,id,depth:col.root ? 0 : col.depth ?? X.data.columns[col.base].depth,cells:cells.get(id)};
       if (!children.has(col.parent)) children.set(col.parent,[]);
       children.get(col.parent).push(row);
-      return row;
-    });
-    cachedKey = key;
-    return model = {columns, left, children, rows};
+      rows.push(row);
+    }
+    cache[which]={columns,left,children,rows};
   }
   function sortRows(rows) {
     if (!order) return rows;
@@ -16668,15 +16845,20 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function render() {
     region.style.top = X.contentTop()+'px';
     if (!X.layout.ready) { region.textContent = 'Reading span data…'; return; }
-    const {columns, left, children, rows:allRows} = tableModel();
-    const query = search.trim().toLowerCase(), visible = new Set();
+    if (X.viewLoader.busy) return;
+    const {columns, left, children, rows:allRows} = cache[scope()];
+    const query = S.phaseQuery.trim().toLowerCase(), visible = new Set();
+    let matched=0;
     if (query) for (let i = allRows.length-1; i >= 0; i--) {
       const {col} = allRows[i];
-      if (visible.has(col.id) || col.label.toLowerCase().includes(query)) {
+      const hit=col.label.toLowerCase().includes(query);
+      if (hit) matched++;
+      if (visible.has(col.id) || hit) {
         visible.add(col.id); visible.add(col.parent);
       }
     }
-    if (!columns.length) { region.textContent = 'Select a dataset to see phases.'; return; }
+    X.find.result('phase-overview',matched);
+    if (!columns.length) { markup=null; region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
     const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
@@ -16719,29 +16901,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     visit(null);
     visit(X.ROOT2);
-    const filter = `<div class="spans-scope table-scope"><input class="spans-find" type="search" aria-label="Find a phase" placeholder="Find a phase" spellcheck="false" autocomplete="off" value="${X.esc(search)}"></div>`;
     if (!rows.length) rows.push(`<tr><td colspan="${headers.length+1}">No matching phases</td></tr>`);
     const cols=widths.map(w=>`<col style="width:${w}px">`).join('');
-    const html = `${filter}<table class="spans-table phase-table" style="min-width:${widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}<col></colgroup><thead><tr>${headers.join('')}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    const html = `<table class="spans-table phase-table" style="min-width:${widths.reduce((a,b)=>a+b,0)}px"><colgroup>${cols}<col></colgroup><thead><tr>${headers.join('')}<th class="table-fill" aria-hidden="true"></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
     if (html !== markup || !region.firstElementChild) {
-      const focused = region.contains(document.activeElement) && document.activeElement.matches('.spans-find');
-      const caret = focused ? document.activeElement.selectionStart : 0;
       region.innerHTML = markup = html;
       X.columnWidths.table(region.querySelector('table'),'phases');
-      if (focused) {
-        const input = region.querySelector('.spans-find');
-        input.focus({preventScroll:true}); input.setSelectionRange(caret,caret);
-      }
     }
   }
-  region.addEventListener('input', e => {
-    if (e.target.matches('.spans-find')) { search = e.target.value; render(); }
-  });
-  region.addEventListener('keydown', e => {
-    if (e.key==='Escape' && e.target.matches('.spans-find') && search) {
-      e.stopPropagation(); e.preventDefault(); search=''; render();
-    }
-  });
   region.addEventListener('click', e => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -16753,13 +16920,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     } else if (toggle) {
       if (X.layout.open(toggle)) X.layout.collapse(toggle); else X.layout.expand(toggle);
     } else if (level) {
-      const depth = Math.max(1,...tableModel().rows.map(r=>r.depth));
+      const depth = Math.max(1,...cache[scope()].rows.map(r=>r.depth));
       X.layout.setDepth({none:1, all:Infinity, less:Math.max(1,depth-1), more:depth+1}[level]);
     }
     const attr = sort ? 'sort' : toggle ? 'toggle' : 'level';
     region.querySelector(`[data-${attr}="${CSS.escape(button.dataset[attr])}"]`)?.focus({preventScroll:true});
   });
-  X.phaseTable = {render};
+  X.on('layout',()=>{cache=null;});
+  X.phaseTable = {render,request};
 })();
 </script>
 <script data-v="report">
@@ -16921,10 +17089,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   let lastSummary, timeline;
   function init() {
     const roles=Object.entries(X.report.roles);
-    $('dataset-key').innerHTML=roles.map(([role,label])=>{
-      const color=role==='left' || role==='right' ? 'var(--'+role+')' : 'currentColor';
-      return '<span>'+X.glyph(role,color)+esc(label)+'</span>';
-    }).join('');
     for (const {id,units} of X.report.groups()) {
       const row=document.createElement('div'), name=X.groupName(id);
       row.className='dataset-role';
@@ -16946,7 +17110,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function render() {
     const {counts}=X.unitsInView(true), active=[];
     const comparing=S.tab==='profile' && S.prof==='compare';
-    $('dataset-scope').hidden=!comparing;
+    $('dataset-scope').hidden=!comparing || !rows.some(r=>!['left','right','off'].includes(S.side[r.id]));
     if (timeline!==S.timeline) {
       timeline=S.timeline;
       for (const r of rows) r.titles=r.runs.map(X.runTitle).join('\n');
@@ -17372,11 +17536,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (!list || X.S.view!=='setup') return;
     const w=box.clientWidth;
     if (!w) return;
-    if (w===width && theme===X.T && list===lastList && start===undefined && height===(coarse.matches?44:34)) {
+    const rowHeight=coarse.matches?44:31;
+    if (w===width && theme===X.T && list===lastList && start===undefined && height===rowHeight) {
       paint();return;
     }
     lastList=list;width=w;theme=X.T;
-    height=coarse.matches?44:34;
+    height=rowHeight;
     const small=w<600, min=small ? 42 : 72;
     let available=w*(small ? .53 : .47);
     // At phone widths the pager and Group must not overlap a heading.
@@ -17384,11 +17549,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const count=Math.max(1,Math.min(list.columns.length,Math.floor(available/min),12));
     offset=clamp(start ?? offset,0,Math.max(0,list.columns.length-count));
     columns=list.columns.slice(offset,offset+count);
-    const lane=Math.max(min,Math.min(156,Math.floor(available/count)));
-    const space=w-lane*columns.length;
+    // Keep recording marks next to the tree on wide monitors, as in Spans.
+    const lane=Math.max(min,Math.min(124,Math.floor(available/count)));
+    const space=Math.min(w-lane*columns.length,Math.round(clamp(w*.36,460,640)));
     compact=space<440;
-    indent=space<260?12:18;
-    maxDepth=Math.max(1,Math.min(24,Math.floor((space-(compact?106:350))/indent)));
+    indent=space<260?12:16;
+    maxDepth=Math.max(1,Math.min(24,Math.floor((space-(compact?106:310))/indent)));
     for (const [k,v] of Object.entries({height,lane,indent,space})) panel.style.setProperty('--'+k,v+'px');
     panel.style.setProperty('--bar',Math.max(0,box.offsetWidth-w)+'px');
     panel.toggleAttribute('data-small',compact);
@@ -17416,7 +17582,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const depth=Math.min(n.depth,maxDepth);
     for (let k=depth;k>0;k--,n=n.parent) {
       if (k!==depth && n.last) continue;
-      html+='<i class="setup-arm'+(k===depth?' elbow':'')+(n.last?' last':'')+'" style="left:calc('+(k-1)+' * var(--indent) + 10px)"></i>';
+      html+='<i class="setup-arm'+(k===depth?' elbow':'')+(n.last?' last':'')+'" style="left:calc('+(k-1)+' * var(--indent) + '+(coarse.matches?19:15)+'px)"></i>';
     }
     return html;
   }
@@ -17438,13 +17604,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const fold=kids?'<button type="button" class="setup-fold'+(!open && n.fork?' fork':'')+
       '" aria-label="'+(open?'Collapse ':'Expand ')+esc(n.name)+'" aria-expanded="'+open+'" title="'+
       (!open && n.fork?'Differences inside':open?'Collapse':'Expand')+'" tabindex="-1">'+foldIcon+'</button>':'<span class="setup-fold"></span>';
-    const name=esc(n.name);
+    const name=esc(n.name), merge=picked && !selected.scope && n.peers;
     return '<div class="setup-path-row'+(n.split || n.peers?' split':'')+(!n.depth?' root':'')+
       (picked?' picked':peer?' related':'')+(picked && selected.scope?' scoped':'')+
       '" data-i="'+i+'" style="top:'+top+'px">'+
       '<div class="setup-label" style="--depth:'+Math.min(maxDepth,n.depth)+'">'+branches(n)+fold+
-      '<button type="button" class="setup-path-label" title="'+desc+'" aria-label="'+desc+
-      '" aria-pressed="'+(picked && !selected.scope)+'" tabindex="'+(i===cursor?0:-1)+'">'+
+      '<button type="button" class="setup-path-label" title="'+desc+(merge?' · Merge highlighted paths (M)':'')+'" aria-label="'+desc+
+      '" aria-pressed="'+(picked && !selected.scope)+'" tabindex="'+(i===cursor?0:-1)+'"'+
+      (merge?' aria-keyshortcuts="M" aria-description="Press M to merge all highlighted paths here"':'')+'>'+
       (query && query.length<=n.name.length ? X.highlightMatch(n.name,query) : name)+'</button></div>'+
       columns.map((ids,j)=>cell(n,ids,j)).join('')+'</div>';
   }
@@ -17522,7 +17689,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   X.setupTable={init,bind,layout,focus,reveal,hit,select,setRecord,showColumn,label,title,
     clear(){list=selected=lastList=null;offset=cursor=0;record=undefined;},
-    get record(){return record;},get columns(){return columns;},get cursor(){return cursor;}};
+    get record(){return record;},get columns(){return columns;},get cursor(){return cursor;},
+    get pageSize(){return Math.max(1,Math.floor(box.clientHeight/height));}};
 })();
 </script>
 <script data-v="setup-paths">
@@ -17530,8 +17698,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 // addresses exactly the recordings named by its heading.
 (function () {
   'use strict';
-  const X=window.TX, {$,esc,icon}=X, M=X.setupModel, table=X.setupTable;
-  const box=$('setup-paths'), input=$('setup-find'), tools=$('setup-tools');
+  const X=window.TX, {$,S,esc,icon}=X, M=X.setupModel, table=X.setupTable;
+  const box=$('setup-paths'), tools=$('setup-tools');
   const body=$('setup-rows'), headers=$('setup-headings'), group=$('setup-group');
   const status=$('setup-status'), highlight=$('setup-highlight');
   const folds={edits:new Map()}, searched={edits:new Map()};
@@ -17561,14 +17729,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const {node:n}=selected;
     const prefix=selected.scope?'<span class="setup-source" title="'+esc(selected.scope.map(X.groupName).join(', '))+'">'+esc(table.title(selected.scope))+'</span>':'';
     const branch=n.end>n.pos+1;
-    const peers=!selected.scope && n.peers;
-    let action;
-    if (peers) {
-      const sources=peers.filter(p=>p!==n);
-      const from=sources.slice(0,5).map(p=>table.label(p)).join(' · ');
-      action='<button type="button" class="text-btn small primary" id="setup-merge" title="Merge '+sources.length+
-        ' other '+(sources.length===1?'path':'paths')+' into this one · '+esc(from)+'">Merge here</button>';
-    } else action='<button type="button" class="text-btn small" id="setup-skip" title="'+
+    const action='<button type="button" class="text-btn small" id="setup-skip" title="'+
       (branch?'Move children up one level':'Omit this call from analysis')+' (Delete)">'+(branch?'Remove level':'Skip')+'</button>';
     tools.innerHTML='<span class="setup-where">'+esc(n.name)+'</span>'+prefix+action+
       button('edit','Rename (F2)','pencil')+button('move','Move to another path','route');
@@ -17625,7 +17786,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function actions(e) {
     const id=e.target.closest('button')?.id;
     if (!id || !selected || search.busy) return;
-    if (id==='setup-merge') changes.merge(selected.node);
     if (id==='setup-skip') translate(null);
     if (id==='setup-edit' || id==='setup-move') edit(id==='setup-move');
     if (id==='setup-rename') translate(destination());
@@ -17633,7 +17793,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function refresh({target,column,reset=false,find=false,focus=false,delay=0}={}) {
     cancelDrag();afterSearch=null;
-    const query=input.value.trim(), active=query ? searched:folds;
+    const query=S.pathQuery.trim(), active=query ? searched:folds;
     const steps=X.setupTree.visible(tree,active,query,!individual,force);
     search.run(steps,result=>{
       list=result;
@@ -17663,6 +17823,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (i>=0) table.reveal(i,find);
       if (focus && list.rows.length) table.focus(selected?.col);
       status.textContent=query?X.fmtInt(list.matches.length)+' matching paths':'';
+      X.find.result('setup',list.matches.length,matchIndex);
       const action=afterSearch;
       afterSearch=null;action?.();
     },delay).catch(e=>X.toast('Could not show paths. '+e.message));
@@ -17675,10 +17836,20 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const i=list.matches[matchIndex];
     table.reveal(i,true);
     select({node:list.rows[i]});
+    X.find.result('setup',m,matchIndex);
+  }
+  function filter() {
+    if (!tree) return;
+    selected=force=null;searched.edits.clear();
+    refresh({find:true,reset:true,delay:tree.nodes.length>10000 && S.pathQuery?80:0});
+  }
+  function setQuery(value) {
+    S.pathQuery=value;
+    X.find.sync();
   }
   function findName(name) {requested=name;}
   function find() {
-    input.value='"'+requested+'"';
+    setQuery('"'+requested+'"');
     requested=null;
     selected=force=null;searched.edits.clear();
     refresh({find:true,reset:true,focus:true});
@@ -17690,13 +17861,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     tree=model;config=spec;
     const target=focus?.path && tree.find(focus.path);
     selected=null;
-    if (start && tree.suggested) selected={node:tree.suggested};
     if (focus?.selected && target?.depth) selected={node:target,scope:focus.scope};
     force=target;
     if (table.record!==undefined && !tree.paths.has(table.record)) table.setRecord();
     if (requested) {find();return;}
-    if (focus) input.value='';
-    refresh({target,reset:start,focus:!!focus && !!target});
+    if (focus) setQuery('');
+    refresh({target:target || (start && tree.suggested),reset:start,focus:!!focus && !!target,find:start && !!S.pathQuery});
   }
   function showHighlight() {
     highlight.hidden=!X.S.name;
@@ -17708,18 +17878,21 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function render() {
     showHighlight();
     if (requested) find();
-    else if (needRefresh) {needRefresh=false;refresh({find:!!input.value});}
-    else table.layout();
+    else if (needRefresh) {needRefresh=false;refresh({find:!!S.pathQuery});}
+    else {
+      table.layout();
+      if (list && !search.busy) X.find.result('setup',list.matches.length,matchIndex);
+    }
   }
   function fold(n,open) {
     if (n.pos+1===n.end) return;
     if (!open && force && n.pos<force.pos && force.pos<n.end) force=n;
     const path=n.path;
-    (input.value.trim()?searched:folds).edits.set(JSON.stringify(path),{path,open});
+    (S.pathQuery.trim()?searched:folds).edits.set(JSON.stringify(path),{path,open});
     refresh({target:n,focus:true});
   }
   function foldAll(all) {
-    selected=force=null;input.value='';
+    selected=force=null;setQuery('');
     folds.edits.clear();folds.all=all;
     refresh({reset:true});
   }
@@ -17740,26 +17913,21 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function key(e) {
     if (e.key==='Escape' && drag) {cancelDrag();e.preventDefault();return true;}
-    if (e.target===input || e.target===$('setup-name')) {
+    if (e.target===$('setup-name')) {
       if (e.key==='Escape') {
-        if (e.target===input) {
-          input.value='';selected=null;refresh({reset:true});input.blur();
-        } else {showActions();table.focus(selected.col);}
+        showActions();table.focus(selected.col);
       } else if (e.key==='Enter' && !e.isComposing) {
-        if (e.target===input) nextHit(e.shiftKey?-1:1);
-        else $('setup-rename').click();
+        $('setup-rename').click();
       } else return false;
       e.preventDefault();return true;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select')) return false;
     const k=e.key.toLowerCase();
-    if (k==='/') {input.focus();input.select();}
-    else if (!tree || !list || search.busy) return false;
-    else if (k==='escape') {
+    if (!tree || !list || search.busy) return false;
+    if (k==='escape') {
       if (editing) {showActions();table.focus();}
       else if (table.record!==undefined) table.setRecord();
       else if (selected) select(null,true);
-      else if (input.value) {input.value='';refresh({reset:true});}
       else return false;
     } else if (e.target.closest('#setup-rows,#setup-tools')) {
       const hit=table.hit(e.target), i=hit?.i ?? table.cursor,n=list.rows[i];
@@ -17769,11 +17937,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           if (hit && (selected?.node!==n || (selected.scope || null)!==hit.scope)) select(hit);
           if (k==='f2') edit(false);else translate(null);
         }
+      } else if (k==='m' && hit && !hit.scope && n.peers && selected?.node===n && !selected.scope) {
+        if (!e.repeat) changes.merge(n);
       } else if (k==='enter' && e.shiftKey && selected) join(selected,n);
       else {
         const open=!!list.expanded[n.index];
         const keys={arrowup:i-1,arrowdown:i+1,home:0,end:list.rows.length-1,
-          pageup:i-Math.max(1,Math.floor(box.clientHeight/36)),pagedown:i+Math.max(1,Math.floor(box.clientHeight/36))};
+          pageup:i-table.pageSize,pagedown:i+table.pageSize};
         if (k==='arrowright' && !open) fold(n,true);
         else if (k==='arrowleft' && open) fold(n,false);
         else {
@@ -17844,10 +18014,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function init(callbacks) {
     changes=callbacks;
     table.init();
-    input.oninput=()=>{
-      selected=force=null;searched.edits.clear();
-      refresh({find:true,reset:true,delay:tree.nodes.length>10000 && input.value?80:0});
-    };
     highlight.onclick=()=>{if (X.S.name) {requested=X.S.name;find();}};
     $('setup-collapse').onclick=()=>foldAll(null);
     $('setup-expand').onclick=()=>foldAll(true);
@@ -17885,7 +18051,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const node=selected?.node || list?.rows[table.cursor];
     return {path:node?.path,selected:!!selected,scope:selected?.scope};
   }
-  X.setupPaths={init,bind,render,hide,clear,focus,findName,key,
+  X.setupPaths={init,bind,render,hide,clear,focus,findName,key,filter,nextHit,
     get preparing(){return !!search.busy;}, get editing(){return !!(editing || drag);}};
 })();
 </script>
@@ -17897,16 +18063,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   'use strict';
   const X=window.TX, {$}=X, M=X.setupModel, view=X.setupPaths;
   const panel=$('setup'), loading=$('setup-loading'), message=loading.querySelector('span');
-  const history=[],future=[];
+  const history=X.history.setup;
   let tree,config,published,job,update,timer,indicator,failed=false,leave,download;
   const dirty=()=>!!job?.edit || !!update || config!==published?.config;
-  const snapshot=()=>({config,history:history.slice(),future:future.slice()});
+  const snapshot=()=>({config,history:history.snapshot()});
   function controls() {
-    $('setup-undo').disabled=!history.length;
-    $('setup-redo').disabled=!future.length;
+    X.emit('history',{edit:false});
     $('setup-reset').hidden=!config || !Object.keys(config).length;
     const locked=!!job || !tree;
-    panel.querySelector('.setup-toolbar').inert=locked;
+    $('setup-reset').disabled=$('setup-highlight').disabled=locked;
     for (const id of ['setup-columns','setup-paths','setup-recording','setup-tools']) $(id).inert=locked;
     // Keep the rail and touch controls still for short updates.
     if (failed || !(job || update)) {
@@ -17924,7 +18089,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     $('open-setup').disabled=false;
     if (!update && published?.config!==X.alignment.spec) {
       config=X.alignment.spec;
-      history.length=future.length=0;
+      history.clear();
       published=snapshot();
       tree=job=null;
       failed=false;
@@ -17957,10 +18122,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       return;
     }
     if (published.config!==config) {
-      if (leave || download) publish();
+      if (leave || download || X.S.view!=='setup') publish();
       else timer=setTimeout(publish,160);
       return;
     }
+    // An edit immediately undone can return to the published configuration
+    // without rebuilding it. Keep the redo in the next rollback checkpoint.
+    published=snapshot();
     const save=download,go=leave;
     leave=download=null;
     save?.();
@@ -17990,7 +18158,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       published=target;
       const lost=before.filter(item=>!item.names.some(X.layout.hasName));
       if (lost.length && config===target.config && !job)
-        X.toast((lost.length===1 ? '“'+lost[0].label+'” has' : lost.length+' phases have')+' no matching spans. Undo in Setup to restore.');
+        X.toast((lost.length===1 ? '“'+lost[0].label+'” has' : lost.length+' phases have')+' no matching spans. Undo to restore.');
     } catch (error) {
       if (!controller.signal.aborted) {
         leave=download=null;
@@ -18006,6 +18174,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function* preview(next) {
     const spec=typeof next==='function' ? yield* next() : next;
+    // Undo from an analysis pane only needs the measured result. Build
+    // the display tree lazily if the user later opens Setup.
+    if (X.S.view!=='setup') return {tree:null,spec};
     const review=yield* X.alignment.review.steps(spec);
     yield;
     return {tree:yield* X.setupTree.build(review),spec};
@@ -18020,19 +18191,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       const result=first.done ? first.value : await X.tasks.prepare(steps,()=>job!==request,first);
       if (job!==request) return;
       job=null;
-      if (edit?.restore) {
-        history.splice(0,history.length,...published.history);
-        future.splice(0,future.length,...published.future);
-      } else if (edit) {
-        const {from,to}=edit;
-        if (from) from.pop();
-        else future.length=0;
-        to.push({config,focus:view.focus()});
-        if (to.length>100) to.shift();
+      if (edit?.restore) history.restore(published.history);
+      else if (edit) {
+        const before={config,focus:view.focus()};
+        if (edit.direction) history.step(edit.direction,before);
+        else history.record(before);
       }
       tree=result.tree;config=result.spec;
       controls();
-      view.bind(tree,config,edit?.focus);
+      if (tree) view.bind(tree,config,edit?.focus);
+      else view.clear();
       schedule();
     } catch (e) {
       if (job!==request && job) return;
@@ -18051,14 +18219,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function stage(next,path) {
     if (job || next===config) return;
-    prepare(next,{to:history,focus:{path}});
+    prepare(next,{focus:{path}});
   }
-  function step(from,to) {
-    if (job || !from.length) return;
-    const {config,focus}=from.at(-1);
-    prepare(config,{from,to,focus});
+  function step(direction) {
+    const target=history[direction];
+    if (job || !target) return;
+    const {config,focus}=target.value;
+    prepare(config,{direction,focus});
   }
-  const undo=()=>step(history,future), redo=()=>step(future,history);
   function rollback() {
     leave=download=job=null;
     failed=false;
@@ -18076,9 +18244,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (e.key==='Escape' && (job?.edit || update) && !typing && !view.editing) {
       e.preventDefault();rollback();return true;
     }
-    if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z') {
-      e.preventDefault();if(e.shiftKey)redo();else undo();return true;
-    }
     return !job && view.key(e);
   }
   function findName(name) {
@@ -18092,16 +18257,215 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       restore:id=>stage(M.put(config,id,{}),null),
       filter:(id,only)=>stage(()=>M.strictSteps(config,id,only,tree),null)
     });
-    $('setup-undo').onclick=undo;
-    $('setup-redo').onclick=redo;
     $('setup-reset').onclick=()=>stage({},null);
     $('setup-stop').onclick=rollback;
     $('setup-retry').onclick=()=>tree ? rollback() : prepare(config);
     X.on('name',()=>{if (X.S.view==='setup') view.render();});
   }
-  X.setup={init,render,status,key,findName,whenReady,
+  X.setup={init,render,status,key,findName,whenReady,step,
+    get locked(){return !!job;},
     get dirty(){return dirty();},get busy(){return !!update || !!timer;},
     get preparing(){return !!job || view.preparing;}};
+})();
+</script>
+<script data-v="find">
+// One search field with three kinds of names. Tables filter, charts keep
+// their geometry and selection, Setup can also match a full recorded path.
+(function () {
+  'use strict';
+  const X=window.TX, {$,S}=X;
+  const bar=$('find'), input=$('find-input'), toggle=$('find-open'), closeButton=$('find-close');
+  const count=$('find-count'), prev=$('find-prev'), next=$('find-next');
+  const task=X.tasks.latest(()=>{});
+  let field,view,expanded=false,source,term='',hits,index=-1,pending=0,current;
+  const query=()=>S[field].trim().toLowerCase();
+  const table=()=>S.view==='spans' || S.view==='phase-overview';
+
+  function show(on) {
+    expanded=on;
+    toggle.setAttribute('aria-expanded',String(on));
+    input.hidden=closeButton.hidden=!on;
+    if (!on || !query()) count.hidden=prev.hidden=next.hidden=true;
+  }
+  function open() {
+    show(true);
+    input.focus({preventScroll:true});input.select();
+  }
+  function close() {
+    if (!expanded) return false;
+    const focused=bar.contains(document.activeElement);
+    if (input.value) {input.value='';filter();}
+    show(false);
+    if (focused) toggle.focus({preventScroll:true});
+    return true;
+  }
+  function result(owner,total,i=-1) {
+    if (owner!==S.view || !expanded || !query()) return;
+    const position=i>=0 ? X.fmtInt(i+1)+'/' : '';
+    const size=total===undefined ? '…' : X.fmtInt(total);
+    if (count.textContent!==position+size) {
+      count.textContent=position;
+      if (position) count.append(document.createElement('wbr'));
+      count.append(size);
+    }
+    bar.setAttribute('aria-busy',String(total===undefined));
+    count.hidden=false;
+    prev.hidden=next.hidden=table();
+    prev.disabled=next.disabled=total===0;
+  }
+  function reset() {
+    task.cancel();source=hits=current=null;term='';index=-1;pending=0;
+    bar.setAttribute('aria-busy','false');
+    count.hidden=prev.hidden=next.hidden=true;
+  }
+  function sync() {
+    const key=S.tab==='setup'?'pathQuery':S.tab==='violins'?'phaseQuery':'spansQuery';
+    const changed=view!==S.view || key!==field;
+    if (!changed && input.value===S[field]) return;
+    reset();
+    const keep=field===key && expanded;
+    field=key;view=S.view;
+    input.value=S[field];
+    if (view==='timeline' || view==='flame' || view==='violins') term=query();
+    input.placeholder=field==='pathQuery'?'Find a path':field==='phaseQuery'?'Find a phase':'Find a span';
+    input.setAttribute('aria-label',input.placeholder);
+    input.setAttribute('aria-controls',view);
+    toggle.title=input.placeholder+' (/)';
+    show(keep || !!input.value);
+  }
+  function filter() {
+    S[field]=input.value;
+    reset();
+    if (query()) result(view);
+    if (S.view==='setup') X.setupPaths.filter();
+    else if (table()) {
+      $(S.view).scrollTop=0;
+      X.render();
+    } else {
+      term=query();
+      refresh();
+      paint();
+    }
+  }
+  function paint() {
+    if (S.view==='violins') X.violins.drawHover();
+    if (S.view==='flame') X.flame.render();
+    if (S.view==='timeline') X.timeline.render();
+  }
+
+  // Store one cumulative count per matching block, even when every
+  // occurrence matches. A jump reads at most one block again. Timeline
+  // uses recorded names, the merged profiles use their aligned geometry.
+  function* scan(model,q) {
+    const blocks=[], dictionaries=new Map();
+    let length=0,work=0;
+    const sources=model.cols ? [model] : model.sync ? [model.sync,...model.tracks] : model.units;
+    for (const item of sources) {
+      if (!(++work&1023)) yield;
+      let n,test;
+      if (model.cols) {
+        n=item.cols.length;
+        test=i=>item.cols[i].label.toLowerCase().includes(q);
+      } else if (model.sync) {
+        n=item.rects.length;
+        test=i=>item.rects[i].node.name?.toLowerCase().includes(q);
+      } else {
+        const k=X.data.units[item].k, chunk=X.recordedChunk(k);
+        let matches=dictionaries.get(k);
+        if (matches===undefined) {
+          matches=new Uint8Array(chunk.names.length);
+          let found=false;
+          for (let j=0;j<matches.length;j++) {
+            if (j && !(j&4095)) yield;
+            if (chunk.names[j].toLowerCase().includes(q)) {matches[j]=1;found=true;}
+          }
+          if (!found) matches=null;
+          dictionaries.set(k,matches);
+        }
+        if (!matches) continue;
+        const rows=chunk.trees[item-X.chunkStart(k)].rows;
+        n=rows.length/5;
+        test=i=>matches[rows[i*5]];
+      }
+      for (let start=0;start<n;start+=4096) {
+        const end=Math.min(n,start+4096), before=length;
+        for (let i=start;i<end;i++) if (test(i)) length++;
+        if (length>before) blocks.push({item,start,before,test});
+        if (end<n) yield;
+      }
+    }
+    function at(k) {
+      let lo=0,hi=blocks.length;
+      while (lo+1<hi) {
+        const m=(lo+hi)>>>1;
+        if (blocks[m].before<=k) lo=m; else hi=m;
+      }
+      const {item,start,before,test}=blocks[lo];
+      let left=k-before;
+      for (let i=start;;i++) if (test(i) && !left--) return {item,i};
+    }
+    return {length,at};
+  }
+  function advance(delta) {
+    if (S.view==='setup') {X.setupPaths.nextHit(delta);return;}
+    if (!hits) {pending=delta;return;}
+    const n=hits.length;
+    if (!n) return;
+    index=index<0 ? (delta>0?0:n-1) : (index+delta+n)%n;
+    const {item,i}=current=hits.at(index);
+    result(view,n,index);
+    if (S.view==='violins') {
+      current.width=X.violins.G.W;
+      X.violins.reveal(i);
+    }
+    else if (S.tab==='profile') X.flame.revealFrame(item,item.rects[i]);
+    else {
+      if (S.view==='timeline') X.timeline.reveal(item,i);
+      X.nav.showSpan(item,i,true);
+    }
+  }
+  function refresh() {
+    if (table() || S.view==='setup' || !expanded || !query()) return;
+    if (!X.layout.ready || X.viewLoader.busy) {
+      source=hits=current=null;task.cancel();result(view);return;
+    }
+    const model=S.view==='violins'?X.violins.G?.p:S.tab==='profile'?X.flame.profileModel():X.nav.model();
+    const q=query();
+    if (!model) return;
+    if (source===model && term===q) {
+      // A resize can land between typing and the next chart frame.
+      if (S.view==='violins' && current && current.width!==X.violins.G.W) {
+        current.width=X.violins.G.W;
+        X.violins.reveal(current.i);
+      }
+      return;
+    }
+    source=model;term=q;hits=current=null;index=-1;
+    result(view);
+    const delay=!model.cols && X.layout.pathCount>10000 ? 90 : 0;
+    task.run(scan(model,q),list=>{
+      hits=list;
+      result(view,list.length);
+      if (pending || S.view==='violins') advance(pending || 1);
+      pending=0;
+    },delay).catch(error=>X.toast('Could not search. '+error.message));
+  }
+  function init() {
+    toggle.onclick=open;
+    closeButton.onclick=close;
+    prev.onclick=()=>advance(-1);
+    next.onclick=()=>advance(1);
+    input.oninput=filter;
+    input.onkeydown=e=>{
+      if (e.isComposing) return;
+      if (e.key==='Escape') close();
+      else if (e.key==='Enter' && query() && !table()) advance(e.shiftKey?-1:1);
+      else return;
+      e.preventDefault();e.stopPropagation();
+    };
+  }
+  X.find={init,sync,refresh,open,close,result,
+    get current(){return current;},get term(){return term;}};
 })();
 </script>
 <script data-v="help">
@@ -18125,9 +18489,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       ['Colored marks','A branch differs here. A dash means the path is missing.'],
       ['Click a name','Edit the branch in every recording that has it'],
       ['Click a mark','Edit just the recording or group in that column'],
-      ['Merge here','Bring the highlighted branches to this path'],
       ['Drag a name or mark','Drop on another path to merge. Or select the source and Shift-click the destination.'],
-      [key('/')+' Find','Use double quotes for an exact name. Enter steps through matches.'],
+      [key('M'),'Select a name, then merge all highlighted branches into it'],
+      ['Find a path','Use double quotes for an exact name. Enter steps through matches.'],
       [key('F2')+' / '+key('Enter'),'Rename / confirm. Changes update analysis views automatically.'],
       [key('Delete'),'Remove a level and lift its children. '+X.recordingHint],
       [key('Esc'),'Cancel a drag or edit'],
@@ -18147,6 +18511,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     ]],
   ];
   const general=[
+    [key('/'),'Find in this view. Esc closes search.'],
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],
@@ -18266,15 +18631,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // History and imports can also change the factors outside Phases.
     // Those views have no distribution build to prepare the shared clock.
     X.project();
+    if (S.view==='phase-overview' && X.layout.ready) return X.phaseTable.request();
     if (S.view==='flame' && S.flame==='time') return {
       key:X.nav.model(),steps:()=>X.flame.timelineSteps(),label:'Preparing the time chart…'
     };
     if (S.view!=='flame' && S.view!=='spans') return;
     if (waiting()) return {key:null};
-    if (S.view==='spans') return {
-      key:JSON.stringify([X.layout.version,X.viewKey(),S.tableTree,S.tableTree && S.sel]),
-      steps:()=>X.spans.profileSteps(), label:'Summarizing spans…'
-    };
+    if (S.view==='spans') {
+      const key=X.spans.sourceKey();
+      return {key,steps:()=>X.spans.profileSteps(key),refresh:!!$('spans-body').firstChild,
+        label:S.spansQuery.trim()?'Searching spans…':'Summarizing spans…'};
+    }
     const key=X.flame.sourceKey();
     return {key, steps:()=>X.flame.profileSteps(key),
       label:S.prof==='compare' ? 'Comparing call paths…' : 'Building flame graph…'};
@@ -18369,6 +18736,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     renderNameChip();
     X.nav.syncOrder();
     syncControls();
+    X.find.sync();
     X.viewLoader.refresh();
     X.panel.render();
     X.nav.place();
@@ -18378,6 +18746,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     else if (S.view === 'phase-overview') X.phaseTable.render();
     else if (S.view === 'timeline') X.timeline.render();
     else X.spans.render();
+    X.find.refresh();
     if (S.card !== null) X.panel.placeCard();
     if (X.picker.open) X.picker.renderList(false);
     X.range.render();
@@ -18458,6 +18827,24 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     summary.title = options;
     summary.setAttribute('aria-label',options);
     if ($('timeline-order').hidden) $('timeline-order').open=false;
+    syncHistory();
+  }
+
+  function syncHistory() {
+    $('history').setAttribute('aria-busy',String(S.view!=='setup' && X.setup.dirty));
+    for (const direction of ['undo','redo']) {
+      const owner=X.history.next(direction), button=$(direction);
+      const action=direction==='undo'?'Undo':'Redo';
+      const scope=owner==='setup'?' path edit':owner?' layout edit':'';
+      button.title=action+scope+' (Ctrl or ⌘ '+(direction==='undo'?'':'Shift ')+'Z)';
+      button.disabled=!owner || X.setup.locked;
+    }
+  }
+  function stepHistory(direction) {
+    if (X.picker.cancelAdd() || $(direction).disabled) return;
+    const owner=X.history.next(direction);
+    if (owner==='setup') X.setup.step(direction);
+    else if (owner==='layout') X.layout[direction]();
   }
 
   // The span picked, wherever it was picked: shown in every tab, as a selected compilation is.
@@ -18484,8 +18871,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     X.flame.selectionChanged(opts && opts.keepWindow);
     X.spans.invalidate();
     X.timeline.selectionChanged(opts && opts.keepWindow);
-    if (S.view==='spans' || (S.view==='flame' && S.flame==='heavy')) {X.render();return;}
-    if (S.view === 'phase-overview') X.phaseTable.render();
+    if (S.view==='spans' || S.view==='phase-overview' || (S.view==='flame' && S.flame==='heavy')) {X.render();return;}
     X.nav.draw();
     X.range.render();
   };
@@ -18539,7 +18925,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
 
   function wire() {
+    for (const direction of ['undo','redo']) $(direction).onclick=()=>stepHistory(direction);
     X.on('history', (event) => {
+      syncHistory();
       const labels = {merge:'Merged violins', transfer:'Moved violin', hide:'Hidden violin', remove:'Removed violins', exclude:'Updated membership', include:'Updated membership', leave:'Updated membership', ungroup:'Split violin'};
       if (!event.edit || !X.layout.canUndo || !labels[event.action]) return;
       X.toast(labels[event.action]);
@@ -18623,14 +19011,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if ((S.view === 'flame' && X.flame.wheel(e, px)) || (S.view === 'violins' && X.violins.wheel(e, px, py))) e.preventDefault();
     }, { passive: false });
 
-    document.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('dialog')) return;
-      if (!e.target.closest('#timeline-order')) orderMenu.open=false;
-      if (!$('rangecard').hidden && !e.target.closest('#rangecard') && !e.target.closest('#range-chip')) X.range.close();
-      if (S.card !== null && !e.target.closest('#card-pop, #v-add') && !e.target.closest('[data-col]')) X.panel.closeCard();
-      if (!e.target.closest('#v-factor-menu, [data-pill]')) X.violins.closeMenu();
-      if (!e.target.closest('#v-add, #v-start, [data-add], [data-made-add], [data-hidden-items]')) X.picker.closeAdd();
-    });
+    function dismissOutside(target) {
+      if (target.closest('dialog')) return;
+      if (!target.closest('#timeline-order')) orderMenu.open=false;
+      if (!$('rangecard').hidden && !target.closest('#rangecard,#range-chip')) X.range.close();
+      if (S.card!==null && !target.closest('#card-pop,#v-add,[data-col]')) X.panel.closeCard();
+      if (!target.closest('#v-factor-menu,[data-pill]')) X.violins.closeMenu();
+      if (!target.closest('#v-add,#v-start,[data-add],[data-made-add],[data-hidden-items]')) X.picker.closeAdd();
+    }
+    document.addEventListener('pointerdown',e=>dismissOutside(e.target));
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog:modal')) return;
@@ -18638,23 +19027,27 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog:modal') || e.defaultPrevented) return;
+      if (document.querySelector('dialog:modal') || e.defaultPrevented || e.isComposing) return;
       if (e.key==='Escape' && cancelGesture()) {e.preventDefault();return;}
       if (e.key==='Escape' && X.layouts.cancelSuggestion()) {e.preventDefault();return;}
       if (S.view==='setup' && X.setup.key(e)) return;
-      const typing = e.target.closest('input, select, textarea');
+      const typing=e.target.isContentEditable || e.target.closest('input:not([type=checkbox],[type=radio]),select,textarea');
       if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (!X.picker.cancelAdd()) {
-          if (e.shiftKey) X.layout.redo(); else X.layout.undo();
-        }
+        stepHistory(e.shiftKey?'redo':'undo');
         return;
+      }
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key==='/') {
+        e.preventDefault();cancelGesture();
+        if (X.picker.focusFilter()) return;
+        dismissOutside($('find'));X.find.open();return;
       }
       if (e.key === 'Escape') {
         if (!$('rangecard').hidden) X.range.close();
         else if (X.picker.cancelAdd() || X.picker.closeAdd()) { /* canceled an edit or closed the + list */ }
         else if (X.violins.closeMenu()) { /* closed the factors */ }
         else if (X.panel.closeCard()) { /* dismissed a phase or its pending click */ }
+        else if (!typing && X.find.close()) { /* return to the full view */ }
         else if (X.edit.clearPicked()) { /* let the picked violins go */ }
         else if (S.view === 'flame' && X.flame.back()) { /* back within the profile */ }
         else if (X.nav.back()) { /* back to where the time views were before a jump in */ }
@@ -18708,6 +19101,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML=X.icon(el.dataset.icon);
     X.report.init();
     X.datasetMenu.init();
+    X.find.init();
     X.setup.init();
     if (meta.sampled_cpu) {
       const tab = document.querySelector('[data-tab="timeline"]');
