@@ -129,6 +129,7 @@
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
     $('controls').toggleAttribute('data-setup',S.tab==='setup');
+    X.violinDisplay.sync();
     X.report.refresh();
     document.querySelector('[data-prof="compare"]').disabled = !canCompare();
     press('#phase-modes button', d => d.phaseView === S.phaseView);
@@ -152,21 +153,14 @@
     summary.title = options;
     summary.setAttribute('aria-label',options);
     if ($('timeline-order').hidden) $('timeline-order').open=false;
-    syncHistory();
+    syncProgress();
   }
 
-  function syncHistory() {
-    $('history').setAttribute('aria-busy',String(S.view!=='setup' && X.setup.dirty));
-    for (const direction of ['undo','redo']) {
-      const owner=X.history.next(direction), button=$(direction);
-      const action=direction==='undo'?'Undo':'Redo';
-      const scope=owner==='setup'?' path edit':owner?' layout edit':'';
-      button.title=action+scope+' (Ctrl or ⌘ '+(direction==='undo'?'':'Shift ')+'Z)';
-      button.disabled=!owner || X.setup.locked;
-    }
+  function syncProgress() {
+    $('open-setup').setAttribute('aria-busy',String(S.view!=='setup' && X.setup.dirty));
   }
   function stepHistory(direction) {
-    if (X.picker.cancelAdd() || $(direction).disabled) return;
+    if (X.picker.cancelAdd() || X.setup.locked) return;
     const owner=X.history.next(direction);
     if (owner==='setup') X.setup.step(direction);
     else if (owner==='layout') X.layout[direction]();
@@ -250,9 +244,8 @@
   }
 
   function wire() {
-    for (const direction of ['undo','redo']) $(direction).onclick=()=>stepHistory(direction);
     X.on('history', (event) => {
-      syncHistory();
+      syncProgress();
       const labels = {merge:'Merged violins', transfer:'Moved violin', hide:'Hidden violin', remove:'Removed violins', exclude:'Updated membership', include:'Updated membership', leave:'Updated membership', ungroup:'Split violin'};
       if (!event.edit || !X.layout.canUndo || !labels[event.action]) return;
       X.toast(labels[event.action]);

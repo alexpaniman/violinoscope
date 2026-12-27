@@ -197,7 +197,8 @@ async def main():
             }""")
             await page.set_viewport_size({'width':320,'height':568})
             await page.wait_for_function("TX.violins.G.W===320")
-            await page.click('#help')
+            await page.focus('#v-start-more')
+            await page.keyboard.press('?')
             assert await page.evaluate("document.activeElement.id==='keys-close'")
             assert await page.inner_text('#keys details[open] summary')=='Phases'
             await page.evaluate("""()=>{
@@ -218,7 +219,7 @@ async def main():
             await page.evaluate("TX.RUNS=savedRuns")
             await page.keyboard.press('?')
             assert await page.is_hidden('#keys')
-            assert await page.evaluate("document.activeElement.id==='help'")
+            assert await page.evaluate("document.activeElement.id==='v-start-more'")
             for button in ['#v-start-more','#v-start-main']:
                 assert await page.locator(button).evaluate("""b=>{
                   const box=b.getBoundingClientRect();

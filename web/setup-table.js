@@ -166,7 +166,12 @@
       body.children[cursor-first].querySelector('.setup-path-label').tabIndex=0;
     }
     const active=selected && body.querySelector('.picked');
-    if (active) tools.style.top=active.style.top;
+    for (let j=0;j<columns.length;j++)
+      heads.children[j].toggleAttribute('data-selected',columns[j]===selected?.scope);
+    if (active) {
+      tools.style.top=active.style.top;
+      tools.style.setProperty('--depth',Math.min(maxDepth,selected.node.depth));
+    }
     tools.hidden=!selected || (!active && !compact);
     if (focused && first<end && !body.contains(document.activeElement)) focus(col);
   }

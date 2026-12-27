@@ -182,8 +182,7 @@
       const i=Math.min(256,Math.round(Math.abs(Math.log2(ratio))*128));
       return colors[i] ||= X.mix(T.line,ratio>1 ? '#249077' : '#cd6448',i/256);
     }
-    if (node.depth===0 && !node.async) return T.flameRoot;
-    return T.cols[node.part] ?? T.unowned;
+    return P.phaseColor(node,T);
   }
 
   // The overview strip in left heavy: the merged chart in miniature.

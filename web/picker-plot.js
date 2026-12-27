@@ -3,8 +3,8 @@
 // given zoom, including those outside the current scroll position.
 (function () {
   'use strict';
-  const X=window.TX, {esc}=X, height=23;
-  X.pickerPlotSteps=function* (list,bars,query,ticked) {
+  const X=window.TX, {esc,flamePaint:P}=X, height=P.rowHeight;
+  X.pickerPlotSteps=function* (list,{bars,strip},query,ticked) {
     const body=list.querySelector('.add-rows'), needle=query.trim().toLowerCase();
     const matches=needle && new Uint8Array(bars.length);
     let lo=0, hi=1;
@@ -14,16 +14,24 @@
       let caller=-1;
       for (let i=bars.length-1;i>=0;i--) {
         if (i && !(i&8191)) yield;
-        const {label,x0,x1,depth}=bars[i];
-        if (label.toLowerCase().includes(needle)) {
+        const {name,x0,x1,depth}=bars[i];
+        if (name.toLowerCase().includes(needle)) {
           lo=Math.min(lo,x0);hi=Math.max(hi,x1);
           matches[i]=2;
         } else if (depth===caller) matches[i]=1;
         if (matches[i]) caller=depth-1;
       }
     }
+    // Paint even the subpixel frames. Only the interactive index below
+    // depends on zoom, and only the viewport needs DOM hit targets.
+    const chart={levels:[]};
+    for (let i=0;i<bars.length;i++) {
+      if (i && !(i&16383)) yield;
+      if (!needle || matches[i]) (chart.levels[bars[i].depth] ||= []).push(bars[i]);
+    }
     const plot=document.createElement('div');
     plot.className='picker-plot';
+    plot.style.setProperty('--slab-height',height-1+'px');
     plot.setAttribute('role','group');
     plot.setAttribute('aria-label','Span paths. Use the arrow keys to browse.');
     const mounted=new Map();
@@ -33,49 +41,30 @@
     const right=i=>Math.min(width,(bars[i].x1-lo)*scale);
 
     function control(i) {
-      const {row:r,paint,share,detail,x0,x1,depth}=bars[i];
+      const {row:r,share,detail,depth}=bars[i];
       const start=left(i), w=right(i)-start;
       mounted.set(r.route,r);
       const title=r.label+' · '+X.fmtPct(share)+' covered'+(detail?'\n'+detail:'')+
         (r.conflict?' · '+r.conflict:r.existingId?' · Already added':'');
-      // Crop the coverage band together with its frame.
-      return `<button type="button" tabindex="-1" class="picker-slab${w<24?' narrow':''}" data-slab="${i}" data-route="${r.route}" aria-label="${esc(title)}" title="${esc(title)}"
-        aria-disabled="${!hit(i) || !r.pick}" aria-pressed="${ticked.has(r.route)}" style="left:${start}px;top:${depth*height}px;width:${w}px;background:${paint};background-size:${(x1-x0)*scale}px 100%;background-position:${(x0-lo)*scale-start}px 0"><span>${esc(r.label)}</span></button>`;
+      return `<button type="button" tabindex="-1" class="picker-slab" data-slab="${i}" data-route="${r.route}" aria-label="${esc(title)}" title="${esc(title)}"
+        aria-disabled="${!hit(i) || !r.pick}" aria-pressed="${ticked.has(r.route)}" style="left:${start}px;top:${depth*height}px;width:${w}px"><span hidden>${esc(r.label)}</span></button>`;
     }
-    // Thousands of sub-label-width calls can fit on a single screen.
-    // Paint these onto one viewport canvas, materializing a button only
-    // when an individual call is addressed by mouse, touch or keyboard.
     const canvas=document.createElement('canvas'), thin=[];
-    const colors=new Map();
     function refresh() {
-      if (!thin.length) return;
-      const style=getComputedStyle(plot);
-      const color=key=>{
-        if (!colors.has(key)) colors.set(key,style.getPropertyValue(key).trim());
-        return colors.get(key);
-      };
+      if (!levels.length || !area) return;
+      const T=X.T, cols=[T.unowned,T.line,...window.ViolinTree.phaseHues.map(hue=>T.phasePalette[hue])];
       const x=Math.max(0,area.x), y=Math.max(0,area.y);
       const w=Math.min(width,area.endX)-x, h=Math.min(levels.length*height,area.endY)-y;
+      if (!(w>0 && h>0)) return;
       const ctx=X.chartContext(canvas), s=window.devicePixelRatio || 1;
       ctx.setTransform(...X.toView(X.fitCanvas(canvas,width,levels.length*height,{x,y,w,h,s})));
       ctx.clearRect(x,y,w,h);
-      const snap=t=>Math.round((t-lo)*scale*s)/s;
-      for (const {i,join} of thin) {
-        const bar=bars[i], top=bar.depth*height;
-        bar.bands((a,b,key)=>{
-          const start=snap(a), end=snap(b);
-          if (end<=start) return;
-          ctx.fillStyle=color(key);
-          ctx.fillRect(start,top,end-start,height-1);
-        });
-        if (join) {
-          ctx.fillStyle=color('--surface');
-          ctx.fillRect(left(i)-.5,top,1,height-1);
-        }
-        if (ticked.has(bar.route)) {
-          ctx.fillStyle=color('--picker-side');
-          ctx.fillRect(left(i),top,right(i)-left(i),3);
-        }
+      P.rows(ctx,chart,{d0:lo+x/scale,d1:lo+(x+w)/scale,xL:x,xR:x+w,
+        y0:0,top:y,bottom:y+h},{strip,color:P.phaseColor,search:needle},{...T,cols});
+      if (thin.length && ticked.size) {
+        ctx.fillStyle=getComputedStyle(plot).getPropertyValue('--picker-side').trim();
+        for (const i of thin) if (ticked.has(bars[i].route))
+          ctx.fillRect(left(i),bars[i].depth*height,right(i)-left(i),3);
       }
     }
     function firstAt(line,x) {
@@ -109,17 +98,15 @@
       const i=line[firstAt(line,x)];
       if (i!==undefined && left(i)<=x) return i;
     }
-    // Touch browsers can move the synthesized click onto a nearby button.
-    // Use the original tap coordinate even when that neighbor has focus.
-    let tap;
-    plot.onpointerdown=e=>{tap=e.pointerType==='touch' ? at(e) : undefined;};
-    plot.onpointercancel=()=>{tap=undefined;};
-    function hitTarget(e) {
+    function touchTarget(e) {
+      const i=at(e);
+      return i===undefined ? null : {i,route:bars[i].route};
+    }
+    function hitTarget(e,tap) {
       if (!plot.contains(e.target)) return;
-      if (e.detail && tap!==undefined) {
-        const i=tap;
-        tap=undefined;
-        return materialize(i);
+      if (tap && e.detail) {
+        if (bars[tap.i]?.route===tap.route && hit(tap.i)) return materialize(tap.i);
+        return;
       }
       if (e.target!==plot) return e.target.closest('[data-slab]');
       if (thin.length) {
@@ -141,23 +128,20 @@
         const line=levels[d];
         if (!line) continue;
         const a=firstAt(line,area.x);
-        let previous;
         for (let j=a;j<line.length && left(line[j])<=area.endX;j++) {
           const i=line[j], start=left(i), w=right(i)-start;
           if (d*height>=y && start+w>x && start<endX) first ??= i;
-          const join=w>3 && previous===bars[i].x0;
-          previous=w>3 ? bars[i].x1 : null;
           if (bars.length>1000 && w<16) {
-            thin.push({i,join});
+            thin.push(i);
             if (i!==cursor) continue;
           }
-          if (join) items.push('<i class="picker-join" style="left:'+start+'px;top:'+(d*height)+'px"></i>');
           items.push(control(i));
         }
       }
       const focus=plot.contains(document.activeElement);
       plot.innerHTML=items.join('');
-      if (thin.length) {plot.prepend(canvas);refresh();}
+      plot.prepend(canvas);
+      refresh();
       const tab=button(cursor) || (first!==undefined && materialize(first)) || plot.querySelector('[data-slab]');
       if (tab) {
         tab.tabIndex=0;
@@ -202,7 +186,7 @@
     }
     function resize(zoom,scroll,search) {
       const selectable=[];
-      levels=[];area=null;thin.length=0;tap=undefined;
+      levels=[];area=null;thin.length=0;
       width=Math.max(1,list.clientWidth-10)*zoom;
       scale=width/(hi-lo);
       let match,firstHit;
@@ -232,6 +216,6 @@
       else paint();
       return selectable;
     }
-    return {resize,paint,mounted,refresh,hitTarget};
+    return {resize,paint,mounted,touchTarget,refresh:()=>{if (thin.length) refresh();},hitTarget};
   };
 })();

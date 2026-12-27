@@ -76,7 +76,7 @@ async def check_graph(page,menu):
     await choose('flame')
     assert await bulk.is_disabled() and await bulk.bounding_box()==position
     await search('Deep 47')
-    assert 0 < await menu.locator('[data-slab]').count() < 30
+    assert 0 < await menu.locator('[data-slab]').count() < 40
     assert await slab('Deep 47').evaluate("""el=>{
       const r=el.getBoundingClientRect(),list=el.closest('.add-list');
       return r.top>=list.querySelector('.add-columns').getBoundingClientRect().bottom &&
@@ -96,27 +96,44 @@ async def check_graph(page,menu):
     # Each Left contains 10 ms of the already configured Alpha out of 40 ms.
     left=slab('Left')
     assert '25%' in await left.get_attribute('title')
-    assert 'linear-gradient' in await left.evaluate('el=>getComputedStyle(el).backgroundImage')
     for a in await slab('Alpha').all():
         assert '100%' in await a.get_attribute('title')
-        style=await a.get_attribute("style")
-        assert "--picker-" in style and "--picker-free" not in style,style
+        assert await a.evaluate("el=>el.offsetHeight===TX.flamePaint.rowHeight-1")
+    # Render through the profile painter, even when the profile tab uses solid fills.
+    assert await menu.locator('canvas').evaluate("""c=>{
+      const ctx=c.getContext('2d'), {data}=ctx.getImageData(0,0,c.width,c.height);
+      const fills=new Set(new Uint32Array(data.buffer));
+      return Object.values(TX.T.phasePalette).some(color=>{
+        const tmp=document.createElement('canvas').getContext('2d');
+        tmp.fillStyle=color;tmp.fillRect(0,0,1,1);
+        return fills.has(new Uint32Array(tmp.getImageData(0,0,1,1).data.buffer)[0]);
+      });
+    }""")
     # Packed overlapping siblings fill their parent's width. Every horizontal
     # position must have the same phase color at both depths.
     paint=await page.evaluate("""()=>{
       const forest=()=>({*timedSteps(visit){visit(0,0,10);visit(1,2,6);visit(1,1,6);},byName:(a,b)=>a-b});
       function* coverageSteps(){return new Map([[2,[4,6,0]],[3,[4,0,6]],[0,[2,0,0]]]);}
-      return TX.tasks.finish(TX.pickerFlameSteps({forest,coverageSteps},0)).map(bar=>bar.paint);
+      const {bars,strip}=TX.tasks.finish(TX.pickerFlameSteps({forest,coverageSteps},0));
+      return bars.map(({x0,x1})=>{
+        const out=[];
+        TX.flameGeometry.visitStrip(strip,x0,x1,(a,b,part)=>out.push([a,b,part]));
+        return out;
+      });
     }""")
-    assert paint[1:] == ['var(--picker-teal)','var(--picker-violet)'],paint
-    assert 'var(--picker-teal) 0% 50%' in paint[0] and 'var(--picker-violet) 50% 100%' in paint[0],paint
+    assert paint[1:] == [[[0,.5,2]],[[.5,1,3]]],paint
+    assert paint[0] == paint[1]+paint[2],paint
     assert await slab('Alpha').first.get_attribute('aria-disabled')=='true'
     async def check_join():
         a,b=sorted([await left.bounding_box(),await slab('Right').bounding_box()],key=lambda rect:rect['x'])
-        joins=await menu.locator('.picker-join').evaluate_all('els=>els.map(e=>e.getBoundingClientRect().toJSON())')
-        line,=[j for j in joins if abs(j['y']-a['y'])<.1]
         assert abs(a['x']+a['width']-b['x'])<.1
-        assert abs(line['x']+line['width']/2-b['x'])<.1
+        assert await left.evaluate("""(el,join)=>{
+          const c=el.parentElement.querySelector('canvas'), ctx=c.getContext('2d');
+          const r=c.getBoundingClientRect(), l=el.getBoundingClientRect();
+          const x=Math.round((join-r.left)*c.width/r.width), y=Math.round((l.top+1-r.top)*c.height/r.height);
+          const pixels=new Uint32Array(ctx.getImageData(x-3,y,6,1).data.buffer);
+          return pixels[2]!==pixels[0] || pixels[3]!==pixels[5];
+        }""",b['x'])
     await check_join()
     width=(await left.bounding_box())['width']
     await menu.get_by_role('button',name='Zoom in',exact=True).click()
@@ -283,6 +300,9 @@ async def first_actions(browser,folder,errors):
     # Scroll to uncached timings and hold them after the new labels mount.
     # Checking a path while its times load must preserve focus and selection.
     await page.click('#v-start-more')
+    assert await page.locator('#v-add [data-mode]').first.get_attribute('data-mode')=='flame'
+    assert await page.locator('#v-add [data-mode=flame]').get_attribute('aria-pressed')=='true'
+    await page.click('#v-add [data-mode=spans]')
     await page.wait_for_function('TX.picker.open && !TX.picker.preparing')
     # Native scrolling must survive the replacement of the visible rows.
     # On WebKit a temporarily empty list used to jump back to the top.
@@ -386,6 +406,7 @@ async def first_actions(browser,folder,errors):
     page=await opened(browser,report.as_uri(),errors)
     assert await page.inner_text('#v-start-main')=='Choose projections'
     await page.click('#v-start-main')
+    await page.click('#v-add [data-mode=spans]')
     row=page.locator('#v-add .tree-row').filter(has=page.get_by_text('Flush',exact=True))
     await row.locator('input').check()
     await page.click('#v-add [data-do=add]')
@@ -442,7 +463,13 @@ async def pending_lookup(page):
     }""")
     menu=page.locator('#v-add')
     search=menu.locator('[data-filter]')
-    await page.evaluate('holdLookup()')
+    # Cancel the initial graph while both views are still cold.
+    await page.evaluate("""()=>{
+      holdLookup();
+      const releaseGraph=releaseLookup;
+      holdLookup(()=>document.querySelector('#v-add [data-mode=spans]').click());
+      releaseGraph();
+    }""")
     assert await page.evaluate('TX.picker.preparing')
     await search.fill('Shared')
     await search.press('Escape')

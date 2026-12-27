@@ -4,7 +4,7 @@
   'use strict';
   const X=window.TX, {$,S,esc,icon}=X, M=X.setupModel, table=X.setupTable;
   const box=$('setup-paths'), tools=$('setup-tools');
-  const body=$('setup-rows'), headers=$('setup-headings'), group=$('setup-group');
+  const body=$('setup-rows'), headers=$('setup-headings'), group=$('setup-group'), detach=$('setup-detach');
   const status=$('setup-status'), highlight=$('setup-highlight');
   const folds={edits:new Map()}, searched={edits:new Map()};
   let changes,tree,config,list,selected,editing,drag,force,requested,individual=false;
@@ -31,11 +31,10 @@
     tools.removeAttribute('data-edit');
     if (!selected) {tools.hidden=true;return;}
     const {node:n}=selected;
-    const prefix=selected.scope?'<span class="setup-source" title="'+esc(selected.scope.map(X.groupName).join(', '))+'">'+esc(table.title(selected.scope))+'</span>':'';
     const branch=n.end>n.pos+1;
     const action='<button type="button" class="text-btn small" id="setup-skip" title="'+
       (branch?'Move children up one level':'Omit this call from analysis')+' (Delete)">'+(branch?'Remove level':'Skip')+'</button>';
-    tools.innerHTML='<span class="setup-where">'+esc(n.name)+'</span>'+prefix+action+
+    tools.innerHTML='<span class="setup-where">'+esc(n.name)+'</span>'+action+
       button('edit','Rename (F2)','pencil')+button('move','Move to another path','route');
     tools.setAttribute('aria-label','Edit '+n.name+' in '+scope(selected).map(X.groupName).join(', '));
     tools.hidden=false;
@@ -66,7 +65,10 @@
       const ok=dest && !M.equal(dest,current);
       const apply=$('setup-rename');
       apply.disabled=!ok;
-      apply.textContent=ok && tree.find(dest)?.datasets ? 'Merge' : path?'Move':'Rename';
+      const merge=ok && tree.find(dest)?.datasets;
+      apply.innerHTML=merge?'Merge':path?'Move':icon('check',15);
+      apply.title=merge?'Merge (Enter)':path?'Move (Enter)':'Rename (Enter)';
+      apply.setAttribute('aria-label',apply.title);
       field.setAttribute('aria-invalid',String(!dest));
       field.title=dest?'':path?'Start with '+X.UNIT+' / and separate names with /':'Enter a name';
     }
@@ -213,7 +215,8 @@
       return;
     }
     const same=selected?.node===hit.node && (selected.scope || null)===hit.scope;
-    select(same && !editing?null:hit,true);
+    if (same && e.detail===2 && !hit.scope) edit(false);
+    else select(same && !editing?null:hit,true);
   }
   function key(e) {
     if (e.key==='Escape' && drag) {cancelDrag();e.preventDefault();return true;}
@@ -273,21 +276,33 @@
     if (moving) {
       cancelAnimationFrame(raf);
       suppress=true;
+      detach.hidden=true;
       from.row.removeAttribute('data-source');
       over?.removeAttribute('data-over');
       if (box.hasPointerCapture(id)) box.releasePointerCapture(id);
     }
   }
   function dropAt(x,y) {
-    const hit=table.hit(document.elementFromPoint(x,y));
+    const el=document.elementFromPoint(x,y), hit=table.hit(el);
+    // Empty space past the last recording or below the tree is a valid
+    // drop. Releasing outside Setup always cancels the gesture.
+    if (drag.from.scope && (el===detach || el===box || el===hit?.row)) return {row:detach};
     return hit && M.canMerge(drag.from.node,scope(drag.from),hit.node) ? hit : null;
+  }
+  function offerDetach(d) {
+    if (!d.from.scope) return;
+    d.to=M.originalPath(d.from.node,d.from.scope);
+    detach.textContent=d.to ? 'Restore '+M.caption(d.to) : 'Separate with a new name…';
+    const top=box.offsetTop;
+    detach.style.top=top+Math.min(body.offsetHeight+6,Math.max(0,box.clientHeight-42))+'px';
+    detach.hidden=false;
   }
   function over() {
     const d=drag;
     if (!d?.moving) return;
     const r=box.getBoundingClientRect();
     const dir=d.y<r.top+28?-1:d.y>r.bottom-28?1:0;
-    if (dir && d.x>=r.left && d.x<=r.right) {
+    if (dir && d.x>=r.left && d.x<=r.right && document.elementFromPoint(d.x,d.y)!==detach) {
       const y=box.scrollTop;
       box.scrollTop+=dir*14;
       if (box.scrollTop!==y) {table.layout();d.raf=requestAnimationFrame(over);}
@@ -305,15 +320,19 @@
       drag.moving=true;
       box.setPointerCapture(drag.id);
       drag.from.row.setAttribute('data-source','');
+      offerDetach(drag);
     }
     drag.x=e.clientX;drag.y=e.clientY;
     cancelAnimationFrame(drag.raf);over();
   }
   function end(e) {
     if (drag?.id!==e.pointerId) return;
-    const hit=drag.moving && dropAt(e.clientX,e.clientY), from=drag.from;
+    const hit=drag.moving && dropAt(e.clientX,e.clientY), {from,to}=drag;
     cancelDrag();
-    if (hit) join(from,hit.node);
+    if (hit?.row===detach) {
+      if (to) changes.move(from.node,from.scope,to);
+      else {table.reveal(from.i);select(from);edit(false);}
+    } else if (hit) join(from,hit.node);
   }
   function init(callbacks) {
     changes=callbacks;

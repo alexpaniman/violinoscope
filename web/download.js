@@ -165,7 +165,7 @@
     add(title,14,600,T.ink);
     for (const {id} of X.report.groups()) {
       const role=S.side[id];
-      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.sideKey(id)],role);
+      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.violinDisplay.colorKey(id)],role);
     }
     if (S.range) details.push($('range-value').textContent);
     if (X.scenarioOn()) details.push('What-if');

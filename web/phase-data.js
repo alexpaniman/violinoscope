@@ -206,14 +206,14 @@
     }
     return occCache.get(key);
   }
-  X.prepareStrips = function* ({strips,cols,view}) {
+  X.prepareStrips = function* ({strips,cols,stripGroups}) {
     let changed=false;
     for (let c=0;c<strips.length;c++) {
       const strip=strips[c];
       if (!strip || strip.values) continue;
-      const left=yield* M.occupancySteps(data,cols[c].base,view.left);
-      const right=yield* M.occupancySteps(data,cols[c].base,view.right);
-      strip.values={left,right};
+      const values=[];
+      for (const {units} of stripGroups) values.push(yield* M.occupancySteps(data,cols[c].base,units));
+      strip.values=values;
       changed=true;
       yield;
     }
@@ -224,11 +224,11 @@
   // Only a scenario edit preserves the measured series while preparing
   // a different distribution. The view can keep its factor input active.
   function signature(mode,linear) {
-    const vk=X.viewKey(), scenarioKey=X.scenarioKey();
-    const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk]);
-    return {mode,linear,vk,measuredKey,scenarioKey,key:measuredKey+'|'+scenarioKey};
+    const vk=X.viewKey(), scenarioKey=X.scenarioKey(), display=X.violinDisplay?.mode || 'mixed';
+    const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk,display]);
+    return {mode,linear,vk,display,measuredKey,scenarioKey,key:measuredKey+'|'+scenarioKey};
   }
-  function* prepareSteps({mode,linear,vk,measuredKey,scenarioKey,key}) {
+  function* prepareSteps({mode,linear,vk,display,measuredKey,scenarioKey,key}) {
     yield* projectSteps(scenarioKey);
     if (prepared.has(key)) return prepared.get(key);
     const view = X.unitsInView(true);
@@ -271,8 +271,11 @@
       }
       outlines.push({id, columns});
     }
-    const strips=cols.map(col=>strip(col,vk));
-    const P = {key, measuredKey, cols, scale, model, simulated, outlines, strips, view, vk, mode};
+    const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
+    if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
+    P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
+    const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));
+    P.strips=cols.map(col=>strip(col,stripKey));
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
     prepared.set(key, P);
     return P;

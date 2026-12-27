@@ -17,6 +17,7 @@ async def search(page):
     field=page.locator('#find-input')
     count=page.locator('#find-count')
     assert await field.is_hidden()
+    assert await page.locator('#undo,#redo,#help,#range-clear,#spans-summary').count()==0
     await page.keyboard.press('Control+/')
     assert await field.is_hidden()
     await page.click('#comparison-presets')
@@ -103,7 +104,7 @@ async def folded_phases(page):
     assert not await page.evaluate('TX.layout.open("rules")')
     await field.press('Escape')
     assert not await child.count()
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     assert await child.locator('td.num').all_text_contents()==measured
     await page.click('[data-phase-view=violins]')
     await page.locator('#v-over [data-add]').first.click()
@@ -127,21 +128,21 @@ async def history(page):
     await page.click('[data-tab=violins]')
     await page.evaluate("TX.setFactor('parse',.5)")
     await page.click('[data-tab=profile]')
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     assert await page.evaluate("!TX.S.factors.size && !!Object.keys(TX.alignment.spec).length")
     await page.keyboard.press('Control+z')
     await settled(page)
     assert await page.evaluate("TX.S.tab==='profile' && !Object.keys(TX.alignment.spec).length")
     assert await page.evaluate("TX.layout.label('parse')")== 'Parse phase'
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     assert await page.evaluate("TX.layout.label('parse')")=='Parse'
-    assert await page.is_disabled('#undo')
-    await page.click('#redo')
+    assert await page.evaluate('!TX.history.next("undo")')
+    await page.keyboard.press('Control+Shift+z')
     assert await page.evaluate("TX.layout.label('parse')")=='Parse phase'
     await page.keyboard.press('Control+Shift+z')
     await settled(page)
     assert await page.evaluate("TX.S.tab==='profile' && Object.keys(TX.alignment.spec).length>0")
-    await page.click('#redo')
+    await page.keyboard.press('Control+Shift+z')
     assert await page.evaluate("TX.S.factors.get('parse')")==.5
     await page.click('#open-setup')
     await settled(page)
@@ -149,16 +150,16 @@ async def history(page):
     await settled(page)
     assert await rules.count()==1
     # Undo across both owners and branch. No stale redo may reappear.
-    await page.click('#undo')
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
+    await page.keyboard.press('Control+z')
     await settled(page)
     assert await rules.count()==3
     await page.click('[data-tab=spans]')
     await page.evaluate("TX.layout.rename('parse','Second')")
-    assert await page.is_disabled('#redo')
-    await page.click('#undo')
-    await page.click('#redo')
-    assert await page.is_disabled('#redo')
+    assert await page.evaluate('!TX.history.next("redo")')
+    await page.keyboard.press('Control+z')
+    await page.keyboard.press('Control+Shift+z')
+    assert await page.evaluate('!TX.history.next("redo")')
     await page.click('#open-setup')
     await settled(page)
     assert await rules.count()==3

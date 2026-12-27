@@ -121,7 +121,7 @@
     if (filtered) {
       const range=!!S.range;
       show('No spans in view',range ? 'Try a wider duration range or choose another dataset.' : 'Choose a dataset to show its recorded spans.',
-        range ? 'Clear range' : 'Choose datasets',()=>$(range ? 'range-clear' : 'comparison-presets').click());
+        range ? 'Clear range' : 'Choose datasets',()=>range ? X.setRange(null) : $('comparison-presets').click());
     } else if (X.layout.pathCount===1) {
       const open='Open '+X.timeViewTitle;
       if (Object.keys(X.alignment.spec).length) show('No child paths remain','Use Reset in Setup to restore the original paths. '+X.recordingHint,
@@ -130,7 +130,7 @@
         open,()=>X.go('timeline','chart'));
     } else if (elsewhere) {
       show('No matching phases in view','These phases were recorded in other runs. Change which runs are shown.',
-        'Choose datasets',datasets,S.range && 'Clear range',()=>$('range-clear').click());
+        'Choose datasets',datasets,S.range && 'Clear range',()=>X.setRange(null));
     } else if (!empty) {
       show('No matching phases','The visible phases in this layout have no matching spans. Create a new layout from this recording or match span names in Setup.',
         X.layouts.suggestLabel(),X.layouts.suggest,'Review in Setup',setup);
@@ -168,7 +168,7 @@
     const glide=G && G.layoutVersion===X.layout.version && (G.p.mode!==p.mode || G.linear!==S.linear) &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.vk===p.vk &&
       G.p.cols.length===p.cols.length && G.p.cols.every((c,i)=>c.id===p.cols[i].id) &&
-      R.sameSamples(G.p.model,p.model);
+      G.p.display?.mode===p.display?.mode && R.sameSamples(G.p.display || G.p.model,p.display || p.model);
     lastKey = key;
 
     // Columns keep their width until there are more than fit, so opening one moves only the columns after it and no
@@ -205,7 +205,7 @@
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
     const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
-    const MED=32, HEAD=compact ? 10 : 18, BOTTOM=14;
+    const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
     const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
@@ -222,8 +222,9 @@
       const changed=yield* X.prepareStrips(p);
       if (changed && placed) drawHeat();
       const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
+      if (p.display) for (const {id} of X.report.groups()) rgb['dataset:'+id]=X.rgb(T['dataset:'+id]);
       for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
-      const {pos,rgba,size,pts,runs}=yield* R.dotSteps(p.model,{
+      const {pos,rgba,size,pts,runs}=yield* R.dotSteps(p.display || p.model,{
         half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
       });
       dotView=view(W,H);
@@ -240,7 +241,7 @@
     // Column identity already includes samples, units, scale and measure.
     const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
       G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
-      G.layoutVersion===X.layout.version && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
+      G.layoutVersion===X.layout.version && p.display===G.p.display && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
     const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     const chart={W,H,header,p,theme:T,linear:S.linear,n,two,colW,xOf,nodeY,depth,V,TR,TL,MD,
       yOfU,half,labelY,lens,END,layoutVersion:X.layout.version,pts:reuse ? G.pts : [],
@@ -308,14 +309,15 @@
     for (let c=first;c<end;c++) {
       if (p.cols[c].root) continue;
       const occ = p.strips[c].values;
-      for (const [hk, x0] of [['left', xOf(c) - half], ['right', xOf(c)]]) {
-        const o = occ && occ[hk];
+      const width=2*half/Math.max(1,p.stripGroups.length);
+      for (let i=0;i<p.stripGroups.length;i++) {
+        const o=occ?.[i], x0=xOf(c)-half+i*width;
         if (!o) continue;
-        ctx.fillStyle = T[hk];
+        ctx.fillStyle=T[p.stripGroups[i].key];
         for (let b = 0; b < B; b++) {
           if (o[b] <= 0) continue;
           ctx.globalAlpha = Math.pow(Math.min(1, o[b]), 0.6) * 0.95;
-          ctx.fillRect(x0, TL.y0 + b / B * h, half, h / B + 0.4);
+          ctx.fillRect(x0, TL.y0 + b / B * h, width, h / B + 0.4);
         }
       }
       ctx.globalAlpha = 1;
@@ -374,7 +376,7 @@
         if (i>=0) at.push([points.x[i],points.y[i]]);
       }
       if (!at.length) continue;
-      const color = T[X.sideKey(data.units[unit].g)] || T.ink;
+      const color = T[X.violinDisplay.colorKey(data.units[unit].g)] || T.ink;
       const m = mark();
       for (const [x, y] of at) {
         ctx.beginPath(); ctx.arc(x, y, 4.6 * m, 0, Math.PI * 2); ctx.fillStyle = T.bg; ctx.fill();
@@ -424,7 +426,7 @@
 
   // Two lines: the compilation, its group and compile time; the part, with what the axis shows first.
   function dotTip(hit) {
-    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.sideKey(u.g), T = X.T;
+    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.violinDisplay.colorKey(u.g), T = X.T;
     const ms = X.colMs(hit.unit, col, true), total = X.totalMs(hit.unit, true), share = X.fmtPct(ms / total);
     const main=S.mode==='parent' ? X.phaseStats.format(ms/X.denominator(col,'parent')(hit.unit),'parent') : S.mode==='share' ? share : X.fmtMs(ms);
     const aside=S.mode==='ms' ? share : X.fmtMs(ms);
@@ -508,7 +510,9 @@
         const value = Number.isFinite(measured.median) ? fmt(measured.median) : 'N/A';
         lines.push(name+' · median '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
       };
-      for (const side of ['left','right']) {
+      if (G.p.display) for (const h of G.p.display.cols[lit].filled) {
+        if (h.units.length) median(h.name,h,h.projected);
+      } else for (const side of ['left','right']) {
         const h = G.p.model.cols[lit].halves[side];
         if (h.units.length) median(X.sideNames(side),h,G.p.simulated?.cols[lit].halves[side]);
       }

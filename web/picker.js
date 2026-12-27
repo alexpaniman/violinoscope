@@ -5,12 +5,12 @@
   const X=window.TX, {$,esc,clamp}=X;
   let menu, under=null, query='', ticked, mode='spans', at=null;
   const expanded = new Set(), collapsedMatches = new Set(), spanPicks = new Set(), hiddenPicks = new Set();
-  let graphZoom=1, spanView='spans', graph=null, table=null, accepting=null, preparing=null;
+  let graphZoom=1, spanView='flame', graph=null, table=null, accepting=null, preparing=null;
   let highlightedPaths = new Set();
   let hover = null, selectable = [], pickerSide = null;
   function init() {
     menu = $('v-add');
-    let pan=null, pinch=null, suppressClick=false;
+    let pan=null, pinch=null, tap=null, suppressClick=false;
     const contacts=new Map();
     function touchPair() {
       const [a,b]=contacts.values();
@@ -24,9 +24,13 @@
     },{passive:false});
     menu.addEventListener('pointerdown',e=>{
       suppressClick=false;
+      tap=null;
       if (mode!=='flame' || e.button!==0 || !e.target.closest('.picker-plot')) return;
       const list=menu.querySelector('.add-list');
       if (e.pointerType==='touch') {
+        // A synthesized click can snap to a neighboring frame. Keep the
+        // original hit on the menu across virtual window and layout changes.
+        tap=graph?.touchTarget(e);
         contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
         if (contacts.size===2) {
           const {x,distance}=touchPair();
@@ -115,7 +119,8 @@
         zoomGraph(factor ? graphZoom*factor : 1);
         return;
       }
-      const slab=graph?.hitTarget(e);
+      const slab=graph?.hitTarget(e,tap);
+      tap=null;
       if (slab && e.altKey) {fitSlab(slab);return;}
       if (slab && slab.getAttribute('aria-disabled')!=='true') {
         menu.querySelector('.add-error').hidden=true;
@@ -278,7 +283,7 @@
     menu.style.transform = `translate(${Math.round(left)}px,${Math.round(top)}px)`;
   }
   function renderHead() {
-    const modes=menu.dataset.ancestors ? '' : `<div class="seg add-mode" role="group" aria-label="Picker view"><button type="button" data-mode="spans" aria-pressed="${mode === 'spans'}">Tree</button><button type="button" data-mode="flame" aria-pressed="${mode === 'flame'}">Flame graph</button><button type="button" data-mode="hidden" aria-pressed="${mode === 'hidden'}">Hidden</button></div>`;
+    const modes=menu.dataset.ancestors ? '' : `<div class="seg add-mode" role="group" aria-label="Picker view"><button type="button" data-mode="flame" aria-pressed="${mode === 'flame'}">Flame graph</button><button type="button" data-mode="spans" aria-pressed="${mode === 'spans'}">Tree</button><button type="button" data-mode="hidden" aria-pressed="${mode === 'hidden'}">Hidden</button></div>`;
     const sides=['left','right'].map(side=>`<button type="button" data-picker-side="${side}">${X.glyph(side,X.T[side])}<span></span></button>`).join('');
     menu.querySelector('.add-head').innerHTML = modes+
       '<div class="seg picker-sides" role="group" aria-label="Browse call paths" hidden>'+sides+'</div>'+
@@ -369,9 +374,9 @@
     const side=job.side==='right' ? 1 : 0;
     const scope=yield* job.author.preparePicker(job.parent,job.mode==='spans' && !!job.side);
     if (job.mode==='flame') {
-      const bars=yield* X.pickerFlameSteps(scope,side);
+      const chart=yield* X.pickerFlameSteps(scope,side);
       job.query=query;
-      return {graph:yield* X.pickerPlotSteps(list,bars,query,ticked)};
+      return {graph:yield* X.pickerPlotSteps(list,chart,query,ticked)};
     }
     job.query=query;
     const forest=yield* scope.forestSteps(side,query);

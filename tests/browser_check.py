@@ -106,6 +106,7 @@ async def main():
         await page.press('#v-add [data-filter]', 'Escape')
         assert await page.locator('#v-add').is_hidden()
         await page.locator('[data-add]').first.click()
+        await page.click('#v-add [data-mode=spans]')
         await page.locator('#v-add [data-id]').nth(0).check()
         await page.locator('#v-add [data-id]').nth(1).check()
         await page.click('#v-add [data-do="add"]')

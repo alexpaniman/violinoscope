@@ -18,10 +18,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 (function () {
   const shapes = {
+    "chart-area": '<path d="M3 19V5m0 14h18"/><path d="M5 15 9 8l4 4 4-8 4 5v7H5Z" fill="currentColor" fill-opacity=".16"/>',
+    "check": '<path d="m5 12 4 4L19 6"/>',
     "search": '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
-    "undo": '<path d="M9 4 3 10l6 6M4 10h10a6 6 0 0 1 0 12h-2"/>',
-    "redo": '<path d="m15 4 6 6-6 6m5-6H10a6 6 0 0 0 0 12h2"/>',
-    "circle-help": '<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.7 2.5c-1.1.7-1.7 1-1.7 2.2M12 17h.01"/>',
     "route": '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
     "minus": '<path d="M5 12h14"/>',
     "lock-keyhole": '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/>',

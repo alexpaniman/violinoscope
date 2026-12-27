@@ -3,6 +3,9 @@
 import argparse
 import runpy
 import statistics
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -89,12 +92,112 @@ def touch(page):
         assert page.locator('.vm-panel').evaluate('el=>el.scrollWidth <= el.clientWidth + 1')
 
 
+def live_report(browser, errors, folder):
+    report = Path(folder) / 'compilers.html'
+    subprocess.run([sys.executable, ROOT / 'examples/setup/compilers.py', '-o', report],
+                   check=True, capture_output=True)
+    page = browser.new_page(viewport=dict(width=1290, height=800))
+    page.on('request', lambda r: errors.append(r.url) if not r.url.startswith('file:') else None)
+    page.set_default_timeout(12000)
+    page.on('pageerror', lambda e: errors.append(e.stack))
+    page.goto(report.as_uri())
+    page.wait_for_function('window.TX?.violins?.G?.pts.length')
+    menu = page.locator('#violin-mode')
+    modes = menu.locator('option').evaluate_all('opts=>opts.map(o=>o.value)')
+    assert len(modes) == 12 and menu.input_value() == 'mixed'
+    assert page.locator('#active-datasets .active-dataset > span:first-of-type').all_text_contents() == [
+        'Main', 'Next', 'Lab', 'Fork']
+    page.click('#range-chip')
+    page.wait_for_selector('.range-plot .band-label')
+    left, right = page.locator('.range-plot').evaluate_all("""plots=>plots.map(p=>
+      Object.fromEntries([...p.querySelectorAll('.band-label')].map(e=>[e.textContent,e.dataset.k])))""")
+    assert 'Verify plan' not in left and 'Verify plan' in right
+    assert left['Emit code'] == right['Emit code']
+    page.keyboard.press('Escape')
+    before = page.evaluate('JSON.stringify([TX.S.side,TX.layout.state()])')
+    def select(mode):
+        menu.select_option(mode)
+        page.wait_for_function("""m=>{
+          const g=TX.violins.G;
+          return (g.p.display?.mode || 'mixed')===m && g.pts.length===g.n;
+        }""", arg=mode)
+    for mode in modes:
+        select(mode)
+        assert page.evaluate("""()=>{
+          const g=TX.violins.G, p=g.p;
+          const values=TX.valueFn(p.cols,p.mode,true);
+          if (/NaN|Infinity/.test(document.querySelector('#v-under').innerHTML)) return false;
+          return g.pts.every((points,c)=>{
+            const observed=p.view.units.filter(u=>Number.isFinite(values(u,c)));
+            if (points.x.length!==observed.length) return false;
+            return observed.every(u=>{
+              const i=points.indexOf(u), y=g.yOfU(p.scale.fwd(values(u,c)));
+              return i>=0 && Math.abs(y-points.y[i])<.001 && Math.abs(points.x[i]-g.xOf(c))<=g.half+.01;
+            });
+          });
+        }"""), mode
+        assert before == page.evaluate('JSON.stringify([TX.S.side,TX.layout.state()])')
+    # One narrow cluster can fit entirely between two uniform grid points.
+    # Each dataset must contribute, and each point must stay in its band.
+    assert page.evaluate("""()=>{
+      const {p}=TX.violins.G;
+      const spec={...p,cols:[p.cols[0]],scale:{fwd:x=>x}};
+      const value=i=>(TX.data.units[i].g==='Main' ? 10000 : 1)+(i%7)/100;
+      const steps=TX.violinDisplay.prepareSteps(spec,'stacked',value);
+      let step;
+      do {step=steps.next();} while (!step.done);
+      const {series,combined:{grid,bands,peak}}=step.value.cols[0];
+      return bands.every(({inner,outer},i)=>{
+        const h=series[i];
+        if (!outer.some((v,j)=>v>inner[j])) return false;
+        return h.u.every((u,j)=>{
+          const b=grid.findIndex(v=>v>=u), a=b-1, t=(u-grid[a])/(grid[b]-grid[a]);
+          const at=v=>v[a]*(1-t)+v[b]*t;
+          const x=Math.abs(h.offset(j))*peak;
+          return x>=at(inner)-1e-8 && x<=at(outer)+1e-8;
+        });
+      });
+    }""")
+    select('pooled')
+    assert page.evaluate("""()=>{
+      const h=TX.violins.G.p.display.cols[0].filled[0];
+      return h.count===256 && h.median===TX.median(TX.allInView().map(i=>TX.data.units[i].ms));
+    }""")
+    # Reference outlines never enter the pool. Dots remain separately selectable.
+    page.evaluate("TX.report.setRole('Lab','leftOutlines');TX.report.setRole('Fork','marker')")
+    page.wait_for_function("TX.violins.G.p.display.cols[0].filled[0].count===128 && TX.violins.G.pts.length")
+    assert page.evaluate("""()=>{
+      const g=TX.violins.G;
+      return g.p.outlines[0].id==='Lab' && g.pts[0].unit.length===192;
+    }""")
+    select('ranges')
+    assert page.evaluate("""()=>TX.violins.G.p.display.cols[0].filled.every(h=>{
+      const sorted=Array.from(h.v).sort((a,b)=>a-b);
+      return [.1,.25,.75,.9].every((q,i)=>h.interval[i]===TX.R.quantile(sorted,q));
+    })""")
+    page.evaluate("TX.report.setRole('Main','off');TX.report.setRole('Next','off')")
+    for mode in modes:
+        select(mode)
+        assert page.evaluate("TX.violins.G.pts[0].unit.length") == 64
+    page.evaluate("TX.report.setRole('Main','left');TX.report.setRole('Next','right')")
+    select('parallel')
+    page.set_viewport_size(dict(width=320, height=660))
+    assert page.locator('#violin-display').evaluate('el=>el.getBoundingClientRect().right<=innerWidth')
+    page.click('[data-tab=spans]')
+    assert menu.is_hidden()
+    page.click('[data-tab=violins]')
+    assert menu.input_value() == 'parallel'
+    page.close()
+
+
 def run(engine):
     errors = []
     with sync_playwright() as pw:
         browser = getattr(pw, engine).launch()
         gallery(open_demo(browser, 1160, errors))
         touch(open_demo(browser, 320, errors, mobile=True))
+        with tempfile.TemporaryDirectory() as folder:
+            live_report(browser, errors, folder)
         browser.close()
     assert not errors, errors
     print('All violin comparisons, pooled samples, compiler fixture and 320 px controls passed')

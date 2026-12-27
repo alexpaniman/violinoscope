@@ -5,6 +5,10 @@
   const ROWH=15, AXIS=26;
   let palette, trackFills;
   const labelInk = new Map();
+  function phaseColor(node,T) {
+    if (node.depth===0 && !node.async) return T.flameRoot;
+    return T.cols[node.part] ?? T.unowned;
+  }
   function shade(T,color) {
     if (palette!==T) { palette=T; trackFills=new Map(); }
     if (!trackFills.has(color)) trackFills.set(color,X.mix(color,T.bg,0.8));
@@ -201,5 +205,5 @@
     edges.draw(T.bg);
   }
 
-  X.flamePaint={rows,frameEdges,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
+  X.flamePaint={rows,phaseColor,frameEdges,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
 })();

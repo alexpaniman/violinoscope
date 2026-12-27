@@ -265,6 +265,38 @@ async def check(browser, path):
     assert await page.locator('[data-preset-row]').count()==2
     await page.locator('[data-preset-close]').click()
     await page.click('#range-chip')
+    await page.wait_for_function('!TX.range.preparing')
+    plots=page.locator('#range-svg .range-plot')
+    assert await plots.count()==2
+    assert await page.locator('#range-mode [data-plots=split]').get_attribute('aria-pressed')=='true'
+    assert await plots.evaluate_all("""plots=>{
+      const labels=p=>[...p.querySelectorAll('.band-label')].map(e=>e.textContent);
+      const [a,b]=plots.map(labels);
+      const colors=Array.from(plots[0].querySelectorAll('path.band'),p=>p.getAttribute('fill'));
+      const runs=colors.filter((v,i)=>!i || colors[i-1]!==v);
+      return a.length && a.join()===b.join() && runs.length===new Set(runs).size &&
+        plots[0].querySelector('.range-bars').dataset.side==='left' &&
+        plots[1].querySelector('.range-bars').dataset.side==='right';
+    }""")
+    await plots.last.locator('.band-label').first.hover()
+    assert await page.locator('#range-svg .band.on').count()==2
+    assert await page.locator('#tip').is_visible()
+    await page.click('#range-mode [data-plots=together]')
+    await page.wait_for_function('!TX.range.preparing')
+    assert await plots.count()==1 and await plots.locator('.range-bars').count()==2
+    await page.click('#range-mode [data-plots=split]')
+    await page.wait_for_function('!TX.range.preparing')
+    # Both charts use a single range. Dragging over the second chart moves
+    # the existing grips and commits the selection only on pointerup.
+    chart=await plots.last.locator('path.band').first.bounding_box()
+    await page.evaluate("window.band=document.querySelector('#range-svg .band')")
+    await page.mouse.move(chart['x']+10,chart['y']+4)
+    await page.mouse.down()
+    await page.mouse.move(chart['x']+chart['width']*.75,chart['y']+6,steps=4)
+    assert await page.evaluate("band.isConnected && !TX.S.range && document.querySelector('#range-svg .range-mask').width.baseVal.value>0")
+    await page.mouse.up()
+    assert await page.evaluate('TX.S.range?.length===2')
+    await page.click('#range-all')
     box=await page.locator('#range-resize').bounding_box()
     svg=page.locator('#range-svg')
     old_w,old_h=await svg.evaluate('el=>[el.clientWidth,el.clientHeight]')

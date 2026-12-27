@@ -147,7 +147,7 @@
   }
   X.included = (g) => S.side[g] !== 'off';
   X.unitVisible = u => X.included(u.g) && (!S.range || (u.ms>=S.range[0] && u.ms<=S.range[1]));
-  X.sideNames = (side) => data.groups.filter((g) => S.side[g.id] === side).map((g) => X.groupName(g.id)).join(' + ');
+  X.sideNames = (side) => X.report.groups().filter((g) => S.side[g.id] === side).map((g) => X.groupName(g.id)).join(' + ');
   X.sideKey = (g) => (S.side[g] === 'left' || S.side[g] === 'right' ? S.side[g] : `dataset:${g}`);
 
   // Read-only lists in recording order. Every view shares the same role
@@ -202,8 +202,6 @@
     // Theme identity keys the cached overview. A render that only changes
     // the viewport or a selection must not repaint every unit in the strip.
     if (X.T && tokenColumns===data.columns && Object.keys(t).every(k=>t[k]===X.T[k])) return X.T;
-    for (const [hue,color] of Object.entries(phasePalette[t.scheme]))
-      document.documentElement.style.setProperty('--picker-'+hue,'color-mix(in srgb,'+color+' 52%,var(--surface))');
     const used = new Set([t.left,t.right].map(c=>c.toLowerCase()));
     // Allocate accents in identity order, independent of the active preset or legend order.
     for (const {id} of [...data.groups].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {

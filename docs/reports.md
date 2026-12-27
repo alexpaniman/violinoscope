@@ -46,7 +46,7 @@ Drag a violin into a gap to move it. At a shared gap, move the pointer from left
 from deeper to shallower levels. Drop onto a sibling name to group the two phases. You can move
 **Rest** among its own siblings.
 
-In the **+** menu, select paths in **Tree** or **Flame graph**. Check a caller and its children to add them together. Unchecked intermediate callers are skipped. The nearest checked caller determines each path’s destination. Identical names at the same destination become one violin. **All shown** follows the current view and search. One undo restores the previous tree.
+The **+** menu opens on **Flame graph**. Colors show existing phase coverage through the stack. Select paths there or switch to **Tree**, which also shows zero-duration paths. Check a caller and its children to add them together. Unchecked intermediate callers are skipped. The nearest checked caller determines each path’s destination. Identical names at the same destination become one violin. **All shown** follows the current view and search. One undo restores the previous tree.
 
 Automatic phase colors use the largest share of total unit time that a branch has in any one dataset. A branch qualifies at 5%. If a child accounts for at least 85% of its parent's score, the viewer considers the children individually. Up to eight branches receive a hue. Reordering violins, folding rows, changing dataset roles and filtering queries preserve these choices. Open a violin's card and select its color dot to choose a palette color, **No color**, or **Auto**. A manual choice applies to the whole branch and replaces overlapping overrides. The layout stores that choice.
 
@@ -83,7 +83,11 @@ compares the medians of the per-query medians. This gives each matched query equ
 even when one side has more runs. The value columns include unmatched observations. An
 observed zero counts. When the two fills have no shared queries and the query selector is clear, each side uses its own queries. Each query has equal weight on its side. The tooltip identifies this independent comparison. An absent selector shows **N/A**.
 
-Open the unit time chart and drag its lower left corner to give the breakdown more space.
+The temporary **Mixed** menu next to the dataset selector changes how filled datasets are shown in Phases. **Pooled** weights each observation equally. **Stacked** splits density by dataset contribution. **Split** shows a density per side with dataset-colored dots. **Half layers** keeps one density per dataset on the assigned side. **Difference** uses gray for common density and color for the excess on each side. **Intervals** shows the 10th to 90th percentiles and the middle half of observations. Outlines, markers and disabled datasets keep their assigned roles throughout. These previews last for the current session. A PNG captures the visible display.
+
+The duration chart uses all active units before the range filter. Each histogram shows the fraction of that side’s units per bucket. Hover a bar for the counts. **Separate** aligns two breakdowns on the same duration and frequency scales with the same phase order. **Together** pairs the bars over one breakdown of the pooled fills. Reference curves and dots do not enter the phase averages. Drag over either plot to set one global range. Choose **All** or double-click the plot to clear it.
+
+Drag the chart’s lower left corner to give the breakdown more space.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
 stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
 save a PNG.
@@ -160,7 +164,7 @@ python3 examples/setup/compilers.py -o out-compilers.html
 1. Open **Setup**. Main and Next record **Run rules** under **Rewrite**, Lab records it under **Optimize**, and Fork records it directly under **Compile query**.
 2. Click the **Run rules** name at the location you want to keep. Check the two highlighted alternatives and press **M**. The three branches become one row with four dots. **Verify plan** remains unique to Fork.
 3. Open **Flame graph → Compare**. Before alignment each location lacked a comparison. Hover **Run rules** to see a speedup of 1.29× across 64 queries. Its **Push predicates** child shows 2.05×.
-4. Choose **Undo** in the top bar to see the comparison revert. Return to **Setup** and click the Main mark on the shared **Rewrite** row. Choose **Remove level** to move only Main's children up. Clicking the name instead changes all four recordings.
+4. Press **Ctrl+Z** or **⌘Z** to see the comparison revert. Return to **Setup** and click the Main mark on the shared **Rewrite** row. Choose **Remove level** to move only Main's children up. Clicking the name instead changes all four recordings.
 
 ### Try the checkout comparison
 
@@ -182,13 +186,14 @@ Click a name to edit every recording at that path. Click a mark to edit only the
 | --- | --- |
 | Bring identical branches together | Drag them to the destination or click the destination name and press **M** to merge the highlighted alternatives. Setup highlights a name with one location per recording and the same subtree in different places. Check that they represent the same work. |
 | Join differently named branches | Drag a name or mark onto the destination. With a keyboard, select a source, move with the arrows and press Shift+Enter on the destination. A drag requires different recordings at the two ends. |
-| Rename a span | Click the pencil or press **F2**. Enter a name, then press **Enter**. A name already present under that caller merges the paths. |
+| Separate a recording | Drag its mark into empty space. A moved mark returns to its original path. If there is no distinct original path, enter a new name to split it off. Press **Esc** to cancel. |
+| Rename a span | Double-click the name, click the pencil or press **F2**. Enter a name, then press **Enter**. A name already present under that caller merges the paths. |
 | Remove an extra wrapper or leaf | Choose **Remove level** to lift its children, or **Skip** for a leaf. **Delete** does either. |
 | Move a branch to a new location | Choose the route icon and click an existing destination or enter a full path. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. Missing parents are inferred. |
 
 Press **/** to search current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Press Enter to step through multiple hits with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
 
-The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. **Undo** and **Redo** step through path and layout edits from any tab. **Reset paths** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
+The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. Press **Ctrl+Z** or **⌘Z** to undo a path or layout edit from any tab. Add **Shift** to redo. **Reset paths** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
 
 ### Keep only matched paths
 

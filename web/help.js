@@ -19,6 +19,7 @@
       ['Click a name','Edit the branch in every recording that has it'],
       ['Click a mark','Edit just the recording or group in that column'],
       ['Drag a name or mark','Drop on another path to merge. Or select the source and Shift-click the destination.'],
+      ['Drag a mark out','Drop in empty space to restore its original path or give it a separate name.'],
       [key('M'),'Select a name, then merge all highlighted branches into it'],
       ['Find a path','Use double quotes for an exact name. Enter steps through matches.'],
       [key('F2')+' / '+key('Enter'),'Rename / confirm. Changes update analysis views automatically.'],
@@ -93,6 +94,5 @@
   dialog.onkeydown=e=>{
     if (e.key==='?') {e.preventDefault();dialog.close();}
   };
-  $('help').onclick=show;
   X.showHelp=show;
 })();

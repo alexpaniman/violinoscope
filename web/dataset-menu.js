@@ -27,7 +27,9 @@
         `<label class="dataset-choice" title="${esc(label)}"><input type="radio" name="dataset-role:${esc(id)}" value="${value}" aria-label="${esc(label)}">${X.glyph(value,'currentColor')}</label>`);
       row.innerHTML=`<span class="name">${esc(name)}</span><span class="n"></span><div class="role-options">${choices.join('')}</div>`;
       $('dataset-roles').appendChild(row);
-      const runs=[...new Set(units.map(X.runOf))].sort((a,b)=>a-b);
+      const sources=new Set();
+      for (const i of units) sources.add(X.runOf(i));
+      const runs=[...sources].sort((a,b)=>a-b);
       rows.push({id,name,row,total:row.querySelector('.n'),runs});
     }
     $('dataset-roles').addEventListener('change',e=>{
@@ -46,7 +48,7 @@
     for (const {id,name,row,total,titles} of rows) {
       const role=S.side[id], count=X.fmtInt(counts.get(id) || 0);
       const excluded=comparing && !['left','right','off'].includes(role);
-      const color=role==='off' ? X.T.faint : X.T[X.sideKey(id)];
+      const color=role==='off' ? X.T.faint : X.T[X.violinDisplay.colorKey(id)];
       row.title=name+' · '+X.report.roles[role]+(excluded ? ' · Excluded from comparison' : '')+'\n'+titles;
       row.classList.toggle('compare-excluded',excluded);
       const input=row.querySelector(`input[value="${role}"]`);
@@ -56,7 +58,7 @@
       if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
         X.glyph(role,color)+'<span>'+esc(name)+'</span><span class="n">'+count+'</span></span>');
     }
-    const limit=innerWidth<620 ? 3 : 5;
+    const limit=innerWidth<370 ? 2 : innerWidth<620 ? 3 : 5;
     const summary=active.length>limit ? active.slice(0,limit-1).join('')+
       '<span class="active-more">+'+(active.length-limit+1)+' more</span>' : active.join('') || 'No active datasets';
     if (lastSummary!==summary) { $('active-datasets').innerHTML=summary; lastSummary=summary; }

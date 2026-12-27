@@ -345,7 +345,8 @@ async def scale_cases(browser, folder, errors):
     await p.fill('#find-input','"1 task 1421"')
     await settled(p)
     assert await p.locator('.picked .setup-path-label').inner_text()=='Moved'
-    await p.click('#undo')
+    await p.locator('#find-input').blur()
+    await p.keyboard.press('Control+z')
     await settled(p)
     assert await p.evaluate('!Object.keys(TX.alignment.spec).length')
     await p.close()
@@ -433,14 +434,53 @@ async def compiler_example(browser, folder, errors):
     middle = 'Compile query / Optimize / Run rules'
     inner = parent + ' / Run rules'
     outer = 'Compile query / Run rules'
-    await row(page, parent).locator('button.setup-cell').first.click()
-    assert await page.inner_text('.setup-source') == 'Main'
+    # Pull a moved contributor out of a match without touching its peers.
+    async def detach(mark, caption):
+        bounds = await mark.bounding_box()
+        await page.mouse.move(bounds['x'] + bounds['width'] / 2, bounds['y'] + bounds['height'] / 2)
+        await page.mouse.down()
+        await page.mouse.move(bounds['x'] + 8, bounds['y'] + 8, steps=4)
+        target = page.locator('#setup-detach')
+        assert await target.inner_text() == caption
+        await target.hover()
+        await page.mouse.up()
+        await settled(page)
+        assert await target.is_hidden()
+
+    await label(page, inner).click()
+    await page.keyboard.press('m')
+    await settled(page)
+    await detach(row(page, inner).locator('button.setup-cell').last, 'Restore ' + outer)
+    assert await row(page, outer).locator('button.setup-cell').count() == 1
+    assert await row(page, inner).locator('button.setup-cell').count() == 3
+    assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['Lab']
+    await page.click('#setup-reset')
+    await settled(page)
+
+    # An original match can be split by naming it. The field begins at the
+    # name, leaving the tree guides and the other datasets visible.
+    await detach(row(page, parent).locator('button.setup-cell').first, 'Separate with a new name…')
+    assert await page.input_value('#setup-name') == 'Rewrite'
+    assert await page.evaluate("""() => {
+      const fold = document.querySelector('.picked .setup-fold').getBoundingClientRect();
+      const field = document.querySelector('#setup-name').getBoundingClientRect();
+      return field.x >= fold.right && field.x <= fold.right+2 && Math.abs(field.y-fold.y)<4;
+    }""")
+    await page.fill('#setup-name', 'Different')
+    await page.press('#setup-name', 'Enter')
+    await settled(page)
+    assert await row(page, 'Compile query / Optimize / Different').locator('button.setup-cell').count() == 1
+    assert await row(page, parent).locator('button.setup-cell').count() == 3
+    await page.keyboard.press('Control+z')
+    await settled(page)
+    assert await row(page, parent).locator('button.setup-cell').first.get_attribute('aria-pressed') == 'true'
+    assert await page.text_content('.setup-heading[data-selected]') == 'Main'
     await page.click('#setup-skip')
     await settled(page)
     assert await page.evaluate('Object.keys(TX.alignment.spec)') == ['Main']
     assert await row(page, middle).locator('button.setup-cell').count() == 2
     assert await row(page, parent).locator('button.setup-cell').count() == 3
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     await settled(page)
     await label(page, parent).click()
     await page.click('#setup-skip')
@@ -449,10 +489,10 @@ async def compiler_example(browser, folder, errors):
     assert await row(page, middle).locator('button.setup-cell').count() == 3
     await page.click('#setup-reset')
     await settled(page)
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     await settled(page)
     assert await rules.count() == 2
-    await page.click('#redo')
+    await page.keyboard.press('Control+Shift+z')
     await settled(page)
     assert await rules.count() == 3
 
@@ -527,7 +567,7 @@ async def edit_cases(browser, folder, errors):
     await old.drag_to(new)
     await settled(page)
     assert await page.evaluate("!TX.layout.hasName('Old') && TX.layout.hasName('New')")
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     await settled(page)
     assert await page.evaluate("TX.layout.hasName('Old')")
     # A destination that doesn't exist in any recording creates a new parent.
@@ -585,11 +625,11 @@ async def narrow_screen(browser, folder, errors):
     await settled(page)
     assert await headings.all_text_contents() == ['D1 +6', 'D2 +6']
     await common.locator('button.setup-cell').first.tap()
-    assert await page.inner_text('.setup-source') == 'D1 +6'
+    assert await page.text_content('.setup-heading[data-selected]') == 'D1 +6'
     await rename(page, 'Batch')
     await settled(page)
     assert await page.evaluate('Object.keys(TX.alignment.spec)') == [f'D{i}' for i in range(1,15,2)]
-    await page.tap('#undo')
+    await page.keyboard.press('Control+z')
     await settled(page)
     await headings.first.tap()
     await settled(page)
@@ -615,7 +655,7 @@ async def narrow_screen(browser, folder, errors):
     assert await page.is_hidden('#setup-recording')
     assert await headings.all_text_contents() == ['D4','D5','D6']
     await common.locator('button.setup-cell').nth(1).tap()
-    assert await page.inner_text('.setup-source') == 'D5'
+    assert await page.text_content('.setup-heading[data-selected]') == 'D5'
     assert await page.inner_text('.setup-where') == 'Common'
     await rename(page, 'Single')
     await settled(page)
@@ -653,7 +693,7 @@ async def pending_edits(browser, folder, errors):
     await page.click('#setup-stop')
     await page.evaluate('release()')
     await settled(page)
-    assert await page.is_disabled('#undo') and await page.is_disabled('#redo')
+    assert await page.evaluate('!TX.history.next("undo")') and await page.evaluate('!TX.history.next("redo")')
     assert await label(page, 'Request / Old').count() == 1
 
     # A second edit supersedes an unfinished update. Navigation waits for
@@ -671,7 +711,7 @@ async def pending_edits(browser, folder, errors):
     await settled(page)
     assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
     await hold()
-    await page.click('#undo')
+    await page.keyboard.press('Control+z')
     await page.click('[data-tab=violins]')
     await page.wait_for_function('!!window.release')
     assert await page.evaluate("TX.S.view==='setup' && TX.layout.hasName('Second')")
@@ -694,7 +734,7 @@ async def pending_edits(browser, folder, errors):
     # Click download in the same task as the edit, before its debounce.
     async with page.expect_download() as download:
         assert await page.evaluate("""()=>{
-          document.querySelector('#redo').click();
+          document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,shiftKey:true,bubbles:true}));
           document.querySelector('#download').click();
           return TX.setup.dirty;
         }""")

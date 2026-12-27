@@ -300,10 +300,15 @@ async def exercise(page, args, after_edit=None):
             assert await page.evaluate(transform) <= 1
         return size
 
+    async def open_tree(label):
+        await click(label, '#v-over [data-add]')
+        if await page.locator('#v-add [data-mode=flame][aria-pressed=true]').count():
+            await click('openPickerTree', '#v-add [data-mode=spans]')
+
     # Add a real selectable path to the unit, then return to the exact preset.
     initial = await page.evaluate('JSON.stringify(TX.layout.state())')
     for edit in range(args.edits):
-        await click('openPicker', '#v-over [data-add]')
+        await open_tree('openPicker')
         query = args.query[edit % len(args.query)]
         if query:
             await perform('searchPicker', 'input', page.locator('#v-add [data-filter]').fill, query)
@@ -324,7 +329,7 @@ async def exercise(page, args, after_edit=None):
     if args.group:
         # A filtered tree can contain thousands of locations for a few
         # selector names. All shown includes matches outside the DOM.
-        await click('openGroupPicker', '#v-over [data-add]')
+        await open_tree('openGroupPicker')
         await perform('searchGroup', 'input', page.locator('#v-add [data-filter]').fill, args.group)
         await click('chooseAll', '#v-add [data-all]')
         count = int((await page.inner_text('#v-add .add-count')).split()[0])
@@ -349,7 +354,7 @@ async def exercise(page, args, after_edit=None):
     if args.stress:
         # A first keystroke can match most of the recording. Keep that
         # search active when switching from the tree to the flame graph.
-        await click('browsePicker', '#v-over [data-add]')
+        await open_tree('browsePicker')
         await perform('broadSearch', 'input', page.locator('#v-add [data-filter]').fill, 'a')
         picker = page.locator('#v-add .add-list')
         await picker.hover()

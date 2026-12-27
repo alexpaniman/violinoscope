@@ -255,7 +255,7 @@
     }
     lastKey = key;
     const scrollTop = root.scrollTop;
-    const one = S.sel !== null, {units,groups,totalMs} = X.unitsInView(true), T = X.T;
+    const one = S.sel !== null, {groups,totalMs} = X.unitsInView(true), T = X.T;
 
     const marks = !tree && groups.size > 1;
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${sortKey === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${sortKey === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
@@ -273,9 +273,6 @@
     const swatch = (r) => (r.async
       ? `<i class="async${r.mixed ? ' mixed' : ''}" style="--swatch:${r.part >= 0 ? T.cols[r.part] : T.line};border-color:var(--swatch)" title="${r.mixed ? `${X.fmtInt(r.flowN)} of ${X.fmtInt(r.n)} occurrences in separate logical flows` : 'In a separate logical flow'}"></i>`
       : `<i style="background:${r.part >= 0 ? T.cols[r.part] : T.unowned}"></i>`);
-    // The selected unit's own name and time are in its chip already.
-    $('spans-summary').textContent=X.nUnits(units.length);
-    $('spans-summary').title=X.fmtTotal(totalMs)+' total '+X.UNIT+' time';
     X.find.result('spans',matched);
     // In the tree, the waterfall's buttons beside "Span": every node shut, a level less, a level more, every node open.
     const folds = '<span class="tl-folds" role="group" aria-label="Open or shut the tree">'+X.foldButtons()+'</span>';

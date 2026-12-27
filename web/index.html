@@ -74,6 +74,7 @@
         <p id="setup-empty" hidden></p>
       </div>
       <div id="setup-tools" role="group" hidden></div>
+      <div id="setup-detach" hidden></div>
       <div id="setup-loading" hidden>
         <span role="status"></span>
         <button type="button" class="text-btn small" id="setup-stop" hidden>Cancel</button>
@@ -118,7 +119,8 @@
           <details id="timeline-order" hidden>
             <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
             <div class="order-menu">
-              <div role="group" aria-label="Time arrangement" id="time-arrangement">
+              <div role="group" aria-labelledby="time-arrangement-label" id="time-arrangement">
+                <span id="time-arrangement-label">Time axis</span>
                 <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
                 <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
               </div>
@@ -135,35 +137,33 @@
           <button type="button" data-tree="true" aria-pressed="false" title="A row per call path, merged as in the flame graph; sorting sorts each level">Tree</button>
         </div>
       </div>
+      <div id="find" role="search">
+        <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i><kbd aria-hidden="true">/</kbd></button>
+        <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
+        <span id="find-count" role="status" hidden></span>
+        <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
+        <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
+        <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
+      </div>
       <div class="filters">
         <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
+        <label id="violin-display" hidden>
+          <span></span><i data-icon="chevron-down"></i>
+          <select id="violin-mode" aria-label="Violin display"></select>
+        </label>
         <div class="chips">
-          <span id="spans-summary" data-for="spans" hidden></span>
           <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
           <span class="chip-group" id="name-chip" hidden><button class="chip" id="name-text" type="button"></button><button class="chip-x" id="name-clear" type="button" aria-label="Let the span go" title="Let the span go (Esc)"><i data-icon="x"></i></button></span>
           <span class="chip-group sel-chip" id="sel-chip" hidden></span>
           <span class="chip-group" id="whatif-chip" hidden><span class="chip" id="whatif-text"></span><button class="chip-x" id="whatif-clear" type="button" aria-label="Turn the what-if off" title="Turn the what-if off: every part as measured"><i data-icon="x"></i></button></span>
-          <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><span data-u>{unit} time</span><b id="range-value">all</b></button>
-          <button class="range-clear" id="range-clear" type="button" aria-label="Show every duration" title="Show every duration" hidden><i data-icon="x"></i></button>
-          <div id="find" role="search">
-            <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i></button>
-            <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
-            <span id="find-count" role="status" hidden></span>
-            <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
-            <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
-            <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
-          </div>
-          <div id="history" role="group" aria-label="Edit history">
-            <button type="button" class="quiet-btn" id="undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled><i data-icon="undo"></i></button>
-            <button type="button" class="quiet-btn" id="redo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled><i data-icon="redo"></i></button>
-          </div>
+          <button class="range-chip" id="range-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangecard"><i data-icon="chart-area"></i><span data-u>{unit} time</span><b id="range-value" hidden></b><i data-icon="chevron-down"></i></button>
+
           <button class="quiet-btn" id="picture" type="button" data-for="violins" data-for-phase="violins" disabled aria-label="Save the violins as an image" title="Save the violins as an image (PNG)"><i data-icon="image"></i></button>
           <button class="quiet-btn" id="layouts" type="button" disabled aria-label="Layouts" aria-haspopup="dialog" aria-expanded="false" aria-controls="layout-menu" title="Layouts"><i data-icon="panels-top-left"></i></button>
           <button class="quiet-btn" id="download" type="button" disabled aria-label="Download this page as one file" title="Download this page as one HTML file, data and all, opening with these violins"><i data-icon="download"></i></button>
-          <button class="quiet-btn" id="help" type="button" aria-label="Shortcuts and report details" title="Shortcuts and report details (?)" aria-haspopup="dialog" aria-controls="keys"><i data-icon="circle-help"></i></button>
         </div>
       </div>
     </div>
@@ -204,6 +204,10 @@
         </span>
         <button class="text-btn small" id="range-all" type="button" title="Every duration (double-click the histogram)">All</button>
         <span class="spacer"></span>
+        <div class="seg" id="range-mode" role="group" aria-label="Compare phase breakdowns" hidden>
+          <button type="button" data-plots="split">Separate</button>
+          <button type="button" data-plots="together">Together</button>
+        </div>
         <button type="button" id="range-picture" class="quiet-btn" aria-label="Save time chart as PNG" title="Copy time chart as PNG · Shift-click to download"><i data-icon="image"></i></button>
       </div>
       <svg id="range-svg" data-u aria-label="Histogram of {unit} times: drag the handles or across it to pick a range, double-click to show all"></svg>
@@ -246,6 +250,7 @@
 <script src="recording.js"></script>
 <script src="time-axis.js"></script>
 <script src="phase-data.js"></script>
+<script src="violin-display.js"></script>
 <script src="rows.js"></script>
 <script src="path-matching.js"></script>
 <script src="alignment-review.js"></script>
@@ -283,6 +288,7 @@
 <script src="layout-menu.js"></script>
 <script src="nav.js"></script>
 <script src="parts.js"></script>
+<script src="range-data.js"></script>
 <script src="range.js"></script>
 <script src="profile.js"></script>
 <script src="flame.js"></script>

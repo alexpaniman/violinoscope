@@ -5,8 +5,12 @@
   const roles = {left:'Left fill', right:'Right fill', leftOutlines:'Left outline',
     rightOutlines:'Right outline', marker:'Dots', off:'Disabled'};
   const fields = {left:'left', right:'right', leftOutlines:'leftOutlines', rightOutlines:'rightOutlines', marker:'markers'};
-  const groupsById = new Map(X.data.groups.map(group => [group.id, group]));
-  const groups = config ? config.inputs.map(input => groupsById.get(input.id)) : X.data.groups;
+  // Use recording order everywhere a dataset has its own input. Derived
+  // groups retain their stable size order, including for default roles.
+  const inputs=config?.inputs || X.RUNS;
+  const order=new Map(inputs.map(({id},i)=>[id,i]));
+  const groups=X.data.groups.slice().sort((a,b)=>
+    (order.get(a.id) ?? inputs.length)-(order.get(b.id) ?? inputs.length));
   const known = new Set(groups.map(g => g.id));
   const libraryKey = 'violinoscope.dataset-presets.v1:' + (X.meta.datasetPresets ? JSON.stringify([location.pathname,X.meta.datasetPresets]) : config?.manifest_sha256 ||
     JSON.stringify([location.pathname, X.UNIT, [...known].sort()]));

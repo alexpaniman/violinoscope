@@ -58,7 +58,9 @@
       const k = Math.floor(x), f = x - k;
       return dens[k] * (1 - f) + dens[k + 1] * f;
     };
-    return { grid, dens, width };
+    // Relative height before peak normalization. A shared area scale is
+    // essential when subtracting or stacking two different distributions.
+    return {grid,dens,width,magnitude:peak/(n*bw)};
   }
 
   // The KDE grid is uniform. Skip redundant SVG segments while bounding
@@ -117,9 +119,8 @@
 
   // Keep the measurements aligned for what-if comparisons. Only observations
   // participate in the distribution and draw buffers. A measured zero counts.
-  function distribution(spec, c, key, side) {
-    const units=spec[key], v=new Float64Array(units.length), scaled=[], indices=[];
-    const measured=spec.measured?.cols[c].halves[key];
+  function distribution(spec, c, key, side, units=spec[key], measured=spec.measured?.cols[c].halves[key]) {
+    const v=new Float64Array(units.length), scaled=[], indices=[];
     let changed=!measured;
     for (let i=0; i<units.length; i++) {
       v[i]=spec.value(units[i],c);
@@ -139,6 +140,10 @@
     const median=!count ? NaN : count%2 ? at(mid) : (at(mid-1)+at(mid))/2;
     if (measured) return {median,density,side};
     const h={units,v,count,median,density,side,key};
+    if (spec.intervals && count) {
+      const sorted={length:count,at};
+      h.interval=[.1,.25,.75,.9].map(p=>quantile(sorted,p));
+    }
     h.samples=count===units.length ? units : new Uint32Array(count);
     if (h.samples!==units) for (let i=0;i<count;i++) h.samples[i]=units[indices[i]];
     h.u=Float64Array.from(scaled);
@@ -243,7 +248,7 @@
       // retain dot identity. Hidden slots never participate in hit testing.
       for (const h of model.cols[c].series) {
         if (!h.count) continue;
-        const color=rgb[h.key], alpha=hidden ? 0 : opacity(h);
+        const base=rgb[h.key], alpha=hidden ? 0 : Math.round(opacity(h)*(h.opacity ?? 1));
         // Constant values have a median tick and no density curve. Spread
         // them in recording order along that tick, on their own side.
         // Never jitter the measured value or move a centered marker.
@@ -251,7 +256,9 @@
         for (let i=0; i<h.count; i++) {
           const room=h.density ? h.w[i]*half : 0;
           const offset=!h.density ? (i+1)*spacing : room>dot ? dot/2+h.q[i]*(room-dot) : room/2;
-          const x=center+h.side*offset, y=hidden ? bottom : yOfU(Math.min(scale.hi,Math.max(scale.lo,h.u[i])));
+          const x=center+(h.offset ? h.offset(i)*half : h.side*offset);
+          const y=hidden ? bottom : yOfU(Math.min(scale.hi,Math.max(scale.lo,h.u[i])));
+          const color=h.colorOf ? rgb[h.colorOf(h.samples[i])] : base;
           pos[2*k]=x; pos[2*k+1]=y;
           rgba[4*k]=color[0]; rgba[4*k+1]=color[1]; rgba[4*k+2]=color[2]; rgba[4*k+3]=alpha;
           size[k++]=h.side ? dot : -diamond;
@@ -277,5 +284,5 @@
     return end;
   }
 
-  window.ExplorerRender = { HALF, BINS, kde, quantile, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
+  window.ExplorerRender = { HALF, BINS, kde, quantile, distribution, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
 })();

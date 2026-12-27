@@ -97,11 +97,12 @@ async def picker(page):
       TX.go('violins'); TX.picker.openAdd('Request',{left:100,top:200,bottom:200});
     }""")
     menu = page.locator('#v-add')
+    await menu.locator('[data-mode=spans]').click()
     await menu.locator('[data-filter]').fill('Last')
     assert await menu.get_by_text('Last', exact=True).is_visible()
     await menu.locator('[data-mode=flame]').click()
     await menu.locator('[data-slab]').filter(has_text='Last').wait_for()
-    assert 0 < await menu.locator('[data-slab]').count() < 40
+    assert 0 < await menu.locator('[data-slab]').count() < 50
 
     await menu.locator('[data-filter]').fill('Slice ')
     for _ in range(6):

@@ -76,6 +76,7 @@
     };
     u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0 - 6)}" width="${n1(END - AX)}" height="${n1(vH + 6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
     const curves=[];
+    let previewTicks='';
     for (let c = 0; c < n; c++) {
       const shapes=[];
       function curve(h, color, dashed, name, fill=false) {
@@ -86,7 +87,11 @@
         if (fill && h.density) shapes.push(`<path d="${area(c,h,path)}" fill="${color}" fill-opacity="0.12"/>`);
         shapes.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
       }
-      for (const side of ['left', 'right']) {
+      if (p.display && !bare(c)) {
+        const preview=X.violinDisplay.draw(chart,c);
+        shapes.push(preview.shapes);
+        previewTicks+=preview.ticks;
+      } else for (const side of ['left', 'right']) {
         const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
         curve(measured,T[side],false,X.sideNames(side),true);
         curve(projected,T[side],true,'What-if · '+X.sideNames(side));
@@ -118,27 +123,26 @@
     const fullTitle = S.mode==='parent' ? 'Share of parent' : S.mode==='share' ? 'Share of '+X.UNIT+' time' : 'Time per '+X.UNIT;
     const axisLabel = S.linear ? 'Linear' : S.mode==='ms' ? 'Log' : 'Square root';
     const statLabel = S.stat[0].toUpperCase()+S.stat.slice(1);
-    const width = label=>Math.ceil(X.textWidth(label,11.5,500))+18;
-    const scaleWidth=Math.ceil(X.textWidth(axisLabel,11.5,600))+25, statWidth=width(statLabel);
+    const width = label=>Math.ceil(X.textWidth(label,11.5,600))+25;
+    const scaleWidth=width(axisLabel), statWidth=width(statLabel);
     const shortTitle=S.mode==='ms' ? 'Time' : S.mode==='parent' ? 'Parent share' : 'Share';
-    const axisTitle=X.textWidth(fullTitle,11.5,500)+scaleWidth+12<=V.y1-header ? fullTitle : shortTitle;
+    const axisTitle=X.textWidth(fullTitle,11.5,500)+scaleWidth+12<=vH ? fullTitle : shortTitle;
     const titleWidth=X.textWidth(axisTitle,11.5,500);
-    const scaleStart=Math.max(header+scaleWidth,(V.y0+V.y1-titleWidth-8+scaleWidth)/2);
+    const scaleStart=clamp((V.y0+V.y1-titleWidth-8+scaleWidth)/2,header+scaleWidth,V.y1-titleWidth-10);
     const controls=[
       {id:'v-scale',label:axisLabel,x:18,y:scaleStart,angle:-90,w:scaleWidth},
       {id:'v-stat',label:statLabel,x:AX-10-statWidth,y:MD.y0+18,angle:0,w:statWidth}
     ];
     o.push(`<g transform="translate(18 ${n1(scaleStart+8)}) rotate(-90)"><title>${esc(fullTitle)}</title>${txt(0,0,axisTitle,{anchor:'end',base:'central',fill:T.muted,weight:500})}</g>`);
     for (const c of controls) {
-      const scale=c.id==='v-scale';
       o.push(`<g transform="translate(${n1(c.x)} ${n1(c.y)}) rotate(${c.angle})">`,
-        scale ? '<rect x="0" y="-10" width="'+c.w+'" height="20" rx="5" fill="'+T.raised+'" stroke="'+T.line+'"/>' : '',
-        txt(scale?6:3,0,c.label,{base:'central',fill:scale?T.ink:T.muted,size:11.5,weight:scale?600:500}),
+        `<rect x="0" y="-10" width="${c.w}" height="20" rx="5" fill="${T.raised}" stroke="${T.line}"/>`,
+        txt(6,0,c.label,{base:'central',fill:T.ink,size:11.5,weight:600}),
         `<g transform="translate(${c.w-13} -5.5)" style="color:${T.muted}">${X.icon('chevron-down',11)}</g></g>`);
     }
     o.push(`<path d="M${AX} ${n1(V.y1)}H${n1(END)}" stroke="${T.line}"/>`);
     let med = '';
-    for (let c = 0; c < n; c++) {
+    if (!p.display) for (let c = 0; c < n; c++) {
       for (const hk of ['left', 'right']) {
         const h = p.model.cols[c].halves[hk];
         if (!Number.isFinite(h.median) || bare(c)) continue;
@@ -147,18 +151,19 @@
       }
     }
     o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
+    if (previewTicks) o.push('<g clip-path="url(#vclip)">'+previewTicks+'</g>');
     const details=Array(n).fill('');
     for (let c = 0; c < n; c++) {
-      ['left', 'right'].forEach((hk, j) => {
-        const h = p.model.cols[c].halves[hk];
-        if (!h.units.length && !(S.mode==='parent' && p.view[hk].length)) return;
+      const rows=p.display?.cols[c].stats || p.model.cols[c].series.slice(0,2);
+      rows.forEach((h,j)=>{
+        if (!h.units.length) return;
         const summaries = h.summaries ??= new Map([['median',{value:h.median,count:h.count}]]);
         if (!summaries.has(S.stat)) summaries.set(S.stat, X.phaseStats.samples(p.cols[c],h.units,S.mode,S.stat));
         const {value,count} = summaries.get(S.stat);
         const label = X.phaseStats.format(value,S.mode);
         const room = colW-3, width = X.textWidth(label,11.5,500);
         const fit = width > room ? ` textLength="${n1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
-        details[c]+=`<g><title>${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[hk], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
+        details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
     let lines = '';

@@ -48,23 +48,23 @@ python3 violinoscope.py cpu.perf.txt -o cpu.html
 ## Explore a trace
 
 1. Open **Phases**. **Suggest layout** creates an editable preset using prominent phases, peaks in slow units and differences between the two sides. **Choose spans** starts with your own selection. For a trace with only independent work, start with **Choose projections**.
-2. Open **+** on a phase to explore its recorded calls. Choose paths in **Tree** or **Flame graph** and press **Add**. Each path goes under its nearest selected caller or directly under the phase. Equal names at the same destination share a violin. **In parent** shows recorded time on this path. **In violin** previews the whole phase after subtraction.
+2. Open **+** on a phase to explore its recorded calls. The picker opens on **Flame graph**, with phase colors carried up the stack. Choose paths there or in **Tree** and press **Add**. Each path goes under its nearest selected caller or directly under the phase. Equal names at the same destination share a violin. **In parent** shows recorded time on this path. **In violin** previews the whole phase after subtraction.
 3. Click a dot to follow one unit. Open **Timeline** to inspect its calls in execution order or **Flame graph → Merged** to see repeated paths combined. The time view for sampled CPU profiles is called **Samples**. Double-click a span to zoom. Shift-scroll pans horizontally. Press **F** to fit the view and **?** for shortcuts.
-4. Use the dataset menu to choose which recordings fill the left and right sides. **Flame graph → Compare** colors the difference. Open the duration control to focus on faster or slower runs.
+4. Use the dataset menu to choose which recordings fill the left and right sides. **Flame graph → Compare** colors the difference. Open the duration chart to compare the two sides. Drag across either plot to filter both. Double-click to clear the range.
 
 Drag a violin to reorder it, group siblings or extract a span to a higher level. Shift-click several phases to move them together. **Hide** keeps a phase in the calculation. **×** deletes it. Ctrl/⌘+Z undoes an edit and Ctrl/⌘+Shift+Z redoes it. [How phases and projections count time](docs/model.md)
 
 Press **/** to find a phase, span or path in the current view. Tables filter as you type. In charts and Setup, use **Enter** and **Shift+Enter** to move between matches. **Esc** closes search.
 
-The [violin display experiment](examples/violin-modes.html) is a standalone preview. Open it locally to compare 12 ways of drawing the same four datasets. Try **Uneven sizes** with **Stacked** and **Split**, then **48 px** with **Intervals**. The gallery runs independently of saved reports.
+In a report with multiple datasets, open **Mixed** next to the legend to preview 12 violin displays. **Parallel** gives each dataset its own narrow violin. **Difference** shows where one side has more density. Changing the display keeps dataset choices and measurements intact. You can also try the [standalone gallery](examples/violin-modes.html) with synthetic samples.
 
 ## Match paths when instrumentation differs
 
 Use **Setup** when different recordings put the same work under different callers or names. A single call tree shows all recordings. Colored marks show where a branch differs, dots follow the parent, and a dash means a recording lacks that path.
 
-Drag a name onto the path you want to keep. Drag a mark to move just one recording. For identical branches in several locations, click the destination name and press **M** to bring the highlighted branches together. Shared parents are editable too. Leave genuine differences alone.
+Drag a name onto the path you want to keep. Drag a mark to move just one recording. Drop it in empty space to restore its original path or give it a separate name. For identical branches in several locations, click the destination name and press **M** to bring the highlighted branches together. Shared parents are editable too. Leave genuine differences alone.
 
-Phases, Flame graph and Spans update automatically. **Undo** works from any tab. **Reset paths** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
+Phases, Flame graph and Spans update automatically. Use **Ctrl+Z** or **⌘Z** to undo from any tab. Add **Shift** to redo. **Reset paths** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
 
 [Try four query compilers](docs/reports.md#try-four-query-compilers) with three paths to the same optimization, or [compare two checkouts](docs/reports.md#try-the-checkout-comparison) to find what made orders slower.
 

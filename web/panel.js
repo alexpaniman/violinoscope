@@ -113,7 +113,7 @@
       if (chipHtml) { chip.hidden = true; chip.innerHTML = chipHtml = ''; }
       return;
     }
-    const i = S.sel, u = data.units[i], T = X.T, side = X.sideKey(u.g);
+    const i = S.sel, u = data.units[i], T = X.T, side = X.violinDisplay.colorKey(u.g);
     const times = [`${X.fmtMs(u.ms)}`, u.cpu !== null && u.cpu !== undefined ? `${X.fmtMs(u.cpu)} CPU` : '', X.proj() ? `${X.fmtMs(X.totalMs(i, false))} if the scenario held` : '']
       .filter(Boolean).join(' · ');
     chip.hidden = false;

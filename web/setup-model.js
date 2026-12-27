@@ -124,6 +124,19 @@
     if (source.pos<=target.pos && target.pos<source.end) return false;
     return ids.every(id=>source.datasets.includes(id) && !target.datasets.includes(id));
   }
+  // Only restore an unambiguous original. An inferred level or a recorded
+  // match has no distinct destination, so let the user name one instead.
+  function originalPath(leaf,ids) {
+    let path;
+    for (const id of ids) {
+      const sources=leaf.sources(id), source=sources.next().value;
+      if (!source || !sources.next().done) return null;
+      const candidate=source.path;
+      if (path && !equal(path,candidate)) return null;
+      path=candidate;
+    }
+    return equal(path,leaf.path) ? null : path;
+  }
   function move(config,review,leaf,to,ids=leaf.datasets) {
     const start=leaf.path, parent=start.slice(0,-1);
     if (!leaf.depth || equal(to,start)) return config;
@@ -168,5 +181,5 @@
       config=move(config,review,source,to);
     return config;
   }
-  X.setupModel={display,caption,parsePath,equal,matching,search,canMerge,move,mergeHere,strictSteps,configFor,put};
+  X.setupModel={display,caption,parsePath,equal,matching,search,canMerge,originalPath,move,mergeHere,strictSteps,configFor,put};
 })();
