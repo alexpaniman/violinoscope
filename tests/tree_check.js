@@ -295,6 +295,21 @@ test('deleting before a moved Rest keeps its position relative to surviving sibl
   T.ungroup(g);
   assert.deepEqual([...T.displayOrder('Compile')],[a,b,rest,c]);
 });
+test('duration bands read only the requested units and preserve zero shares between rows',()=>{
+  const {T,X}=fixture({names:['Compile','A','B'],trees:[
+    {rows:[0,-1,0,100,0, 1,0,0,30,0, 2,0,30,70,0]},
+    {rows:[0,-1,0,100,0, 1,0,0,85,0]},
+    {rows:[0,-1,0,200,0, 2,0,0,200,0]},
+  ]});
+  const [a]=T.add(['A','B'].map(pick),'Compile');
+  T.setFactor(a,0);
+  const b=X.tasks.finish(T.breakdownSteps()), rows=[], read=b.reader();
+  Object.defineProperty(T.pathsOf(1),'slices',{get(){throw Error('Read an unselected dataset');}});
+  const visit=(i,k,value,total)=>rows.push([i,b.labels[k],value,total]);
+  X.tasks.finish(read([2,0],visit));
+  X.tasks.finish(read([2],visit));
+  assert.deepEqual(rows,[[2,'B',1,1],[0,'A',0,.7],[0,'B',.7,.7],[2,'B',1,1]]);
+});
 test('a long alternating trace keeps gaps and what-if segments in time order', () => {
   const n=16000, rows=[0,-1,0,n*2,0];
   for (let i=0;i<n;i++) rows.push(1,0,2*i,1,0);

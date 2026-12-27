@@ -399,8 +399,17 @@ async def exercise(page, args, after_edit=None):
         assert await page.evaluate('TX.scenarioOn() && !!TX.violins.G.p.simulated')
         await perform('undoWhatIf', 'keydown', page.keyboard.press, 'Control+z')
         assert await page.evaluate('!TX.scenarioOn() && !TX.violins.G.p.simulated')
+    if args.extended or args.duration_cycles:
         await click('openDuration', '#range-chip')
         assert await page.locator('#range-svg .band-label').count() > 0
+        if args.duration_cycles:
+            assert await page.locator('#range-mode').is_visible(), 'Use a report with two filled sides'
+            settle['combineDuration'] = settle['splitDuration'] = 'duration'
+            for _ in range(args.duration_cycles):
+                for label, mode, count in [('combineDuration', 'together', 1), ('splitDuration', 'split', 2)]:
+                    await click(label, f'#range-mode [data-plots={mode}]')
+                    assert await page.locator('#range-svg .range-plot').count() == count
+                    assert await page.locator('#range-svg .band-label').count() > 0
         cutoff = await page.evaluate("""()=>{
           const times=TX.allInView().map(i=>TX.data.units[i].ms).sort((a,b)=>a-b);
           return String(times[Math.floor(times.length/2)]);
@@ -625,6 +634,8 @@ async def main():
     parser.add_argument('--edits', type=int, default=3)
     parser.add_argument('--display-cycles', type=int, default=0,
                         help='Cycle through every violin display N times before selection')
+    parser.add_argument('--duration-cycles', type=int, default=0,
+                        help='Combine and separate the two duration charts N times before filtering')
     parser.add_argument('--memory-every', metavar='N', type=int, default=0,
                         help='Chromium diagnostic. Collect garbage and sample memory after the first, last and every Nth undo')
     parser.add_argument('--repeat-path', action='store_true', help='Re-add the same path to measure warm edits')
@@ -647,8 +658,8 @@ async def main():
         parser.error('Choose one query to repeat a path')
     if args.runs < 1 or args.steps < 2 or args.edits < 1:
         parser.error('Use at least one run, two steps and one edit')
-    if args.display_cycles < 0:
-        parser.error('Display cycles must be nonnegative')
+    if min(args.display_cycles, args.duration_cycles) < 0:
+        parser.error('Cycle counts must be nonnegative')
     if args.memory_every < 0 or (args.memory_every and args.engine != 'chromium'):
         parser.error('Use --memory-every with a positive interval and Chromium')
     if not math.isfinite(args.density) or args.density <= 0:
@@ -667,6 +678,7 @@ async def main():
                   continuous=args.continuous, memoryEvery=args.memory_every,
                   steps=args.steps, edits=args.edits, query=args.query, group=args.group, find=args.find,
                   repeatPath=args.repeat_path, extended=args.extended, displayCycles=args.display_cycles,
+                  durationCycles=args.duration_cycles,
                   summaryMs={key: stats(values) for key, values in samples.items()}, runs=runs)
     if args.output:
         args.output.parent.mkdir(exist_ok=True, parents=True)

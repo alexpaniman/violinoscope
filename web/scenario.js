@@ -153,25 +153,40 @@
       return {labels,ids,branches,tops:[0],none,patternOwn};
     }
 
-    let structure, breakdownCache;
+    let structure;
     function* breakdownSteps(fs) {
-      const key = scenarioKey(fs);
-      if (breakdownCache?.key === key) return breakdownCache;
       structure ||= yield* composition();
-      const {patternOwn} = structure, scenario = key ? yield* projectSteps(fs) : null;
-      const rows = [];
-      for (const u of units) {
-        const row = new Map();
-        yield* jointSteps(u, (p,q,us) => {
-          if (p < 0) return;
-          const at = patternOwn[p];
-          const duration = scenario ? us * scenario.weight(p,q) : us;
-          row.set(at, (row.get(at) || 0) + duration / u.L);
-        });
-        rows.push(row);
-        if ((rows.length&255)===0) yield;
+      const {patternOwn,labels} = structure, scenario = scenarioKey(fs) ? yield* projectSteps(fs) : null;
+      // One scratch row per reader keeps the chart independent of the
+      // number of units. Discard a cancelled reader with its unfinished
+      // row. The negative sentinel distinguishes absence from a zero share.
+      function reader() {
+        const values=new Float64Array(labels.length).fill(-1), active=new Uint32Array(labels.length);
+        return function* shares(indices,visit) {
+          let length=0, unit, work=0;
+          function add(p,q,us) {
+            if (p<0) return;
+            const k=patternOwn[p], duration=scenario ? us*scenario.weight(p,q) : us;
+            if (values[k]<0) {active[length++]=k;values[k]=0;}
+            values[k]+=duration/unit.L;
+          }
+          for (const i of indices) {
+            unit=units[i];
+            if (unit.L>0) yield* jointSteps(unit,add);
+            let total=0;
+            for (let a=0;a<length;a++) total+=values[active[a]];
+            for (let a=0;a<length;a++) {
+              const k=active[a];
+              visit(i,k,values[k],total);
+              values[k]=-1;
+              if (a && !(a&16383)) yield;
+            }
+            if ((work+=1+length)>=8192) { work=0; yield; }
+            length=0;
+          }
+        };
       }
-      return (breakdownCache = {key, ...structure, rows});
+      return {...structure,reader};
     }
     return {projectSteps, scenarioKey, breakdownSteps};
   };

@@ -1,9 +1,10 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);let checks=0;const test=(name,f)=>{f();checks++;console.log('ok '+name);};
-const X={};
+const X={data:{units:[]},proj:()=>null};
 for(const name of ['tasks','parts','range-data'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window:{TX:X}});
-const seriesOf=(...args)=>X.tasks.finish(X.partSeriesSteps(...args));
+const groupOf=map=>({n:1,keys:Uint32Array.from(map.keys()),sums:Float64Array.from(map.values())});
+const seriesOf=(xs,groups,...rest)=>X.tasks.finish(X.partSeriesSteps(xs,groups.map(groupOf),...rest));
 const packed=new WeakMap();
 function partition(mean,children,tops,none,limit) {
  if(!packed.has(children)){
@@ -14,6 +15,12 @@ function partition(mean,children,tops,none,limit) {
    if (i) next[kids[i-1]]=v; else first[k]=v;
   }));
   packed.set(children,{parent,first,next});
+ }
+ if (Array.isArray(mean) && !mean.score) {
+  mean.score=ks=>{
+   const series=mean.map(row=>ks.reduce((s,k)=>s+row[k],0));
+   return Math.max(series.reduce((a,b)=>a+b,0)/Math.max(1,series.length),Math.max(0,...series)/2);
+  };
  }
  return X.tasks.finish(X.partitionSteps(mean,packed.get(children),tops,none,limit));
 }
@@ -139,10 +146,48 @@ test('recorded substeps inherit their owner color and stay adjacent on both plot
  }
  near(panels[1].dom.mean[0][1],0);
 });
+test('switching sides regroups sparse bins and weights individual units without rescanning',()=>{
+ const labels=['Compile','Prepare','Optimize','Outside'];
+ const branches={parent:[-1,0,0,-1],first:[1,0,0,0],next:[0,2,0,0]};
+ X.data.units=Array.from({length:12},(_,i)=>({ms:i<6?1:3}));
+ const left={units:[0,1,2,3,4]},right={units:[5,6,7,8,9,10]};
+ let visits=0;
+ X.layout={
+  *breakdownSteps(){
+   return {labels,ids:labels.slice(0,3),branches,tops:[0],none:3,reader(){
+     return function* read(indices,visit) {
+       for(const i of indices){
+         assert.ok(i<11,'Read a reference dataset');
+         visits++;
+         visit(i,i<5?1:2,i+1,i+1);
+         yield;
+       }
+     };
+   }};
+  },
+  familyOf:id=>id
+ };
+ function plot(...groups) {
+  const panels=groups.map(sides=>({groups:sides}));
+  const rc={panels,lo:0,hi:4,NB:4,bin:v=>Math.min(3,Math.floor(v)),log:v=>v,value:v=>v};
+  X.tasks.finish(X.rangeData.breakdownSteps(rc,8));
+  return panels.map(p=>p.source);
+ }
+ const [a,b]=plot([left],[right]);
+ near(a.mean.valueAt(1,0),1);near(b.mean.valueAt(2,0),1);
+ assert.equal(b.support[0].n,6);
+ const [both]=plot([left,right]);
+ near(both.mean.valueAt(1,0),5/6);near(both.mean.valueAt(2,0),1/6);
+ near(both.mean.valueAt(1,239),0);near(both.mean.valueAt(2,239),1);
+ assert.equal(both.support[0].n,6);assert.equal(both.support[239].n,5);
+ const [again]=plot([left],[right]);
+ near(again.mean.valueAt(1,0),1);
+ assert.equal(visits,11);
+});
 test('one dense bucket can yield before its sparse index is complete',()=>{
  const n=140000, group=new Map();
  for(let k=0;k<n;k++)group.set(k,1/n);
- const steps=X.partSeriesSteps([1],[group],[0,1,2],n);
+ const steps=X.partSeriesSteps([1],[groupOf(group)],[0,1,2],n);
  assert.equal(steps.next().done,false);
  const series=X.tasks.finish(steps);
  near(series.valueAt(n-1,2),1/n);

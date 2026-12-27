@@ -69,6 +69,16 @@ class Workloads(unittest.TestCase):
         self.data['summaryMs']['addViolinFull']['p95'] = float('nan')
         self.assertEqual(self.run_check().returncode, 2)
 
+    def test_control_cycles_must_match_even_when_scrolling_is_continuous(self):
+        baseline = copy.deepcopy(self.data)
+        for key in ('displayCycles', 'durationCycles'):
+            with self.subTest(key=key):
+                self.data[key] = 0
+                self.assertEqual(self.run_check(before=baseline).returncode, 0)
+                self.data[key] = 1
+                self.assertEqual(self.run_check(before=baseline).returncode, 2)
+                del self.data[key]
+
     def test_group_and_scroll_comparisons_require_equivalent_work(self):
         self.data['group'] = 'Parse'
         for run in self.data['runs']:

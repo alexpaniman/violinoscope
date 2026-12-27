@@ -130,8 +130,9 @@ The example budgets are in milliseconds. Choose limits for the target device and
 
 ### Flame picker and paired duration charts
 
-These are three fresh Chromium 147.0.7727.15 runs per fixture at 1500 × 900,
-1×, with the 2D renderer. Use the extended stress command above. Add
+The following two tables cover three fresh Chromium 147.0.7727.15 runs
+per fixture. Viewer `9bc6e38` used the 2D renderer at 1500 × 900 and
+1× density. Use the extended stress command above. Add
 `--find Parse` for Repeat, Paths and Units, `--find Allocate` for Stacks and
 `--find Function` for Million paths (generated below). The picker opens on
 the flame graph. The workload switches to Tree to add a named selector.
@@ -184,6 +185,47 @@ backing stores, which exclude other browser memory.
   parent and sibling indices reduced the extra heap from 93 to 34 MiB.
   Backing storage rose from 49 to 61 MiB. Both versions produced identical
   SVG in a replay before the change to inherited branch colors.
+
+### Switching between separate and combined duration charts
+
+The chart now reads one unit at a time from the two visible sides. It keeps
+phase totals for each of the 64 duration bins on each side. Switching
+to **Together** combines those totals and the sample counts before
+regrouping sparse bins. Every unit has the same weight. Resizing can
+change the number of labels without reading any trace rows. When
+considering a wide branch for a label the viewer retains child IDs and
+scores. Only displayed bands need complete tooltip details.
+
+Use the same fixtures, browser and viewport as above. Each run opens
+the chart once and changes the display six times. The benchmark checks
+the number of plots, visible labels, range selection and clearing.
+
+```sh
+python3 tests/workload_bench.py out-million-paths/index.html \
+  --runs 3 --steps 4 --edits 1 --query ParseDeclaration --duration-cycles 3 \
+  --output out-million-paths/duration.json
+python3 tools/check_workload.py out-million-paths/duration.json
+```
+
+Median completion times in milliseconds include the chart redraw.
+Each cell compares `9bc6e38` with the version that caches duration bins.
+There were three openings and nine switches in each direction per fixture.
+
+| Fixture | Open | Together | Separate |
+| --- | ---: | ---: | ---: |
+| Units | 99 → 63 | 24 → 24 | 25 → 24 |
+| Paths | 283 → 185 | 209 → 138 | 170 → 104 |
+| Million paths | 478 → 463 | 249 → 195 | 317 → 244 |
+
+On Million paths, the first response to **Separate** took 27 ms at the
+median. The p95 through the full redraw fell from 364 to 267 ms.
+
+In a separate memory check with forced garbage collection, the median
+extra JavaScript heap after opening the chart on Million paths fell from
+33.7 to 8.0 MiB. Backing storage rose from 52.8 to 58.2 MiB. On Paths the
+heap grew by 7.5 MiB, down from 38.4 MiB. On Units it grew by 1.2 MiB,
+down from 19.5 MiB. All five synthetic fixtures rendered identical SVG
+before and after this change in both display modes.
 
 ### Switching violin displays
 

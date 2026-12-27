@@ -736,7 +736,13 @@
     scenarioKey: fs => whatIf().scenarioKey(fs),
     scenarioActive: fs => !!whatIf().scenarioKey(fs),
     breakdownSteps: () => whatIf().breakdownSteps(factors()),
-    breakdown: () => X.tasks.finish(whatIf().breakdownSteps(factors())),
+    // Materialize all units only for an explicit synchronous measurement.
+    breakdown() {
+      const result=X.tasks.finish(layout.breakdownSteps()), rows=units.map(()=>new Map());
+      const read=result.reader();
+      X.tasks.finish(read(units.keys(),(i,k,v)=>rows[i].set(k,v)));
+      return {...result,rows};
+    },
     undo: () => stepHistory('undo'),
     redo: () => stepHistory('redo'),
     check,

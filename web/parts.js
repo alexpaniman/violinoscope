@@ -9,7 +9,7 @@
     // One dense duration bin can contain every path in the trace.
     // Yield by entry, including while building the sparse index.
     let work=0;
-    for (const group of groups) for (const k of group.keys()) {
+    for (const group of groups) for (const k of group.keys) {
       offsets[k+1]++;
       if (!(++work&65535)) yield;
     }
@@ -17,12 +17,17 @@
       offsets[k+1]+=offsets[k];
       if (!(k&262143) && k) yield;
     }
-    const cursor = offsets.slice(), bins = new Uint32Array(offsets[count]), ys = new Float64Array(bins.length), slopes = new Float64Array(bins.length);
-    for (let b=0;b<groups.length;b++) for (const [k,value] of groups[b]) {
-      const at=cursor[k]++;
-      bins[at]=b;
-      ys[at]=value;
-      if (!(++work&65535)) yield;
+    const Bin=groups.length<=256 ? Uint8Array : Uint32Array;
+    const cursor=offsets.slice(), bins=new Bin(offsets[count]);
+    const ys=new Float64Array(bins.length), slopes=new Float64Array(bins.length);
+    for (let b=0;b<groups.length;b++) {
+      const {keys,sums,n}=groups[b];
+      for (let j=0;j<keys.length;j++) {
+        const at=cursor[keys[j]]++;
+        bins[at]=b;
+        ys[at]=sums[j]/n;
+        if (!(++work&65535)) yield;
+      }
     }
     const h = xs.slice(1).map((x, b) => x - xs[b]);
     for (let k = 0; k < count; k++) for (let at = offsets[k]; at < offsets[k + 1]; at++) {
@@ -163,68 +168,84 @@
       }
     }
 
-    function piece(node, kind, ks) {
-      if (mean.score) return {node,kind,ks,score:mean.score(ks)};
-      const series = mean.map(row => ks.reduce((s,k) => s+row[k],0));
-      let sum = 0, peak = 0;
-      for (const value of series) { sum += value; peak = Math.max(peak,value); }
-      return {node, kind, ks, score:Math.max(sum/Math.max(1,series.length),peak/2)};
+    // A branch occupies a slice of the common preorder. During a split
+    // retain only node IDs and scores. A wide level can have hundreds of
+    // thousands of children, but very few will need individual labels.
+    const under=k=>order.subarray(start[k],end[k]);
+    const one=new Uint32Array(1);
+    function rate(k,own=false) {
+      if (!own && child[k]) return mean.score(under(k));
+      one[0]=k;
+      return mean.score(one);
     }
-    // Every whole branch, including a child in a tooltip, uses a read-only
-    // view of the same preorder. Never copy a subtree to describe its parent.
-    const under=node=>order.subarray(start[node],end[node]);
-    const branch=node=>piece(node,'whole',under(node));
-    function remainder(parent, items) {
-      if (items.length === 1) return items[0];
-      const ks=new Uint32Array(items.reduce((n,item)=>n+item.ks.length,0));
+    function item(parent,k,score) {
+      return k===parent ? {node:k,kind:'own',ks:[k],score}
+        : {node:k,kind:'whole',ks:under(k),score};
+    }
+    // Children of a remainder belong to one parent. The parent's own
+    // ID represents just its own time. Other IDs cover complete branches.
+    function* group(parent,nodes,scores) {
+      if (nodes.length===1) return item(parent,nodes[0],scores[0]);
+      let length=0;
+      for (const k of nodes) length+=k===parent ? 1 : end[k]-start[k];
+      const ks=new Uint32Array(length);
       let offset=0;
-      for (const item of items) {ks.set(item.ks,offset);offset+=item.ks.length;}
-      return {...piece(parent,'remainder',ks),components:items,other:parent === null};
-    }
-    function* split(band) {
-      let p = band;
-      const zeros = [];
-      while (true) {
-        let items = p.components;
-        if (!items) {
-          if (p.kind !== 'whole' || !child[p.node]) return null;
-          const own=piece(p.node,'own',[p.node]), head=child[p.node];
-          // A wrapper has the same series as its only child. Do not copy
-          // and score the entire remaining stack once at every depth.
-          if (!own.score && !next[head]) {
-            zeros.push(own);
-            p={kind:'whole',node:head};
-            continue;
-          }
-          items = [own];
-          let work=0;
-          for (let k=head;k;k=next[k]) {
-            items.push(branch(k));
-            // Three children can still cover millions of paths.
-            work+=end[k]-start[k];
-            if (work>=65536 || !(items.length&2047)) {work=0;yield;}
-          }
-        }
-        const live = [];
-        for (const item of items) (item.score > 0 ? live : zeros).push(item);
-        if (live.length === 1) { p = live[0]; continue; }
-        if (!live.length) return null;
-        const best = live.reduce((a,b) => a.score >= b.score ? a : b);
-        const rest = remainder(p.node,live.filter(q => q !== best));
-        // A last sibling can use the same slot as the anonymous remainder.
-        const score = Math.min(best.score,rest.score) * (rest.kind === 'remainder' ? 1 : 1.2);
-        return {score, pieces:live[0] === best ? [best,rest] : [rest,best], zeros};
+      for (let i=0;i<nodes.length;i++) {
+        const k=nodes[i];
+        if (k===parent || !child[k]) ks[offset++]=k;
+        else {ks.set(under(k),offset);offset+=end[k]-start[k];}
+        if (i && !(i&16383)) yield;
       }
+      return {node:parent,kind:'remainder',other:parent===null,ks,score:mean.score(ks),nodes,scores};
+    }
+    function* split(part) {
+      const silent=[];
+      let {node,nodes,scores}=part;
+      if (part.kind==='own') return null;
+      while (!nodes) {
+        const head=child[node];
+        if (!head) return null;
+        const own=rate(node,true);
+        if (!own) silent.push(node);
+        // A wrapper has the same series as its only child. A deep chain
+        // needs just one pass, without scoring every remaining subtree.
+        if (!own && !next[head]) {
+          node=head;
+          if (!(silent.length&8191)) yield;
+          continue;
+        }
+        nodes=own ? [node] : [];
+        scores=own ? [own] : [];
+        let work=0, siblings=0;
+        for (let k=head;k;k=next[k]) {
+          const s=rate(k);
+          if (s>0) {nodes.push(k);scores.push(s);}
+          else for (let j=start[k];j<end[k];j++) {
+            silent.push(order[j]);
+            if (!(silent.length&65535)) yield;
+          }
+          work+=end[k]-start[k];
+          if (work>=65536 || !(++siblings&2047)) {work=0;yield;}
+        }
+        if (!nodes.length || nodes.length===1 && nodes[0]===node) return null;
+        if (nodes.length===1) {node=nodes[0];nodes=null;}
+      }
+      let top=0;
+      for (let i=1;i<scores.length;i++) if (scores[i]>scores[top]) top=i;
+      const best=item(node,nodes[top],scores[top]);
+      const withoutTop=xs=>{const out=xs.slice();out.splice(top,1);return out;};
+      const rest=yield* group(node,withoutTop(nodes),withoutTop(scores));
+      // A last sibling can use the same slot as the anonymous remainder.
+      const score=Math.min(best.score,rest.score)*(rest.kind==='remainder' ? 1 : 1.2);
+      return {score,pieces:top===0 ? [best,rest] : [rest,best],silent};
     }
 
-    // A detail is either a single node's own time or a child's complete
-    // branch. Remainders contain only whole branches and own-time pieces.
     function* detailSteps(part) {
       const details=[];
-      for (const p of part.components || [part]) {
-        details.push(p.node);
+      for (const node of part.nodes || [part.node]) {
+        details.push(node);
         if (!(details.length & 8191)) yield;
-        if (p.kind==='whole') for (let k=child[p.node];k;k=next[k]) {
+        if (part.kind==='whole' || node!==part.node) for (let k=child[node];k;k=next[k]) {
           details.push(child[k] ? under(k) : k);
           if (!(details.length & 8191)) yield;
         }
@@ -232,12 +253,16 @@
       return details;
     }
 
-    if (length>=65536) yield;
-    const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
-    if (length>=65536) yield;
-    const first = liveRoots.length ? remainder(null,liveRoots) : null;
+    const live=[],scores=[],unused=[];
+    for (const k of roots) {
+      if (end[k]-start[k]>=65536) yield;
+      const score=rate(k);
+      if (score>0) {live.push(k);scores.push(score);}
+      else unused.push({ks:under(k),silent:true});
+    }
+    const first=live.length ? yield* group(null,live,scores) : null;
     return function* cut(limit) {
-      const silent = rootParts.filter(p => !p.score), bands = first ? [first] : [];
+      const silent=unused.slice(), bands=first ? [first] : [];
       while (bands.length < limit) {
         let index = -1, best = null;
         for (const [i,band] of bands.entries()) {
@@ -246,14 +271,13 @@
           if (offer && (!best || offer.score > best.score)) { best = offer; index = i; }
         }
         if (!best || best.score < .15/limit) break;
-        for (const item of best.zeros) silent.push(item);
+        if (best.silent.length) silent.push({ks:best.silent,silent:true});
         bands.splice(index,1,...best.pieces);
         yield;
       }
       const result=[];
       for (const part of bands) result.push({...part,details:yield* detailSteps(part)});
-      for (const part of silent) result.push({...part,silent:true});
-      return result;
+      return result.concat(silent);
     };
   }
   const cuts = new WeakMap();

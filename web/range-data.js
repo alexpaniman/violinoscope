@@ -34,55 +34,94 @@
     return {lo,hi,zero,stop,log,value,bin,bounds:[value(lo),value(hi)],NB,groups,refs};
   }
 
-  // Parts by time: each histogram bucket's compilations averaged, part by part, and the buckets joined by a curve
-  // through them that never overshoots, its shares then scaled to meet 100% again. A bucket of fewer than FEW
-  // compilations joins the next until together they have FEW, so no curve runs through one compilation's mix; such
-  // joined stretches, and empty ones between buckets, are veiled.
-  const FEW = 5;
-  function* bucketShares(rc,breakdown,units) {
-    const P=breakdown.labels.length, NB=rc.NB;
-    const at=rc.bin;
-    const n = new Float64Array(NB), logs = new Float64Array(NB);
-    const lows = new Float64Array(NB).fill(Infinity), highs = new Float64Array(NB);
-    // With a what-if, each column's own time takes its factors, and each unit sits at the time it would take.
-    const proj=X.proj(), bins=new Uint8Array(units.length);
-    let atUnit=0;
-    for (const i of units) {
-      const u = data.units[i];
-      const ms=proj ? X.totalMs(i,false) : u.ms, l=rc.log(ms), b=at(l);
-      n[b]++;
-      logs[b] += l;
-      lows[b]=Math.min(lows[b],ms);highs[b]=Math.max(highs[b],ms);
-      bins[atUnit++]=b;
-      if (!(atUnit&16383)) yield;
+  // Column keys are dense, but a duration bin may touch very few of
+  // them. Reuse one accumulator and save just the non-empty entries.
+  function accumulator(size) {
+    const slots=new Uint32Array(size), keys=new Uint32Array(size), sums=new Float64Array(size);
+    let used=0;
+    function add(k,value) {
+      const j=slots[k];
+      if (j<used && keys[j]===k) sums[j]+=value;
+      else {
+        slots[k]=used;
+        keys[used]=k;
+        sums[used++]=value;
+      }
     }
-    const groups = [];
-    let cur = null;
-    for (let b = 0; b < NB; b++) {
-      if (!n[b]) continue;
-      if (!cur) cur = { b0: b, b1: b, n: 0, logs: 0, lo: Infinity, hi: 0, sum: new Map() };
-      cur.b1 = b; cur.n += n[b]; cur.logs += logs[b];
-      cur.lo = Math.min(cur.lo, lows[b]); cur.hi = Math.max(cur.hi, highs[b]);
-      if (cur.n >= FEW) { groups.push(cur); cur = null; }
+    function take() {
+      const result={keys:keys.slice(0,used),sums:sums.slice(0,used)};
+      used=0;
+      return result;
     }
-    if (cur && groups.length) {
-      const g = groups[groups.length - 1];
-      g.b1 = cur.b1; g.n += cur.n; g.logs += cur.logs;
-      g.lo = Math.min(g.lo, cur.lo); g.hi = Math.max(g.hi, cur.hi);
-    } else if (cur) groups.push(cur);
-    const groupOf = new Int32Array(NB).fill(-1);
-    groups.forEach((g, k) => { for (let b = g.b0; b <= g.b1; b++) groupOf[b] = k; });
-    // Accumulate straight into the final groups. A path seen in just one
-    // unit needs one map entry, even for reports with millions of names.
-    atUnit=0;
+    return {add,take};
+  }
+
+  // Cache the unsmoothed phase totals by side. Switching from two charts
+  // to one can change which bins have enough samples to stand alone.
+  function* collect(rc,units,read,buffer) {
+    const cells=Array.from({length:rc.NB},()=>({items:[],n:0,logs:0,lo:Infinity,hi:0}));
+    const proj=X.proj();
     let work=0;
     for (const i of units) {
-      const group = groups[groupOf[bins[atUnit++]]], row = breakdown.rows[i];
-      let total = 0;
-      for (const value of row.values()) total += value;
-      if (total > 0) for (const [p,value] of row)
-        group.sum.set(p,(group.sum.get(p) || 0) + value / total / group.n);
-      if ((work+=1+row.size)>=8192) { work=0; yield; }
+      const ms=proj ? X.totalMs(i,false) : data.units[i].ms, l=rc.log(ms);
+      const cell=cells[rc.bin(l)];
+      cell.items.push(i);
+      cell.n++;
+      cell.logs+=l;
+      cell.lo=Math.min(cell.lo,ms);
+      cell.hi=Math.max(cell.hi,ms);
+      if (!(++work&16383)) yield;
+    }
+    for (const cell of cells) {
+      if (!cell.n) continue;
+      yield* read(cell.items,(_,k,v,total)=>{
+        if (total>0) buffer.add(k,v/total);
+      });
+      cell.items=null;
+      Object.assign(cell,buffer.take());
+    }
+    return cells;
+  }
+
+  // Close a group once it has enough units. Attach sparse trailing
+  // observations to the last group before computing means and slopes.
+  const FEW=5;
+  function* bucketShares(rc,breakdown,sides,buffer) {
+    const P=breakdown.labels.length, NB=rc.NB, at=rc.bin;
+    const groups=[];
+    let cur;
+    for (let b=0;b<NB;b++) {
+      for (const side of sides) {
+        const c=side.cells[b];
+        if (!c.n) continue;
+        cur ||= {b0:b,b1:b,n:0,logs:0,lo:Infinity,hi:0,cells:[]};
+        cur.cells.push(c);
+        cur.b1=b;cur.n+=c.n;cur.logs+=c.logs;
+        cur.lo=Math.min(cur.lo,c.lo);cur.hi=Math.max(cur.hi,c.hi);
+      }
+      if (cur && cur.n>=FEW) {groups.push(cur);cur=null;}
+    }
+    if (cur && groups.length) {
+      const g=groups.at(-1);
+      g.cells.push(...cur.cells);
+      g.b1=cur.b1;g.n+=cur.n;g.logs+=cur.logs;
+      g.lo=Math.min(g.lo,cur.lo);g.hi=Math.max(g.hi,cur.hi);
+    } else if (cur) groups.push(cur);
+    let work=0;
+    const groupOf=new Int32Array(NB).fill(-1);
+    for (let j=0;j<groups.length;j++) {
+      const g=groups[j];
+      groupOf.fill(j,g.b0,g.b1+1);
+      if (g.cells.length===1) {
+        g.keys=g.cells[0].keys;
+        g.sums=g.cells[0].sums;
+        continue;
+      }
+      for (const {keys,sums} of g.cells) for (let i=0;i<keys.length;i++) {
+        buffer.add(keys[i],sums[i]);
+        if (!(++work&65535)) yield;
+      }
+      Object.assign(g,buffer.take());
     }
     // Each group at the middle of its compilations' times.
     const xs = groups.map((g) => g.logs / g.n);
@@ -95,7 +134,7 @@
       support.push(g ? {lo:g.lo, hi:g.hi, n:g.n} : edge ? {lo:edge.lo, hi:edge.hi, n:edge.n, edge:true} : null);
     }
     yield;
-    const mean = yield* X.partSeriesSteps(xs, groups.map(g => g.sum), grid, P);
+    const mean = yield* X.partSeriesSteps(xs,groups,grid,P);
     yield;
     return { grid, mean, wide, support, breakdown, value:rc.value };
   }
@@ -105,11 +144,14 @@
     const {panels}=rc;
     const breakdown=yield* X.layout.breakdownSteps();
     const {labels,ids,branches,tops,none}=breakdown;
-    for (const panel of panels) {
-      if (!panel.source) {
-        const units=panel.groups.length===1 ? panel.groups[0].units : panel.groups.flatMap(g=>g.units);
-        panel.source=yield* bucketShares(rc,breakdown,units);
+    let buffer,read;
+    for (const panel of panels) if (!panel.source) {
+      buffer ||= accumulator(labels.length);
+      for (const side of panel.groups) if (!side.cells) {
+        read ||= breakdown.reader();
+        side.cells=yield* collect(rc,side.units,read,buffer);
       }
+      panel.source=yield* bucketShares(rc,breakdown,panel.groups,buffer);
     }
     const measures=panels.map(panel=>panel.source.mean);
     // Keep the scorer stable across resizes so partitionSteps can reuse

@@ -7716,25 +7716,40 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       return {labels,ids,branches,tops:[0],none,patternOwn};
     }
 
-    let structure, breakdownCache;
+    let structure;
     function* breakdownSteps(fs) {
-      const key = scenarioKey(fs);
-      if (breakdownCache?.key === key) return breakdownCache;
       structure ||= yield* composition();
-      const {patternOwn} = structure, scenario = key ? yield* projectSteps(fs) : null;
-      const rows = [];
-      for (const u of units) {
-        const row = new Map();
-        yield* jointSteps(u, (p,q,us) => {
-          if (p < 0) return;
-          const at = patternOwn[p];
-          const duration = scenario ? us * scenario.weight(p,q) : us;
-          row.set(at, (row.get(at) || 0) + duration / u.L);
-        });
-        rows.push(row);
-        if ((rows.length&255)===0) yield;
+      const {patternOwn,labels} = structure, scenario = scenarioKey(fs) ? yield* projectSteps(fs) : null;
+      // One scratch row per reader keeps the chart independent of the
+      // number of units. Discard a cancelled reader with its unfinished
+      // row. The negative sentinel distinguishes absence from a zero share.
+      function reader() {
+        const values=new Float64Array(labels.length).fill(-1), active=new Uint32Array(labels.length);
+        return function* shares(indices,visit) {
+          let length=0, unit, work=0;
+          function add(p,q,us) {
+            if (p<0) return;
+            const k=patternOwn[p], duration=scenario ? us*scenario.weight(p,q) : us;
+            if (values[k]<0) {active[length++]=k;values[k]=0;}
+            values[k]+=duration/unit.L;
+          }
+          for (const i of indices) {
+            unit=units[i];
+            if (unit.L>0) yield* jointSteps(unit,add);
+            let total=0;
+            for (let a=0;a<length;a++) total+=values[active[a]];
+            for (let a=0;a<length;a++) {
+              const k=active[a];
+              visit(i,k,values[k],total);
+              values[k]=-1;
+              if (a && !(a&16383)) yield;
+            }
+            if ((work+=1+length)>=8192) { work=0; yield; }
+            length=0;
+          }
+        };
       }
-      return (breakdownCache = {key, ...structure, rows});
+      return {...structure,reader};
     }
     return {projectSteps, scenarioKey, breakdownSteps};
   };
@@ -8689,7 +8704,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     scenarioKey: fs => whatIf().scenarioKey(fs),
     scenarioActive: fs => !!whatIf().scenarioKey(fs),
     breakdownSteps: () => whatIf().breakdownSteps(factors()),
-    breakdown: () => X.tasks.finish(whatIf().breakdownSteps(factors())),
+    // Materialize all units only for an explicit synchronous measurement.
+    breakdown() {
+      const result=X.tasks.finish(layout.breakdownSteps()), rows=units.map(()=>new Map());
+      const read=result.reader();
+      X.tasks.finish(read(units.keys(),(i,k,v)=>rows[i].set(k,v)));
+      return {...result,rows};
+    },
     undo: () => stepHistory('undo'),
     redo: () => stepHistory('redo'),
     check,
@@ -13112,7 +13133,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // One dense duration bin can contain every path in the trace.
     // Yield by entry, including while building the sparse index.
     let work=0;
-    for (const group of groups) for (const k of group.keys()) {
+    for (const group of groups) for (const k of group.keys) {
       offsets[k+1]++;
       if (!(++work&65535)) yield;
     }
@@ -13120,12 +13141,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       offsets[k+1]+=offsets[k];
       if (!(k&262143) && k) yield;
     }
-    const cursor = offsets.slice(), bins = new Uint32Array(offsets[count]), ys = new Float64Array(bins.length), slopes = new Float64Array(bins.length);
-    for (let b=0;b<groups.length;b++) for (const [k,value] of groups[b]) {
-      const at=cursor[k]++;
-      bins[at]=b;
-      ys[at]=value;
-      if (!(++work&65535)) yield;
+    const Bin=groups.length<=256 ? Uint8Array : Uint32Array;
+    const cursor=offsets.slice(), bins=new Bin(offsets[count]);
+    const ys=new Float64Array(bins.length), slopes=new Float64Array(bins.length);
+    for (let b=0;b<groups.length;b++) {
+      const {keys,sums,n}=groups[b];
+      for (let j=0;j<keys.length;j++) {
+        const at=cursor[keys[j]]++;
+        bins[at]=b;
+        ys[at]=sums[j]/n;
+        if (!(++work&65535)) yield;
+      }
     }
     const h = xs.slice(1).map((x, b) => x - xs[b]);
     for (let k = 0; k < count; k++) for (let at = offsets[k]; at < offsets[k + 1]; at++) {
@@ -13266,68 +13292,84 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       }
     }
 
-    function piece(node, kind, ks) {
-      if (mean.score) return {node,kind,ks,score:mean.score(ks)};
-      const series = mean.map(row => ks.reduce((s,k) => s+row[k],0));
-      let sum = 0, peak = 0;
-      for (const value of series) { sum += value; peak = Math.max(peak,value); }
-      return {node, kind, ks, score:Math.max(sum/Math.max(1,series.length),peak/2)};
+    // A branch occupies a slice of the common preorder. During a split
+    // retain only node IDs and scores. A wide level can have hundreds of
+    // thousands of children, but very few will need individual labels.
+    const under=k=>order.subarray(start[k],end[k]);
+    const one=new Uint32Array(1);
+    function rate(k,own=false) {
+      if (!own && child[k]) return mean.score(under(k));
+      one[0]=k;
+      return mean.score(one);
     }
-    // Every whole branch, including a child in a tooltip, uses a read-only
-    // view of the same preorder. Never copy a subtree to describe its parent.
-    const under=node=>order.subarray(start[node],end[node]);
-    const branch=node=>piece(node,'whole',under(node));
-    function remainder(parent, items) {
-      if (items.length === 1) return items[0];
-      const ks=new Uint32Array(items.reduce((n,item)=>n+item.ks.length,0));
+    function item(parent,k,score) {
+      return k===parent ? {node:k,kind:'own',ks:[k],score}
+        : {node:k,kind:'whole',ks:under(k),score};
+    }
+    // Children of a remainder belong to one parent. The parent's own
+    // ID represents just its own time. Other IDs cover complete branches.
+    function* group(parent,nodes,scores) {
+      if (nodes.length===1) return item(parent,nodes[0],scores[0]);
+      let length=0;
+      for (const k of nodes) length+=k===parent ? 1 : end[k]-start[k];
+      const ks=new Uint32Array(length);
       let offset=0;
-      for (const item of items) {ks.set(item.ks,offset);offset+=item.ks.length;}
-      return {...piece(parent,'remainder',ks),components:items,other:parent === null};
-    }
-    function* split(band) {
-      let p = band;
-      const zeros = [];
-      while (true) {
-        let items = p.components;
-        if (!items) {
-          if (p.kind !== 'whole' || !child[p.node]) return null;
-          const own=piece(p.node,'own',[p.node]), head=child[p.node];
-          // A wrapper has the same series as its only child. Do not copy
-          // and score the entire remaining stack once at every depth.
-          if (!own.score && !next[head]) {
-            zeros.push(own);
-            p={kind:'whole',node:head};
-            continue;
-          }
-          items = [own];
-          let work=0;
-          for (let k=head;k;k=next[k]) {
-            items.push(branch(k));
-            // Three children can still cover millions of paths.
-            work+=end[k]-start[k];
-            if (work>=65536 || !(items.length&2047)) {work=0;yield;}
-          }
-        }
-        const live = [];
-        for (const item of items) (item.score > 0 ? live : zeros).push(item);
-        if (live.length === 1) { p = live[0]; continue; }
-        if (!live.length) return null;
-        const best = live.reduce((a,b) => a.score >= b.score ? a : b);
-        const rest = remainder(p.node,live.filter(q => q !== best));
-        // A last sibling can use the same slot as the anonymous remainder.
-        const score = Math.min(best.score,rest.score) * (rest.kind === 'remainder' ? 1 : 1.2);
-        return {score, pieces:live[0] === best ? [best,rest] : [rest,best], zeros};
+      for (let i=0;i<nodes.length;i++) {
+        const k=nodes[i];
+        if (k===parent || !child[k]) ks[offset++]=k;
+        else {ks.set(under(k),offset);offset+=end[k]-start[k];}
+        if (i && !(i&16383)) yield;
       }
+      return {node:parent,kind:'remainder',other:parent===null,ks,score:mean.score(ks),nodes,scores};
+    }
+    function* split(part) {
+      const silent=[];
+      let {node,nodes,scores}=part;
+      if (part.kind==='own') return null;
+      while (!nodes) {
+        const head=child[node];
+        if (!head) return null;
+        const own=rate(node,true);
+        if (!own) silent.push(node);
+        // A wrapper has the same series as its only child. A deep chain
+        // needs just one pass, without scoring every remaining subtree.
+        if (!own && !next[head]) {
+          node=head;
+          if (!(silent.length&8191)) yield;
+          continue;
+        }
+        nodes=own ? [node] : [];
+        scores=own ? [own] : [];
+        let work=0, siblings=0;
+        for (let k=head;k;k=next[k]) {
+          const s=rate(k);
+          if (s>0) {nodes.push(k);scores.push(s);}
+          else for (let j=start[k];j<end[k];j++) {
+            silent.push(order[j]);
+            if (!(silent.length&65535)) yield;
+          }
+          work+=end[k]-start[k];
+          if (work>=65536 || !(++siblings&2047)) {work=0;yield;}
+        }
+        if (!nodes.length || nodes.length===1 && nodes[0]===node) return null;
+        if (nodes.length===1) {node=nodes[0];nodes=null;}
+      }
+      let top=0;
+      for (let i=1;i<scores.length;i++) if (scores[i]>scores[top]) top=i;
+      const best=item(node,nodes[top],scores[top]);
+      const withoutTop=xs=>{const out=xs.slice();out.splice(top,1);return out;};
+      const rest=yield* group(node,withoutTop(nodes),withoutTop(scores));
+      // A last sibling can use the same slot as the anonymous remainder.
+      const score=Math.min(best.score,rest.score)*(rest.kind==='remainder' ? 1 : 1.2);
+      return {score,pieces:top===0 ? [best,rest] : [rest,best],silent};
     }
 
-    // A detail is either a single node's own time or a child's complete
-    // branch. Remainders contain only whole branches and own-time pieces.
     function* detailSteps(part) {
       const details=[];
-      for (const p of part.components || [part]) {
-        details.push(p.node);
+      for (const node of part.nodes || [part.node]) {
+        details.push(node);
         if (!(details.length & 8191)) yield;
-        if (p.kind==='whole') for (let k=child[p.node];k;k=next[k]) {
+        if (part.kind==='whole' || node!==part.node) for (let k=child[node];k;k=next[k]) {
           details.push(child[k] ? under(k) : k);
           if (!(details.length & 8191)) yield;
         }
@@ -13335,12 +13377,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       return details;
     }
 
-    if (length>=65536) yield;
-    const rootParts = roots.map(branch), liveRoots = rootParts.filter(p => p.score > 0);
-    if (length>=65536) yield;
-    const first = liveRoots.length ? remainder(null,liveRoots) : null;
+    const live=[],scores=[],unused=[];
+    for (const k of roots) {
+      if (end[k]-start[k]>=65536) yield;
+      const score=rate(k);
+      if (score>0) {live.push(k);scores.push(score);}
+      else unused.push({ks:under(k),silent:true});
+    }
+    const first=live.length ? yield* group(null,live,scores) : null;
     return function* cut(limit) {
-      const silent = rootParts.filter(p => !p.score), bands = first ? [first] : [];
+      const silent=unused.slice(), bands=first ? [first] : [];
       while (bands.length < limit) {
         let index = -1, best = null;
         for (const [i,band] of bands.entries()) {
@@ -13349,14 +13395,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           if (offer && (!best || offer.score > best.score)) { best = offer; index = i; }
         }
         if (!best || best.score < .15/limit) break;
-        for (const item of best.zeros) silent.push(item);
+        if (best.silent.length) silent.push({ks:best.silent,silent:true});
         bands.splice(index,1,...best.pieces);
         yield;
       }
       const result=[];
       for (const part of bands) result.push({...part,details:yield* detailSteps(part)});
-      for (const part of silent) result.push({...part,silent:true});
-      return result;
+      return result.concat(silent);
     };
   }
   const cuts = new WeakMap();
@@ -13407,55 +13452,94 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return {lo,hi,zero,stop,log,value,bin,bounds:[value(lo),value(hi)],NB,groups,refs};
   }
 
-  // Parts by time: each histogram bucket's compilations averaged, part by part, and the buckets joined by a curve
-  // through them that never overshoots, its shares then scaled to meet 100% again. A bucket of fewer than FEW
-  // compilations joins the next until together they have FEW, so no curve runs through one compilation's mix; such
-  // joined stretches, and empty ones between buckets, are veiled.
-  const FEW = 5;
-  function* bucketShares(rc,breakdown,units) {
-    const P=breakdown.labels.length, NB=rc.NB;
-    const at=rc.bin;
-    const n = new Float64Array(NB), logs = new Float64Array(NB);
-    const lows = new Float64Array(NB).fill(Infinity), highs = new Float64Array(NB);
-    // With a what-if, each column's own time takes its factors, and each unit sits at the time it would take.
-    const proj=X.proj(), bins=new Uint8Array(units.length);
-    let atUnit=0;
-    for (const i of units) {
-      const u = data.units[i];
-      const ms=proj ? X.totalMs(i,false) : u.ms, l=rc.log(ms), b=at(l);
-      n[b]++;
-      logs[b] += l;
-      lows[b]=Math.min(lows[b],ms);highs[b]=Math.max(highs[b],ms);
-      bins[atUnit++]=b;
-      if (!(atUnit&16383)) yield;
+  // Column keys are dense, but a duration bin may touch very few of
+  // them. Reuse one accumulator and save just the non-empty entries.
+  function accumulator(size) {
+    const slots=new Uint32Array(size), keys=new Uint32Array(size), sums=new Float64Array(size);
+    let used=0;
+    function add(k,value) {
+      const j=slots[k];
+      if (j<used && keys[j]===k) sums[j]+=value;
+      else {
+        slots[k]=used;
+        keys[used]=k;
+        sums[used++]=value;
+      }
     }
-    const groups = [];
-    let cur = null;
-    for (let b = 0; b < NB; b++) {
-      if (!n[b]) continue;
-      if (!cur) cur = { b0: b, b1: b, n: 0, logs: 0, lo: Infinity, hi: 0, sum: new Map() };
-      cur.b1 = b; cur.n += n[b]; cur.logs += logs[b];
-      cur.lo = Math.min(cur.lo, lows[b]); cur.hi = Math.max(cur.hi, highs[b]);
-      if (cur.n >= FEW) { groups.push(cur); cur = null; }
+    function take() {
+      const result={keys:keys.slice(0,used),sums:sums.slice(0,used)};
+      used=0;
+      return result;
     }
-    if (cur && groups.length) {
-      const g = groups[groups.length - 1];
-      g.b1 = cur.b1; g.n += cur.n; g.logs += cur.logs;
-      g.lo = Math.min(g.lo, cur.lo); g.hi = Math.max(g.hi, cur.hi);
-    } else if (cur) groups.push(cur);
-    const groupOf = new Int32Array(NB).fill(-1);
-    groups.forEach((g, k) => { for (let b = g.b0; b <= g.b1; b++) groupOf[b] = k; });
-    // Accumulate straight into the final groups. A path seen in just one
-    // unit needs one map entry, even for reports with millions of names.
-    atUnit=0;
+    return {add,take};
+  }
+
+  // Cache the unsmoothed phase totals by side. Switching from two charts
+  // to one can change which bins have enough samples to stand alone.
+  function* collect(rc,units,read,buffer) {
+    const cells=Array.from({length:rc.NB},()=>({items:[],n:0,logs:0,lo:Infinity,hi:0}));
+    const proj=X.proj();
     let work=0;
     for (const i of units) {
-      const group = groups[groupOf[bins[atUnit++]]], row = breakdown.rows[i];
-      let total = 0;
-      for (const value of row.values()) total += value;
-      if (total > 0) for (const [p,value] of row)
-        group.sum.set(p,(group.sum.get(p) || 0) + value / total / group.n);
-      if ((work+=1+row.size)>=8192) { work=0; yield; }
+      const ms=proj ? X.totalMs(i,false) : data.units[i].ms, l=rc.log(ms);
+      const cell=cells[rc.bin(l)];
+      cell.items.push(i);
+      cell.n++;
+      cell.logs+=l;
+      cell.lo=Math.min(cell.lo,ms);
+      cell.hi=Math.max(cell.hi,ms);
+      if (!(++work&16383)) yield;
+    }
+    for (const cell of cells) {
+      if (!cell.n) continue;
+      yield* read(cell.items,(_,k,v,total)=>{
+        if (total>0) buffer.add(k,v/total);
+      });
+      cell.items=null;
+      Object.assign(cell,buffer.take());
+    }
+    return cells;
+  }
+
+  // Close a group once it has enough units. Attach sparse trailing
+  // observations to the last group before computing means and slopes.
+  const FEW=5;
+  function* bucketShares(rc,breakdown,sides,buffer) {
+    const P=breakdown.labels.length, NB=rc.NB, at=rc.bin;
+    const groups=[];
+    let cur;
+    for (let b=0;b<NB;b++) {
+      for (const side of sides) {
+        const c=side.cells[b];
+        if (!c.n) continue;
+        cur ||= {b0:b,b1:b,n:0,logs:0,lo:Infinity,hi:0,cells:[]};
+        cur.cells.push(c);
+        cur.b1=b;cur.n+=c.n;cur.logs+=c.logs;
+        cur.lo=Math.min(cur.lo,c.lo);cur.hi=Math.max(cur.hi,c.hi);
+      }
+      if (cur && cur.n>=FEW) {groups.push(cur);cur=null;}
+    }
+    if (cur && groups.length) {
+      const g=groups.at(-1);
+      g.cells.push(...cur.cells);
+      g.b1=cur.b1;g.n+=cur.n;g.logs+=cur.logs;
+      g.lo=Math.min(g.lo,cur.lo);g.hi=Math.max(g.hi,cur.hi);
+    } else if (cur) groups.push(cur);
+    let work=0;
+    const groupOf=new Int32Array(NB).fill(-1);
+    for (let j=0;j<groups.length;j++) {
+      const g=groups[j];
+      groupOf.fill(j,g.b0,g.b1+1);
+      if (g.cells.length===1) {
+        g.keys=g.cells[0].keys;
+        g.sums=g.cells[0].sums;
+        continue;
+      }
+      for (const {keys,sums} of g.cells) for (let i=0;i<keys.length;i++) {
+        buffer.add(keys[i],sums[i]);
+        if (!(++work&65535)) yield;
+      }
+      Object.assign(g,buffer.take());
     }
     // Each group at the middle of its compilations' times.
     const xs = groups.map((g) => g.logs / g.n);
@@ -13468,7 +13552,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       support.push(g ? {lo:g.lo, hi:g.hi, n:g.n} : edge ? {lo:edge.lo, hi:edge.hi, n:edge.n, edge:true} : null);
     }
     yield;
-    const mean = yield* X.partSeriesSteps(xs, groups.map(g => g.sum), grid, P);
+    const mean = yield* X.partSeriesSteps(xs,groups,grid,P);
     yield;
     return { grid, mean, wide, support, breakdown, value:rc.value };
   }
@@ -13478,11 +13562,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const {panels}=rc;
     const breakdown=yield* X.layout.breakdownSteps();
     const {labels,ids,branches,tops,none}=breakdown;
-    for (const panel of panels) {
-      if (!panel.source) {
-        const units=panel.groups.length===1 ? panel.groups[0].units : panel.groups.flatMap(g=>g.units);
-        panel.source=yield* bucketShares(rc,breakdown,units);
+    let buffer,read;
+    for (const panel of panels) if (!panel.source) {
+      buffer ||= accumulator(labels.length);
+      for (const side of panel.groups) if (!side.cells) {
+        read ||= breakdown.reader();
+        side.cells=yield* collect(rc,side.units,read,buffer);
       }
+      panel.source=yield* bucketShares(rc,breakdown,panel.groups,buffer);
     }
     const measures=panels.map(panel=>panel.source.mean);
     // Keep the scorer stable across resizes so partitionSteps can reuse
