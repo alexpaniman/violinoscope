@@ -90,11 +90,15 @@
     label.textContent=views.length ? match?.name || 'Custom' : '';
     label.title=label.textContent;
     label.hidden=!views.length;
-    // Abbreviate a repeated preset in tight spaces only when every active
-    // name shares it. Full display names and dataset identities never change.
-    prefix=match ? match.name+' · ' : '';
-    if (prefix && !groups.every(({id})=>X.S.side[id]==='off' ||
-        X.groupName(id).startsWith(prefix) && X.groupName(id).length>prefix.length)) prefix='';
+    // Omit whole components already shown in the preset label. A preset can
+    // name both a workload and a comparison, while inputs share just the workload.
+    prefix='';
+    for (const part of match?.name.split(' · ') || []) {
+      const next=prefix+part+' · ';
+      if (!groups.every(({id})=>X.S.side[id]==='off' ||
+          X.groupName(id).startsWith(next) && X.groupName(id).length>next.length)) break;
+      prefix=next;
+    }
     if (X.T && X.S.view!=='setup') X.datasetMenu.render();
     menuUI?.render();
   }

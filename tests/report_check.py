@@ -30,8 +30,9 @@ async def main():
                   'view': {'mode': 'ms', 'linear': True, 'axisMs': [0, 25], 'range': [0, 50]}}
         (path / 'layout.json').write_text(json.dumps(preset))
         manifest = {'format': 'violinoscope-report', 'version': 1, 'unit': 'R', 'layout': 'layout.json',
-                    'inputs': [{'id': 'M', 'path': 'spans.json'}, {'id': 'P', 'path': 'short.json'}],
-                    'views': [{'id': 'pair', 'name': 'Pair', 'left': ['M'], 'right': ['P']},
+                    'inputs': [{'id': 'M', 'path': 'spans.json', 'name': 'Suite · Reference'},
+                               {'id': 'P', 'path': 'short.json', 'name': 'Suite · Candidate'}],
+                    'views': [{'id': 'pair', 'name': 'Suite · Pair', 'left': ['M'], 'right': ['P']},
                               {'id': 'main', 'name': 'Main', 'left': ['M']}]}
         (path / 'report.json').write_text(json.dumps(manifest))
         subprocess.run([sys.executable, str(ROOT / 'violinoscope.py'), '--report', str(path / 'report.json'),
@@ -43,6 +44,8 @@ async def main():
             page.on('pageerror', lambda e: errors.append(str(e)))
             await page.goto((path / 'report.html').as_uri())
             await page.wait_for_function('window.TX && TX.layout.ready && TX.violins.G')
+            assert await page.evaluate("['M','P'].map(TX.report.shortName)") == ['Reference', 'Candidate']
+            assert await page.evaluate("TX.groupName('M')") == 'Suite · Reference'
             result = await page.evaluate('''()=>{
               const p=TX.prepare('ms',true),zero=p.cols.findIndex(c=>c.id==='zero'),absent=p.cols.findIndex(c=>c.id==='absent');
               const before=JSON.stringify(TX.layout.state());TX.report.select('main');
@@ -53,6 +56,7 @@ async def main():
             }''')
             assert result == {'zero': 0, 'missing': True, 'same': True, 'axis': [0, 25],
                               'view': preset['view'], 'legend': ['M', 'P']}, result
+            assert await page.evaluate("TX.report.shortName('M')") == 'Suite · Reference'
             axes=await page.evaluate("""()=>{
               const results=[];
               for (const [linear,axisMs] of [[false,[0,.005]],[false,[.002,.004]],
