@@ -197,7 +197,11 @@ async def main():
             }""")
             await page.set_viewport_size({'width':320,'height':568})
             await page.wait_for_function("TX.violins.G.W===320")
-            await page.focus('#v-start-more')
+            assert await page.is_hidden('#v-start')
+            assert not await page.locator('#violins[data-guide]').count()
+            starts=page.locator('#v-over').get_by_role('button')
+            assert await starts.count()==2
+            await starts.first.focus()
             await page.keyboard.press('?')
             assert await page.evaluate("document.activeElement.id==='keys-close'")
             assert await page.inner_text('#keys details[open] summary')=='Phases'
@@ -219,18 +223,27 @@ async def main():
             await page.evaluate("TX.RUNS=savedRuns")
             await page.keyboard.press('?')
             assert await page.is_hidden('#keys')
-            assert await page.evaluate("document.activeElement.id==='v-start-more'")
-            for button in ['#v-start-more','#v-start-main']:
-                assert await page.locator(button).evaluate("""b=>{
+            assert await starts.first.evaluate("el=>el===document.activeElement")
+            for button in await starts.all():
+                assert await button.evaluate("""b=>{
                   const box=b.getBoundingClientRect();
                   return box.top>document.querySelector('#controls').getBoundingClientRect().bottom &&
                     box.left>=0 && box.right<=innerWidth && box.bottom<=innerHeight &&
-                    document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===b;
+                    b.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
                 }""")
-            await page.click('#v-start-more')
+            await page.keyboard.press('Enter')
             assert await page.locator('#v-add [data-filter]').is_visible()
             await page.click('#v-add [data-do=close]')
-            assert await page.evaluate("document.activeElement.id==='v-start-more'")
+            assert await starts.first.evaluate("el=>el===document.activeElement")
+            await starts.last.press('Space')
+            assert await page.is_visible('#v-add [data-filter]')
+            await page.keyboard.press('Escape')
+            assert await starts.last.evaluate("el=>el===document.activeElement")
+            await page.evaluate('TX.setRange([0,0.00001])')
+            assert await page.inner_text('#v-start-heading')=='No spans in view'
+            await page.click('#v-start-main')
+            assert await page.is_hidden('#v-start') and await page.is_visible('#v-over')
+            assert await page.evaluate('TX.S.range===null')
             await page.click('#range-chip')
             assert await page.locator('#rangecard').evaluate("""card=>{
               const a=card.getBoundingClientRect();
@@ -248,8 +261,11 @@ async def main():
             assert await options.evaluate_all('els=>els.every(e=>e.ariaLabel && e.ariaLabel===e.parentElement.title)')
             assert await page.locator('#dataset-menu').evaluate('el=>el.scrollWidth===el.clientWidth')
             await page.keyboard.press('Escape')
-            await page.click('#v-start-main')
+            await page.click('#layouts')
+            await page.click('[data-layout-suggest]')
             await page.wait_for_function('TX.NC>0 && document.querySelector("#v-start").hidden')
+            if await page.is_visible('#layout-menu'):
+                await page.click('#layouts')
             await page.evaluate('TX.select(0)')
             await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
             assert await page.evaluate("""()=>{

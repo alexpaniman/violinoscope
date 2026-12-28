@@ -34,6 +34,11 @@
   X.phaseSvg=function(under,over,chart,tree) {
     const {header,p,theme:T,V,TR,TL,MD,colW,END,xOf,half,n,yOfU,lens,labelY,depth,nodeY,pad}=chart;
     const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE}=tree;
+    // Keep both ways to start a layout reachable by keyboard without adding
+    // a tab stop for every branch of a populated chart.
+    const start=n===1 && !p.durations;
+    const addButton=start ? ' role="button" tabindex="0"' : '';
+    over.setAttribute('role',start ? 'group' : 'img');
     const AX=pad.x, vH=V.y1-V.y0, tlH=TL.y1-TL.y0, sc=p.scale;
     const bare=c=>p.cols[c].root && S.mode==='share';
     // Reserve room for clipped counts at the ends. Grid and labels use
@@ -213,7 +218,8 @@
       } else parts.push(`<circle cx="${n1(x)}" cy="${n1(y)}" r="2" fill="${T.line}"/>`);
       if (more[c]) {
         const px = plusX(c);
-        o.push(`<g class="hit add" data-add="${esc(col.id)}"><title>${esc(`Add spans or reveal hidden children of ${col.label}`)}</title>`
+        o.push(`<g class="hit add" data-add="${esc(col.id)}"${addButton}><title>${esc(`Add spans or reveal hidden children of ${col.label}`)}</title>`
+          + (start ? `<rect x="${n1(px-12)}" y="${n1(y-12)}" width="24" height="24" fill="transparent"/>` : '')
           + `<circle cx="${n1(px)}" cy="${n1(y)}" r="5.5" fill="${T.surface}" stroke="${X.layout.hiddenImpact(col.id)?T.sel:T.line}"/>`
           + `<path d="M${n1(px - 2.6)} ${n1(y)}h5.2M${n1(px)} ${n1(y - 2.6)}v5.2" stroke="${T.muted}" stroke-width="1.4" stroke-linecap="round"/></g>`);
       }
@@ -231,7 +237,7 @@
     // The second tree's +: small and dashed, at the side, clear of the + at the end of the root's line.
     {
       const sx = Math.max(END + SIDE - 12, ...p.cols.map((_, c) => more[c] ? plusX(c) + 20 : xOf(c) + 20)), sy = nodeY(0);
-      o.push(`<g class="hit add" data-add="${X.ROOT2}"><title>Add a projection or drop a name here. Projections measure spans separately and leave phase totals unchanged.</title>`
+      o.push(`<g class="hit add" data-add="${X.ROOT2}"${addButton}><title>Add a projection or drop a name here. Projections measure spans separately and leave phase totals unchanged.</title>`
         + `<rect x="${n1(sx - 10)}" y="${n1(sy - 10)}" width="20" height="20" fill="transparent"/>`
         + `<circle cx="${n1(sx)}" cy="${n1(sy)}" r="5" fill="none" stroke="${T.line}" stroke-dasharray="2 2"/>`
         + `<path d="M${n1(sx - 2.3)} ${n1(sy)}h4.6M${n1(sx)} ${n1(sy - 2.3)}v4.6" stroke="${T.muted}" stroke-width="1.2" stroke-linecap="round"/></g>`);

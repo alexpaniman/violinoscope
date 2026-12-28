@@ -47,7 +47,7 @@ python3 violinoscope.py cpu.perf.txt -o cpu.html
 
 ## Explore a trace
 
-1. Open **Phases**. **Suggest layout** creates an editable preset using prominent phases, peaks in slow units and differences between the two sides. **Choose spans** starts with your own selection. For a trace with only independent work, start with **Choose projections**.
+1. Open **Phases**. Use **+** to pick spans yourself or **Layouts → Suggest layout** to create an editable preset from prominent phases, peaks in slow units and differences between the two sides. For a trace with only independent work, start with **Choose projections**.
 2. Open **+** on a phase to explore its recorded calls. The picker opens on **Flame graph**, with phase colors carried up the stack. Choose paths there or in **Tree** and press **Add**. Each path goes under its nearest selected caller or directly under the phase. Equal names at the same destination share a violin. **In parent** shows recorded time on this path. **In violin** previews the whole phase after subtraction.
 3. Click a dot to follow one unit. Open **Timeline** to inspect its calls in execution order or **Flame graph → Merged** to see repeated paths combined. The time view for sampled CPU profiles is called **Samples**. Double-click a span to zoom. Shift-scroll pans horizontally. Press **F** to fit the view and **?** for shortcuts.
 4. Use the dataset menu to choose which recordings fill the left and right sides. **Flame graph → Compare** colors the difference. Open the duration chart to compare the two sides. Drag across either plot to filter both. Double-click to clear the range.

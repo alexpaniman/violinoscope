@@ -9081,6 +9081,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   X.phaseSvg=function(under,over,chart,tree) {
     const {header,p,theme:T,V,TR,TL,MD,colW,END,xOf,half,n,yOfU,lens,labelY,depth,nodeY,pad}=chart;
     const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE}=tree;
+    // Keep both ways to start a layout reachable by keyboard without adding
+    // a tab stop for every branch of a populated chart.
+    const start=n===1 && !p.durations;
+    const addButton=start ? ' role="button" tabindex="0"' : '';
+    over.setAttribute('role',start ? 'group' : 'img');
     const AX=pad.x, vH=V.y1-V.y0, tlH=TL.y1-TL.y0, sc=p.scale;
     const bare=c=>p.cols[c].root && S.mode==='share';
     // Reserve room for clipped counts at the ends. Grid and labels use
@@ -9260,7 +9265,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       } else parts.push(`<circle cx="${n1(x)}" cy="${n1(y)}" r="2" fill="${T.line}"/>`);
       if (more[c]) {
         const px = plusX(c);
-        o.push(`<g class="hit add" data-add="${esc(col.id)}"><title>${esc(`Add spans or reveal hidden children of ${col.label}`)}</title>`
+        o.push(`<g class="hit add" data-add="${esc(col.id)}"${addButton}><title>${esc(`Add spans or reveal hidden children of ${col.label}`)}</title>`
+          + (start ? `<rect x="${n1(px-12)}" y="${n1(y-12)}" width="24" height="24" fill="transparent"/>` : '')
           + `<circle cx="${n1(px)}" cy="${n1(y)}" r="5.5" fill="${T.surface}" stroke="${X.layout.hiddenImpact(col.id)?T.sel:T.line}"/>`
           + `<path d="M${n1(px - 2.6)} ${n1(y)}h5.2M${n1(px)} ${n1(y - 2.6)}v5.2" stroke="${T.muted}" stroke-width="1.4" stroke-linecap="round"/></g>`);
       }
@@ -9278,7 +9284,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // The second tree's +: small and dashed, at the side, clear of the + at the end of the root's line.
     {
       const sx = Math.max(END + SIDE - 12, ...p.cols.map((_, c) => more[c] ? plusX(c) + 20 : xOf(c) + 20)), sy = nodeY(0);
-      o.push(`<g class="hit add" data-add="${X.ROOT2}"><title>Add a projection or drop a name here. Projections measure spans separately and leave phase totals unchanged.</title>`
+      o.push(`<g class="hit add" data-add="${X.ROOT2}"${addButton}><title>Add a projection or drop a name here. Projections measure spans separately and leave phase totals unchanged.</title>`
         + `<rect x="${n1(sx - 10)}" y="${n1(sy - 10)}" width="20" height="20" fill="transparent"/>`
         + `<circle cx="${n1(sx)}" cy="${n1(sy)}" r="5" fill="none" stroke="${T.line}" stroke-dasharray="2 2"/>`
         + `<path d="M${n1(sx - 2.3)} ${n1(sy)}h4.6M${n1(sx)} ${n1(sy - 2.3)}v4.6" stroke="${T.muted}" stroke-width="1.2" stroke-linecap="round"/></g>`);
@@ -9360,6 +9366,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       e.preventDefault();
     });
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
+    over.addEventListener('keydown', e=>{
+      if (!e.target.matches('[data-add]') || (e.key!=='Enter' && e.key!==' ')) return;
+      e.preventDefault();
+      openPicker(e.target);
+    });
     // The what-if pill waits for the pointer to move to where the violins are now.
     X.on('layout', () => { pendingDots=null; pill.hidden = true; dismissedStart=false; });
     X.on('suggestion', label=>{
@@ -9381,13 +9392,15 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   // ---------------------------------------------------------------------------------------------------------
   // Layout and drawing.
 
-  // A fresh layout otherwise has just the root and two small + controls.
-  // Keep the user's choice of layout explicit, including after Clear.
+  // Only cover the plot when there is something to recover. A fresh or
+  // cleared layout can be edited directly with the tree's + controls.
   function startActions({cols,durations}, plot, header, width, height) {
     const section=$('v-start');
     const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
+    const hiddenRoot=empty && (X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.layout.second && X.ROOT2);
+    const fresh=empty && !filtered && !hiddenRoot && X.layout.hasMainChildren;
     let elsewhere=false;
-    section.hidden=!!durations || dismissedStart || (!empty && !filtered && cols.some(col=>{
+    section.hidden=!!durations || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
       if (col.root) return false;
       // An observed zero is a match even when a ratio has no denominator.
       const observed=X.layout.availability(col.id);
@@ -9412,7 +9425,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       more.textContent=alternative || '';
       more.onclick=other || null;
     }
-    const add=button=>X.picker.openAdd(X.ROOT,button.getBoundingClientRect());
     const setup=()=>X.go('setup');
     const datasets=()=>$('comparison-presets').click();
     if (filtered) {
@@ -9431,17 +9443,14 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     } else if (!empty) {
       show('No matching phases','The visible phases in this layout have no matching spans. Create a new layout from this recording or match span names in Setup.',
         X.layouts.suggestLabel(),X.layouts.suggest,'Review in Setup',setup);
-    } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
+    } else if (hiddenRoot) {
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
-        'Show hidden phases',()=>X.picker.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
+        'Show hidden phases',()=>X.picker.openAdd(hiddenRoot,main.getBoundingClientRect(),'hidden'),
         'Layouts',()=>$('layouts').click());
-    } else if (!X.layout.hasMainChildren) {
+    } else {
       show('Measure separate work','These spans run on separate tracks. Add a projection to measure them alongside the main span.',
         'Choose projections',()=>X.picker.openAdd(X.ROOT2,main.getBoundingClientRect()),
         'Open '+X.timeViewTitle,()=>X.go('timeline','chart'));
-    } else {
-      show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
-        X.layouts.suggestLabel(),X.layouts.suggest,'Choose spans',()=>add(more));
     }
     const available=Math.max(0,height-header-12);
     section.style.maxHeight=available+'px';
@@ -9937,6 +9946,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     return true;
   }
 
+  function openPicker(button) {
+    X.picker.openAdd(button.dataset.add,button.getBoundingClientRect());
+  }
   let press = null;
   function click(e, px, py) {
     // A click can truncate fractional pointer coordinates. In dense clouds
@@ -9960,7 +9972,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       return;
     }
     const add = e.target.closest && e.target.closest('[data-add]');
-    if (add) { X.picker.openAdd(add.dataset.add, add.getBoundingClientRect()); return; }
+    if (add) return openPicker(add);
     const colEl = e.target.closest && e.target.closest('[data-col]');
     const [lx, ly] = toLayer(px, py), hit=colEl ? null : nearestDot(lx, ly);
     const along = colEl ? Number(colEl.dataset.col) : hit ? null : colAt(lx, ly);

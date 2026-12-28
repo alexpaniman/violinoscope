@@ -290,18 +290,19 @@ async def first_actions(browser,folder,errors):
                     '--left','A','--right','B','-o',report],check=True,capture_output=True)
     page=await opened(browser,report.as_uri(),errors)
     await page.evaluate("""()=>{
-      window.holdSuggestion=(selector='#v-start-main')=>{
+      window.holdSuggestion=()=>{
         const {batch}=TX.tasks, schedule=TX.yieldTask;
         TX.tasks.batch=steps=>steps.next();
         TX.yieldTask=()=>new Promise(resolve=>window.releaseSuggestion=resolve);
-        try {document.querySelector(selector).click();}
+        try {document.querySelector('[data-layout-suggest]').click();}
         finally {TX.tasks.batch=batch; TX.yieldTask=schedule;}
       };
     }""")
     initial=await page.evaluate('TX.layouts.current()')
     # Scroll to uncached timings and hold them after the new labels mount.
     # Checking a path while its times load must preserve focus and selection.
-    await page.click('#v-start-more')
+    assert await page.is_hidden('#v-start')
+    await page.locator('#v-over [data-add]').first.click()
     assert await page.locator('#v-add [data-mode]').first.get_attribute('data-mode')=='flame'
     assert await page.locator('#v-add [data-mode=flame]').get_attribute('aria-pressed')=='true'
     await page.click('#v-add [data-mode=spans]')
@@ -364,11 +365,13 @@ async def first_actions(browser,folder,errors):
     assert '…' not in await page.inner_text('#v-add .picker-pair')
     await page.keyboard.press('Escape')
     for action in ('cancel','escape','dataset','edit'):
+        await page.click('#layouts')
         await page.evaluate('holdSuggestion()')
-        assert await page.inner_text('#v-start-main')=='Cancel suggestion'
+        assert await page.inner_text('[data-layout-suggest]')=='Cancel suggestion'
         if action=='cancel':
-            await page.click('#v-start-main')
+            await page.click('[data-layout-suggest]')
         elif action=='escape':
+            await page.click('#layouts')
             await page.keyboard.press('Escape')
         elif action=='dataset':
             await page.evaluate("TX.S.side.B='marker';TX.render()")
@@ -382,16 +385,17 @@ async def first_actions(browser,folder,errors):
         if action=='dataset':
             await page.evaluate("TX.S.side.B='right';TX.render()")
         assert await page.evaluate('TX.layouts.current()')==initial
+        if await page.is_visible('#layout-menu'):
+            await page.click('#layouts')
     await page.click('#layouts')
     await page.focus('[data-layout-suggest]')
-    await page.evaluate("holdSuggestion('[data-layout-suggest]')")
+    await page.evaluate('holdSuggestion()')
     assert await page.locator('[data-layout-suggest]:focus').inner_text()=='Cancel suggestion'
     await page.keyboard.press('Enter')
     await page.evaluate('releaseSuggestion()')
     assert await page.locator('[data-layout-suggest]:focus').inner_text()=='Suggest layout'
     assert await page.locator('[data-layout-load]').count()==1
-    await page.click('#layouts')
-    await page.click('#v-start-main')
+    await page.click('[data-layout-suggest]')
     await page.wait_for_function('!TX.layouts.suggesting')
     names=await page.evaluate('TX.layout.state().main.children.map(n=>n.span)')
     assert names==[f'{side} task {n:04d}' for side in 'AB' for n in range(3)],names

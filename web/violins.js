@@ -63,6 +63,11 @@
       e.preventDefault();
     });
     under = $('v-under'); over = $('v-over'); heat = $('v-heat'); hover = $('v-hover'); pad = $('hitpad');
+    over.addEventListener('keydown', e=>{
+      if (!e.target.matches('[data-add]') || (e.key!=='Enter' && e.key!==' ')) return;
+      e.preventDefault();
+      openPicker(e.target);
+    });
     // The what-if pill waits for the pointer to move to where the violins are now.
     X.on('layout', () => { pendingDots=null; pill.hidden = true; dismissedStart=false; });
     X.on('suggestion', label=>{
@@ -84,13 +89,15 @@
   // ---------------------------------------------------------------------------------------------------------
   // Layout and drawing.
 
-  // A fresh layout otherwise has just the root and two small + controls.
-  // Keep the user's choice of layout explicit, including after Clear.
+  // Only cover the plot when there is something to recover. A fresh or
+  // cleared layout can be edited directly with the tree's + controls.
   function startActions({cols,durations}, plot, header, width, height) {
     const section=$('v-start');
     const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
+    const hiddenRoot=empty && (X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.layout.second && X.ROOT2);
+    const fresh=empty && !filtered && !hiddenRoot && X.layout.hasMainChildren;
     let elsewhere=false;
-    section.hidden=!!durations || dismissedStart || (!empty && !filtered && cols.some(col=>{
+    section.hidden=!!durations || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
       if (col.root) return false;
       // An observed zero is a match even when a ratio has no denominator.
       const observed=X.layout.availability(col.id);
@@ -115,7 +122,6 @@
       more.textContent=alternative || '';
       more.onclick=other || null;
     }
-    const add=button=>X.picker.openAdd(X.ROOT,button.getBoundingClientRect());
     const setup=()=>X.go('setup');
     const datasets=()=>$('comparison-presets').click();
     if (filtered) {
@@ -134,17 +140,14 @@
     } else if (!empty) {
       show('No matching phases','The visible phases in this layout have no matching spans. Create a new layout from this recording or match span names in Setup.',
         X.layouts.suggestLabel(),X.layouts.suggest,'Review in Setup',setup);
-    } else if (X.layout.second || X.layout.configuredChildren(X.ROOT).length) {
+    } else if (hiddenRoot) {
       show('All phases are hidden','Reveal phases in the picker or choose another saved layout.',
-        'Show hidden phases',()=>X.picker.openAdd(X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.ROOT2,main.getBoundingClientRect(),'hidden'),
+        'Show hidden phases',()=>X.picker.openAdd(hiddenRoot,main.getBoundingClientRect(),'hidden'),
         'Layouts',()=>$('layouts').click());
-    } else if (!X.layout.hasMainChildren) {
+    } else {
       show('Measure separate work','These spans run on separate tracks. Add a projection to measure them alongside the main span.',
         'Choose projections',()=>X.picker.openAdd(X.ROOT2,main.getBoundingClientRect()),
         'Open '+X.timeViewTitle,()=>X.go('timeline','chart'));
-    } else {
-      show('Add your first violin','Each violin shows how much time a phase took across recorded calls. Start with the busiest phases or pick spans from the call tree.',
-        X.layouts.suggestLabel(),X.layouts.suggest,'Choose spans',()=>add(more));
     }
     const available=Math.max(0,height-header-12);
     section.style.maxHeight=available+'px';
@@ -640,6 +643,9 @@
     return true;
   }
 
+  function openPicker(button) {
+    X.picker.openAdd(button.dataset.add,button.getBoundingClientRect());
+  }
   let press = null;
   function click(e, px, py) {
     // A click can truncate fractional pointer coordinates. In dense clouds
@@ -663,7 +669,7 @@
       return;
     }
     const add = e.target.closest && e.target.closest('[data-add]');
-    if (add) { X.picker.openAdd(add.dataset.add, add.getBoundingClientRect()); return; }
+    if (add) return openPicker(add);
     const colEl = e.target.closest && e.target.closest('[data-col]');
     const [lx, ly] = toLayer(px, py), hit=colEl ? null : nearestDot(lx, ly);
     const along = colEl ? Number(colEl.dataset.col) : hit ? null : colAt(lx, ly);

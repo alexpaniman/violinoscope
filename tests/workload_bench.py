@@ -253,10 +253,13 @@ async def exercise(page, args, after_edit=None):
                 await page.keyboard.up('Control')
 
     if args.suggest:
-        button = page.locator('#v-start-main')
+        await page.click('#layouts')
+        button = page.locator('[data-layout-suggest]')
         assert await button.is_visible() and await button.inner_text() == 'Suggest layout'
-        await click('suggestLayout', '#v-start-main')
+        await click('suggestLayout', '[data-layout-suggest]')
         assert await page.locator('#v-start').is_hidden()
+        if await page.is_visible('#layout-menu'):
+            await page.click('#layouts')
 
     if args.display_cycles:
         menu = page.locator('#violin-mode')
