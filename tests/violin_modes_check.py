@@ -221,7 +221,10 @@ def total_durations(browser, errors, folder):
     assert page.evaluate('TX.violins.G.p.durations.map(r=>[r.n,r.median,r.p95])') == [
         [20, 10.5, 19], [20, 21, 38], [20, 31.5, 57]]
     assert page.locator('#active-datasets .active-dataset > span:first-of-type').all_text_contents() == list('ABC')
-    assert page.locator('#v-durations tbody th').last.inner_text().strip() == 'Set · C'
+    assert page.locator('#v-durations tbody th').last.inner_text().strip() == 'C'
+    assert page.locator('#v-durations tbody th').last.get_attribute('title') == 'Set · C'
+    assert page.evaluate('TX.violins.G.p.durations.map(r=>r.total)') == [210, 420, 630]
+    assert page.is_hidden('#v-durations [data-speed]')
     page.click('#range-chip')
     assert page.locator('.range-plot').count() == 2 and not page.locator('.band-label').count()
     assert 'Set · C' in page.locator('#range-svg').text_content()

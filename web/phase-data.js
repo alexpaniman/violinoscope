@@ -201,19 +201,19 @@
   const durationCache = new WeakMap();
   function* durationSteps(view) {
     if (durationCache.has(view)) return durationCache.get(view);
-    const rows=[];
-    for (const {id,units} of X.report.groups()) {
-      if (S.side[id]==='off') continue;
+    const rows=[], active=X.report.groups().filter(g=>X.included(g.id));
+    const ratios=yield* X.comparison.durationRatios(active);
+    for (const {id,units} of active) {
       const values=[];
       let total=0, work=0;
       for (const i of units) {
-        const {ms}=data.units[i];
-        if (!S.range || ms>=S.range[0] && ms<=S.range[1]) { values.push(ms); total+=ms; }
+        const unit=data.units[i];
+        if (X.unitVisible(unit)) { values.push(unit.ms); total+=unit.ms; }
         if (!(++work&8191)) yield;
       }
       const n=values.length, mid=Math.floor((n-1)/2);
       const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
-      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,
+      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,total:n ? total : NaN,ratio:ratios.get(id),
         p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
       yield;
     }

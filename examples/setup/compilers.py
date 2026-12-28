@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four recordings of one workload with three different paths to Run rules."""
+"""Synthetic example with four recordings and three paths to Run rules."""
 import argparse
 import json
 from pathlib import Path
@@ -69,6 +69,7 @@ def main():
             path.write_text(''.join(json.dumps(s) + '\n' for s in recording(project)))
             inputs.append(f'{project}={path}')
         subprocess.run([sys.executable, HERE.parents[1] / 'violinoscope.py', *inputs,
+                        '--title', 'Synthetic compiler example · Setup and violin modes',
                         '--unit', 'Compile query', '--label-attr', 'query.name', '--timeline', 'unit',
                         '--group-by', 'dataset', '--left', 'Main,Next', '--right', 'Lab,Fork',
                         '--layout', HERE / 'compilers.layout.json', '-o', args.output], check=True)

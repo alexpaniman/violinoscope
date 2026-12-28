@@ -161,10 +161,16 @@
     box.style.left=left+'px';
     box.style.top=plot.y0+'px';
     box.style.maxHeight=(plot.y1-plot.y0)+'px';
-    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95})=>{
+    const compare=rows.some(row=>row.ratio);
+    box.querySelector('[data-speed]').hidden=!compare;
+    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95,total,ratio})=>{
       const mark=X.glyph(S.side[id],X.T[X.violinDisplay.colorKey(id)],X.report.roles[S.side[id]]);
-      const times=[median,mean,p95].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
-      return '<tr><th scope="row">'+mark+esc(X.groupName(id))+'</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
+      const times=[median,mean,p95,total].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
+      if (compare) times.push(ratio ?
+        '<td title="Left / this time · mean of query means · '+X.comparison.basis(ratio)+'">'+X.comparison.speed(ratio)+'</td>' :
+        '<td>'+(S.side[id]==='left'?'—':'N/A')+'</td>');
+      return '<tr><th scope="row" title="'+esc(X.groupName(id))+'">'+mark+esc(X.report.shortName(id))+
+        '</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
     }).join('');
   }
 
@@ -193,7 +199,7 @@
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
     const withTable=p.durations && W>=880;
-    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,780) : W-RIGHT)-AX) :
+    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,W-560,780) : W-RIGHT)-AX) :
       clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
     const END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + (p.durations ? 0 : SIDE) + RIGHT);

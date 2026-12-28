@@ -1005,7 +1005,8 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       <div id="v-durations" hidden>
         <table aria-label="Duration by dataset">
           <thead><tr><th>Dataset</th><th>Count</th><th>Median</th><th>Mean</th>
-            <th title="95th percentile, nearest rank">p95</th></tr></thead>
+            <th title="95th percentile, nearest rank">p95</th><th>Total</th>
+            <th data-speed title="Left time divided by this time over matched queries">Speedup</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -2681,19 +2682,19 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const durationCache = new WeakMap();
   function* durationSteps(view) {
     if (durationCache.has(view)) return durationCache.get(view);
-    const rows=[];
-    for (const {id,units} of X.report.groups()) {
-      if (S.side[id]==='off') continue;
+    const rows=[], active=X.report.groups().filter(g=>X.included(g.id));
+    const ratios=yield* X.comparison.durationRatios(active);
+    for (const {id,units} of active) {
       const values=[];
       let total=0, work=0;
       for (const i of units) {
-        const {ms}=data.units[i];
-        if (!S.range || ms>=S.range[0] && ms<=S.range[1]) { values.push(ms); total+=ms; }
+        const unit=data.units[i];
+        if (X.unitVisible(unit)) { values.push(unit.ms); total+=unit.ms; }
         if (!(++work&8191)) yield;
       }
       const n=values.length, mid=Math.floor((n-1)/2);
       const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
-      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,
+      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,total:n ? total : NaN,ratio:ratios.get(id),
         p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
       yield;
     }
@@ -9464,10 +9465,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     box.style.left=left+'px';
     box.style.top=plot.y0+'px';
     box.style.maxHeight=(plot.y1-plot.y0)+'px';
-    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95})=>{
+    const compare=rows.some(row=>row.ratio);
+    box.querySelector('[data-speed]').hidden=!compare;
+    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95,total,ratio})=>{
       const mark=X.glyph(S.side[id],X.T[X.violinDisplay.colorKey(id)],X.report.roles[S.side[id]]);
-      const times=[median,mean,p95].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
-      return '<tr><th scope="row">'+mark+esc(X.groupName(id))+'</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
+      const times=[median,mean,p95,total].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
+      if (compare) times.push(ratio ?
+        '<td title="Left / this time · mean of query means · '+X.comparison.basis(ratio)+'">'+X.comparison.speed(ratio)+'</td>' :
+        '<td>'+(S.side[id]==='left'?'—':'N/A')+'</td>');
+      return '<tr><th scope="row" title="'+esc(X.groupName(id))+'">'+mark+esc(X.report.shortName(id))+
+        '</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
     }).join('');
   }
 
@@ -9496,7 +9503,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
     const withTable=p.durations && W>=880;
-    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,780) : W-RIGHT)-AX) :
+    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,W-560,780) : W-RIGHT)-AX) :
       clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
     const END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + (p.durations ? 0 : SIDE) + RIGHT);
@@ -17280,6 +17287,40 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return {left, right, independent, count:a.count, leftCount:a.leftCount, rightCount:a.rightCount,
       delta:comparable ? right-left : NaN, speed:comparable && (right > 0 || left > 0) ? left/right : NaN};
   }
+  // The duration summary covers the whole visible distribution, even when
+  // one dot is selected. Compare a single left recording with each other
+  // recording on shared keys. A repeat contributes to its query's mean.
+  function* durationRatios(groups) {
+    const ratios=new Map(), left=groups.filter(g=>S.side[g.id]==='left');
+    if (left.length!==1 || groups.length<2) return ratios;
+    let work=0;
+    function* means(units) {
+      const sums=new Map(), repeats=new Map();
+      for (const i of units) {
+        if (!(++work&8191)) yield;
+        const key=keys[i], unit=X.data.units[i];
+        if (key===null || !X.unitVisible(unit)) continue;
+        if (sums.has(key)) repeats.set(key,(repeats.get(key) || 1)+1);
+        sums.set(key,(sums.get(key) || 0)+unit.ms);
+      }
+      for (const [key,n] of repeats) {
+        if (!(++work&8191)) yield;
+        sums.set(key,sums.get(key)/n);
+      }
+      return sums;
+    }
+    const reference=yield* means(left[0].units);
+    if (!reference.size) return ratios;
+    for (const group of groups) if (group!==left[0]) {
+      const stats=accumulator(), times=yield* means(group.units);
+      for (const [key,ms] of times) {
+        if (!(++work&8191)) yield;
+        record(stats,reference.get(key),ms);
+      }
+      if (stats.count) ratios.set(group.id,result(stats));
+    }
+    return ratios;
+  }
   function phase(id) {
     const cohort=selection();
     if (phaseCache.has(id)) return phaseCache.get(id);
@@ -17462,7 +17503,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return pathCache={nodes,roots:[...tracks.values()]};
   }
   X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
-    phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
+    phase, basis, phaseTip, format, speed, byQuery, align, durationRatios, queryKey:i => keys[i]};
 })();
 </script>
 <script data-v="phase-table">

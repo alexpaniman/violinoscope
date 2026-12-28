@@ -60,6 +60,40 @@
     return {left, right, independent, count:a.count, leftCount:a.leftCount, rightCount:a.rightCount,
       delta:comparable ? right-left : NaN, speed:comparable && (right > 0 || left > 0) ? left/right : NaN};
   }
+  // The duration summary covers the whole visible distribution, even when
+  // one dot is selected. Compare a single left recording with each other
+  // recording on shared keys. A repeat contributes to its query's mean.
+  function* durationRatios(groups) {
+    const ratios=new Map(), left=groups.filter(g=>S.side[g.id]==='left');
+    if (left.length!==1 || groups.length<2) return ratios;
+    let work=0;
+    function* means(units) {
+      const sums=new Map(), repeats=new Map();
+      for (const i of units) {
+        if (!(++work&8191)) yield;
+        const key=keys[i], unit=X.data.units[i];
+        if (key===null || !X.unitVisible(unit)) continue;
+        if (sums.has(key)) repeats.set(key,(repeats.get(key) || 1)+1);
+        sums.set(key,(sums.get(key) || 0)+unit.ms);
+      }
+      for (const [key,n] of repeats) {
+        if (!(++work&8191)) yield;
+        sums.set(key,sums.get(key)/n);
+      }
+      return sums;
+    }
+    const reference=yield* means(left[0].units);
+    if (!reference.size) return ratios;
+    for (const group of groups) if (group!==left[0]) {
+      const stats=accumulator(), times=yield* means(group.units);
+      for (const [key,ms] of times) {
+        if (!(++work&8191)) yield;
+        record(stats,reference.get(key),ms);
+      }
+      if (stats.count) ratios.set(group.id,result(stats));
+    }
+    return ratios;
+  }
   function phase(id) {
     const cohort=selection();
     if (phaseCache.has(id)) return phaseCache.get(id);
@@ -242,5 +276,5 @@
     return pathCache={nodes,roots:[...tracks.values()]};
   }
   X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
-    phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
+    phase, basis, phaseTip, format, speed, byQuery, align, durationRatios, queryKey:i => keys[i]};
 })();

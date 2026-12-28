@@ -89,7 +89,7 @@ The duration chart uses all active units before the range filter. Each histogram
 
 Drag the chart’s lower left corner to give the breakdown more space.
 
-When a recording contains only unit spans, use **Time** to compare total durations. The violin uses the available width. On wide screens a table beside it shows each active dataset’s count, median, mean and nearest-rank p95 after filtering. The duration chart shows just the histograms when there are no child phases.
+When a recording contains only unit spans, use **Time** to compare total durations. The violin uses the available width. On wide screens a table beside it shows each active dataset’s count, median, mean, nearest-rank p95 and total after filtering. When exactly one dataset fills the left side, **Speedup** compares its time with each other dataset on shared query keys. Repeated observations of one query are averaged first. Hover over the ratio for the matched count. Filtering can leave different sets of queries in the two totals. The duration chart shows just the histograms when there are no child phases.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
 stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
 save a PNG.
@@ -155,7 +155,7 @@ Every row is one path from the unit to a call. Each column represents a recordin
 
 Setup uses all input recordings, including those hidden in a chart. Changing sides, dataset presets or the duration range leaves this tree and its edits alone. Groups produced from one input share a column. With more than six inputs, identical trees share a heading such as **Main +2**. Click that heading to edit the recordings individually.
 
-### Try four query compilers
+### Try four synthetic compiler recordings
 
 The [compiler example](../examples/setup/compilers.py) runs the same 64 synthetic queries in Main, Next, Lab and Fork. Each compiler runs the same three rules, but the instrumentation puts **Run rules** in three different places.
 
