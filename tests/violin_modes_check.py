@@ -215,16 +215,17 @@ def total_durations(browser, errors, folder):
     page.on('pageerror', lambda e: errors.append(e.stack))
     page.set_default_timeout(10000)
     page.goto(report.as_uri())
-    page.wait_for_selector('#v-durations')
+    page.wait_for_function('window.TX?.violins?.G?.pts?.[0]?.x.length')
     assert page.is_hidden('#v-start')
-    assert page.evaluate('TX.violins.G.colW > 400 && TX.violins.G.TL.y1===TX.violins.G.TL.y0')
-    assert page.evaluate('TX.violins.G.p.durations.map(r=>[r.n,r.median,r.p95])') == [
-        [20, 10.5, 19], [20, 21, 38], [20, 31.5, 57]]
+    assert not page.locator('#violins table').count()
+    assert page.locator('#v-over [data-col="0"]').is_visible()
+    assert page.evaluate('TX.violins.G.TL.y1 > TX.violins.G.TL.y0')
     assert page.locator('#active-datasets .active-dataset > span:first-of-type').all_text_contents() == list('ABC')
-    assert page.locator('#v-durations tbody th').last.inner_text().strip() == 'C'
-    assert page.locator('#v-durations tbody th').last.get_attribute('title') == 'Set · C'
-    assert page.evaluate('TX.violins.G.p.durations.map(r=>r.total)') == [210, 420, 630]
-    assert page.is_hidden('#v-durations [data-speed]')
+    page.click('[data-phase-view=table]')
+    cells = page.locator('#phase-overview tbody td.phase-group')
+    cells.first.wait_for()
+    assert [s.strip() for s in cells.all_text_contents()] == ['10.5 ms', '21 ms', '31.5 ms']
+    page.click('[data-phase-view=violins]')
     page.click('#range-chip')
     assert page.locator('.range-plot').count() == 2 and not page.locator('.band-label').count()
     assert 'Set · C' in page.locator('#range-svg').text_content()
@@ -232,12 +233,13 @@ def total_durations(browser, errors, folder):
     assert page.locator('.range-plot').count() == 1
     page.click('#range-chip')
     page.evaluate('TX.setRange([1,4])')
-    page.wait_for_function('TX.violins.G.p.durations[0].n===4')
-    assert page.evaluate('TX.violins.G.p.durations.map(r=>r.n)') == [4, 2, 1]
+    page.wait_for_function('TX.violins.G.p.view.left.length===4')
+    assert page.locator('#active-datasets .n').all_text_contents() == ['4', '2', '1']
     page.set_viewport_size(dict(width=375, height=720))
     page.wait_for_function('TX.violins.G.W===375')
-    assert page.is_hidden('#v-durations') and page.is_hidden('#v-start')
-    assert page.evaluate('TX.violins.G.colW>230 && document.documentElement.scrollWidth<=innerWidth')
+    assert page.is_hidden('#v-start')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    assert page.locator('#v-over [data-col="0"]').is_visible()
     page.click('#range-chip')
     assert 'NaN' not in page.locator('#range-svg').inner_html()
     page.close()

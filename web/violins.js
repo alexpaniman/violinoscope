@@ -91,13 +91,14 @@
 
   // Only cover the plot when there is something to recover. A fresh or
   // cleared layout can be edited directly with the tree's + controls.
-  function startActions({cols,durations}, plot, header, width, height) {
+  function startActions(cols, plot, header, width, height) {
     const section=$('v-start');
     const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
     const hiddenRoot=empty && (X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.layout.second && X.ROOT2);
     const fresh=empty && !filtered && !hiddenRoot && X.layout.hasMainChildren;
+    const timeOnly=!filtered && S.mode==='ms' && X.layout.pathCount===1 && !Object.keys(X.alignment.spec).length;
     let elsewhere=false;
-    section.hidden=!!durations || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
+    section.hidden=timeOnly || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
       if (col.root) return false;
       // An observed zero is a match even when a ratio has no denominator.
       const observed=X.layout.availability(col.id);
@@ -154,26 +155,6 @@
     section.style.top=(alone ? header+(height-header)*.5 : (plot.y0+plot.y1)*.5)+'px';
   }
 
-  function durationTable(rows, left, plot) {
-    const box=$('v-durations');
-    box.hidden=!rows || !left;
-    if (box.hidden) return;
-    box.style.left=left+'px';
-    box.style.top=plot.y0+'px';
-    box.style.maxHeight=(plot.y1-plot.y0)+'px';
-    const compare=rows.some(row=>row.ratio);
-    box.querySelector('[data-speed]').hidden=!compare;
-    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95,total,ratio})=>{
-      const mark=X.glyph(S.side[id],X.T[X.violinDisplay.colorKey(id)],X.report.roles[S.side[id]]);
-      const times=[median,mean,p95,total].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
-      if (compare) times.push(ratio ?
-        '<td title="Left / this time · mean of query means · '+X.comparison.basis(ratio)+'">'+X.comparison.speed(ratio)+'</td>' :
-        '<td>'+(S.side[id]==='left'?'—':'N/A')+'</td>');
-      return '<tr><th scope="row" title="'+esc(X.groupName(id))+'">'+mark+esc(X.report.shortName(id))+
-        '</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
-    }).join('');
-  }
-
   function render(opts) {
     if (X.viewLoader.busy) {
       if (!root.inert) placePills();
@@ -198,11 +179,9 @@
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const withTable=p.durations && W>=880;
-    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,W-560,780) : W-RIGHT)-AX) :
-      clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
     const END = AX + (n + gap) * colW;
-    contentWidth = Math.max(W, END + (p.durations ? 0 : SIDE) + RIGHT);
+    contentWidth = Math.max(W, END + SIDE + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
@@ -225,19 +204,18 @@
     // delete controls, clear of the last row of triangles. A deeper tree packs its levels closer and takes more room, so
     // the names below it keep theirs.
     const compact=H-TOP<440;
-    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=p.durations ? 18 : NODE0+maxD*ROW+(compact ? 36 : 48);
+    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
     const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
     const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
-    const treeH = p.durations ? 30 : labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
+    const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
     const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
-    const tlH=p.durations ? 0 : clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
+    const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
-    startActions(p,V,header,W,H);
-    durationTable(p.durations,withTable && END+28,V);
+    startActions(p.cols,V,header,W,H);
     clampZoom(W,H,header);
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);

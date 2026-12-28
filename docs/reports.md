@@ -89,7 +89,7 @@ The duration chart uses all active units before the range filter. Each histogram
 
 Drag the chart’s lower left corner to give the breakdown more space.
 
-When a recording contains only unit spans, use **Time** to compare total durations. The violin uses the available width. On wide screens a table beside it shows each active dataset’s count, median, mean, nearest-rank p95 and total after filtering. When exactly one dataset fills the left side, **Speedup** compares its time with each other dataset on shared query keys. Repeated observations of one query are averaged first. Hover over the ratio for the matched count. Filtering can leave different sets of queries in the two totals. The duration chart shows just the histograms when there are no child phases.
+For recordings with only unit spans, use **Time** to compare durations. Each observation appears in the root violin. The range control shows histograms. Use **Phases → Table** to compare the active datasets and hover over **Speedup** to check how many queries matched.
 The viewer can then show more labels. If only some children of a phase fit, its remaining time
 stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
 save a PNG.

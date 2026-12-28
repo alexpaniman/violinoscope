@@ -89,14 +89,6 @@ canvas.layer { transform-origin:0 0; }
 #v-over [data-col] { cursor: pointer; }
 .hitpad { position: absolute; left: 0; top: 0; contain: strict; }
 .hitpad.on-dot { cursor: pointer; }
-#v-durations { position:absolute; right:22px; overflow:auto; max-width:710px; margin-inline:auto; }
-#v-durations table { width:100%; border-collapse:collapse; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; }
-#v-durations :is(th,td) { padding:9px 7px; white-space:nowrap; border-bottom:1px solid var(--line); }
-#v-durations th { font-weight:500; text-align:right; }
-#v-durations thead th { position:sticky; top:0; color:var(--muted); background:var(--bg); }
-#v-durations th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; }
-#v-durations th svg { margin-right:5px; vertical-align:-1px; }
-#violins.zoomed #v-durations { display:none; }
 #v-start { position:absolute; left:min(204px,44%); right:14px; max-width:342px; margin:auto; transform:translateY(-50%);
   background:var(--bg); box-shadow:0 0 0 10px var(--bg); padding:3px; overflow:auto; }
 #v-start[data-missing] { left:82px; }

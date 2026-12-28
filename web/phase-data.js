@@ -196,31 +196,6 @@
   }
   X.phaseStats = {samples, summarize, format, groups};
 
-  // With only unit spans the useful comparison is between recordings.
-  // Keep the summary independent of how their curves are combined.
-  const durationCache = new WeakMap();
-  function* durationSteps(view) {
-    if (durationCache.has(view)) return durationCache.get(view);
-    const rows=[], active=X.report.groups().filter(g=>X.included(g.id));
-    const ratios=yield* X.comparison.durationRatios(active);
-    for (const {id,units} of active) {
-      const values=[];
-      let total=0, work=0;
-      for (const i of units) {
-        const unit=data.units[i];
-        if (X.unitVisible(unit)) { values.push(unit.ms); total+=unit.ms; }
-        if (!(++work&8191)) yield;
-      }
-      const n=values.length, mid=Math.floor((n-1)/2);
-      const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
-      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,total:n ? total : NaN,ratio:ratios.get(id),
-        p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
-      yield;
-    }
-    durationCache.set(view,rows);
-    return rows;
-  }
-
   // The "When it runs" strips depend on intervals and the units in view,
   // independently of the distribution scale, measure or scenario.
   const occCache = new Map();
@@ -299,8 +274,6 @@
       outlines.push({id, columns});
     }
     const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
-    if (mode==='ms' && cols.length===1 && X.layout.pathCount===1 && view.units.length &&
-        !Object.keys(X.alignment.spec).length) P.durations=yield* durationSteps(view);
     if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
     P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));

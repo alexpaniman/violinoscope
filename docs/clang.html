@@ -94,14 +94,6 @@ canvas.layer { transform-origin:0 0; }
 #v-over [data-col] { cursor: pointer; }
 .hitpad { position: absolute; left: 0; top: 0; contain: strict; }
 .hitpad.on-dot { cursor: pointer; }
-#v-durations { position:absolute; right:22px; overflow:auto; max-width:710px; margin-inline:auto; }
-#v-durations table { width:100%; border-collapse:collapse; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; }
-#v-durations :is(th,td) { padding:9px 7px; white-space:nowrap; border-bottom:1px solid var(--line); }
-#v-durations th { font-weight:500; text-align:right; }
-#v-durations thead th { position:sticky; top:0; color:var(--muted); background:var(--bg); }
-#v-durations th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; }
-#v-durations th svg { margin-right:5px; vertical-align:-1px; }
-#violins.zoomed #v-durations { display:none; }
 #v-start { position:absolute; left:min(204px,44%); right:14px; max-width:342px; margin:auto; transform:translateY(-50%);
   background:var(--bg); box-shadow:0 0 0 10px var(--bg); padding:3px; overflow:auto; }
 #v-start[data-missing] { left:82px; }
@@ -1002,14 +994,6 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       <div class="hitpad" id="hitpad"></div>
       <div id="v-scroll" role="region" aria-label="Scroll phases horizontally" tabindex="0" hidden><div></div></div>
       <div id="v-scroll-y" role="region" aria-label="Scroll phases vertically" tabindex="0" hidden><div></div></div>
-      <div id="v-durations" hidden>
-        <table aria-label="Duration by dataset">
-          <thead><tr><th>Dataset</th><th>Count</th><th>Median</th><th>Mean</th>
-            <th title="95th percentile, nearest rank">p95</th><th>Total</th>
-            <th data-speed title="Left time divided by this time over matched queries">Speedup</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
       <section id="v-start" aria-labelledby="v-start-heading" hidden>
         <button type="button" class="quiet-btn" id="v-start-close" aria-label="Show chart" title="Show chart"><i data-icon="x"></i></button>
         <h2 id="v-start-heading"></h2>
@@ -2677,31 +2661,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   }
   X.phaseStats = {samples, summarize, format, groups};
 
-  // With only unit spans the useful comparison is between recordings.
-  // Keep the summary independent of how their curves are combined.
-  const durationCache = new WeakMap();
-  function* durationSteps(view) {
-    if (durationCache.has(view)) return durationCache.get(view);
-    const rows=[], active=X.report.groups().filter(g=>X.included(g.id));
-    const ratios=yield* X.comparison.durationRatios(active);
-    for (const {id,units} of active) {
-      const values=[];
-      let total=0, work=0;
-      for (const i of units) {
-        const unit=data.units[i];
-        if (X.unitVisible(unit)) { values.push(unit.ms); total+=unit.ms; }
-        if (!(++work&8191)) yield;
-      }
-      const n=values.length, mid=Math.floor((n-1)/2);
-      const ordered=yield* X.rows.orderedSteps(values,(a,b)=>a-b,mid,mid+2);
-      rows.push({id,n,median:R.quantile(ordered,.5),mean:total/n,total:n ? total : NaN,ratio:ratios.get(id),
-        p95:n ? ordered.at(Math.ceil(.95*n)-1) : NaN});
-      yield;
-    }
-    durationCache.set(view,rows);
-    return rows;
-  }
-
   // The "When it runs" strips depend on intervals and the units in view,
   // independently of the distribution scale, measure or scenario.
   const occCache = new Map();
@@ -2780,8 +2739,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       outlines.push({id, columns});
     }
     const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
-    if (mode==='ms' && cols.length===1 && X.layout.pathCount===1 && view.units.length &&
-        !Object.keys(X.alignment.spec).length) P.durations=yield* durationSteps(view);
     if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
     P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));
@@ -9084,7 +9041,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE}=tree;
     // Keep both ways to start a layout reachable by keyboard without adding
     // a tab stop for every branch of a populated chart.
-    const start=n===1 && !p.durations;
+    const start=n===1;
     const addButton=start ? ' role="button" tabindex="0"' : '';
     over.setAttribute('role',start ? 'group' : 'img');
     const AX=pad.x, vH=V.y1-V.y0, tlH=TL.y1-TL.y0, sc=p.scale;
@@ -9219,17 +9176,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
-    function finish(deg,plusX) {
-      under.innerHTML = u.join('');
-      over.innerHTML = o.join('')+'<g></g>';
-      const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
-      return {bands,controls,ends,plusX,deg,...columns};
-    }
-    if (p.durations) {
-      const name=X.fitText(p.cols[0].label,SIZE,500,colW-12);
-      details[0]+=txt(xOf(0),TR.y0+labelY,name,{anchor:'middle',base:'central',fill:T.ink,weight:500,size:SIZE});
-      return finish(0);
-    }
     let lines = '';
     // The + comes after everything under the column, where what it adds usually goes.
     const plusAt = (c) => xOf(ends[c]) + colW / 2;
@@ -9297,7 +9243,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       o.push(txt(AX - 10, clamp(TL.y0 + v * (TL.y1 - TL.y0), TL.y0 + 6, TL.y1 - 6), label, { anchor: 'end', base: 'central', fill: T.muted, tabular: true }));
     });
 
-    return finish(deg,plusX);
+    under.innerHTML = u.join('');
+    over.innerHTML = o.join('')+'<g></g>';
+    const columns=columnWindow(under.lastElementChild,over.lastElementChild,curves,details,p.cols);
+    return {bands,controls,ends,plusX,deg,...columns};
   };
 })();
 </script>
@@ -9395,13 +9344,14 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // Only cover the plot when there is something to recover. A fresh or
   // cleared layout can be edited directly with the tree's + controls.
-  function startActions({cols,durations}, plot, header, width, height) {
+  function startActions(cols, plot, header, width, height) {
     const section=$('v-start');
     const units=X.allInView(), empty=cols.length===1, filtered=!units.length;
     const hiddenRoot=empty && (X.layout.configuredChildren(X.ROOT).length ? X.ROOT : X.layout.second && X.ROOT2);
     const fresh=empty && !filtered && !hiddenRoot && X.layout.hasMainChildren;
+    const timeOnly=!filtered && S.mode==='ms' && X.layout.pathCount===1 && !Object.keys(X.alignment.spec).length;
     let elsewhere=false;
-    section.hidden=!!durations || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
+    section.hidden=timeOnly || dismissedStart || fresh || (!empty && !filtered && cols.some(col=>{
       if (col.root) return false;
       // An observed zero is a match even when a ratio has no denominator.
       const observed=X.layout.availability(col.id);
@@ -9458,26 +9408,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     section.style.top=(alone ? header+(height-header)*.5 : (plot.y0+plot.y1)*.5)+'px';
   }
 
-  function durationTable(rows, left, plot) {
-    const box=$('v-durations');
-    box.hidden=!rows || !left;
-    if (box.hidden) return;
-    box.style.left=left+'px';
-    box.style.top=plot.y0+'px';
-    box.style.maxHeight=(plot.y1-plot.y0)+'px';
-    const compare=rows.some(row=>row.ratio);
-    box.querySelector('[data-speed]').hidden=!compare;
-    box.querySelector('tbody').innerHTML=rows.map(({id,n,median,mean,p95,total,ratio})=>{
-      const mark=X.glyph(S.side[id],X.T[X.violinDisplay.colorKey(id)],X.report.roles[S.side[id]]);
-      const times=[median,mean,p95,total].map(v=>'<td>'+X.phaseStats.format(v,'ms')+'</td>');
-      if (compare) times.push(ratio ?
-        '<td title="Left / this time · mean of query means · '+X.comparison.basis(ratio)+'">'+X.comparison.speed(ratio)+'</td>' :
-        '<td>'+(S.side[id]==='left'?'—':'N/A')+'</td>');
-      return '<tr><th scope="row" title="'+esc(X.groupName(id))+'">'+mark+esc(X.report.shortName(id))+
-        '</th><td>'+X.fmtInt(n)+'</td>'+times.join('')+'</tr>';
-    }).join('');
-  }
-
   function render(opts) {
     if (X.viewLoader.busy) {
       if (!root.inert) placePills();
@@ -9502,11 +9432,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const withTable=p.durations && W>=880;
-    const colW = p.durations ? Math.max(MIN_COL,(withTable ? Math.min(W*.5,W-560,780) : W-RIGHT)-AX) :
-      clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
     const END = AX + (n + gap) * colW;
-    contentWidth = Math.max(W, END + (p.durations ? 0 : SIDE) + RIGHT);
+    contentWidth = Math.max(W, END + SIDE + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
     // The unit's own span is the root the columns branch from; in Share it is 100% everywhere, so it shows only its
     // median time.
@@ -9529,19 +9457,18 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // delete controls, clear of the last row of triangles. A deeper tree packs its levels closer and takes more room, so
     // the names below it keep theirs.
     const compact=H-TOP<440;
-    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=p.durations ? 18 : NODE0+maxD*ROW+(compact ? 36 : 48);
+    const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
     const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
     const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
-    const treeH = p.durations ? 30 : labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
+    const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
 
     const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
-    const tlH=p.durations ? 0 : clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
+    const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
     const V = { y0: TOP, y1: TOP + vH }, MD = { y0: V.y1, y1: V.y1 + MED };
-    startActions(p,V,header,W,H);
-    durationTable(p.durations,withTable && END+28,V);
+    startActions(p.cols,V,header,W,H);
     clampZoom(W,H,header);
     const TR = { y0: MD.y1, y1: MD.y1 + treeH }, TL = { y0: TR.y1 + HEAD, y1: TR.y1 + HEAD + tlH };
     const sc = p.scale, yOfU = (u) => V.y1 - (u - sc.lo) / (sc.hi - sc.lo) * (V.y1 - V.y0);
@@ -17287,40 +17214,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return {left, right, independent, count:a.count, leftCount:a.leftCount, rightCount:a.rightCount,
       delta:comparable ? right-left : NaN, speed:comparable && (right > 0 || left > 0) ? left/right : NaN};
   }
-  // The duration summary covers the whole visible distribution, even when
-  // one dot is selected. Compare a single left recording with each other
-  // recording on shared keys. A repeat contributes to its query's mean.
-  function* durationRatios(groups) {
-    const ratios=new Map(), left=groups.filter(g=>S.side[g.id]==='left');
-    if (left.length!==1 || groups.length<2) return ratios;
-    let work=0;
-    function* means(units) {
-      const sums=new Map(), repeats=new Map();
-      for (const i of units) {
-        if (!(++work&8191)) yield;
-        const key=keys[i], unit=X.data.units[i];
-        if (key===null || !X.unitVisible(unit)) continue;
-        if (sums.has(key)) repeats.set(key,(repeats.get(key) || 1)+1);
-        sums.set(key,(sums.get(key) || 0)+unit.ms);
-      }
-      for (const [key,n] of repeats) {
-        if (!(++work&8191)) yield;
-        sums.set(key,sums.get(key)/n);
-      }
-      return sums;
-    }
-    const reference=yield* means(left[0].units);
-    if (!reference.size) return ratios;
-    for (const group of groups) if (group!==left[0]) {
-      const stats=accumulator(), times=yield* means(group.units);
-      for (const [key,ms] of times) {
-        if (!(++work&8191)) yield;
-        record(stats,reference.get(key),ms);
-      }
-      if (stats.count) ratios.set(group.id,result(stats));
-    }
-    return ratios;
-  }
   function phase(id) {
     const cohort=selection();
     if (phaseCache.has(id)) return phaseCache.get(id);
@@ -17503,7 +17396,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return pathCache={nodes,roots:[...tracks.values()]};
   }
   X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
-    phase, basis, phaseTip, format, speed, byQuery, align, durationRatios, queryKey:i => keys[i]};
+    phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
 })();
 </script>
 <script data-v="phase-table">
