@@ -33,7 +33,7 @@
 
   X.phaseSvg=function(under,over,chart,tree) {
     const {header,p,theme:T,V,TR,TL,MD,colW,END,xOf,half,n,yOfU,lens,labelY,depth,nodeY,pad}=chart;
-    const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE}=tree;
+    const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE,GROUP_MARK}=tree;
     // Keep both ways to start a layout reachable by keyboard without adding
     // a tab stop for every branch of a populated chart.
     const start=n===1;
@@ -218,7 +218,7 @@
       // Picked to merge, on a tint.
       parts.push(`<g class="hit" data-col="${c}" transform="translate(${n1(x + 3)} ${n1(TR.y0 + labelY)}) rotate(${deg})">`
         + `<rect x="${n1(-lens[c] - 4)}" y="-3" width="${n1(lens[c] + 8)}" height="${n1(SIZE + 6)}" rx="4" fill="${picked ? T.sel : 'transparent'}" fill-opacity="${picked ? 0.22 : 0}"${picked ? ` stroke="${T.sel}"` : ''}/>`
-        + (col.merged ? `<g transform="translate(${n1(-lens[c]-17)} 1)" opacity=".7"><title>Group</title><path d="M1 1h3v3H1zM1 8h3v3H1zM9 4.5h3v3H9zM4 2.5h2v7H4M6 6h3" fill="none" stroke="${T.muted}" stroke-width="1.1"/></g>` : '')
+        + (col.merged ? `<g transform="translate(${n1(-lens[c]-GROUP_MARK)} 1)" opacity=".7"><title>Group</title><path d="M1 1h3v3H1zM1 8h3v3H1zM9 4.5h3v3H9zM4 2.5h2v7H4M6 6h3" fill="none" stroke="${T.muted}" stroke-width="1.1"/></g>` : '')
         + `<text class="transfer-direction" x="6" y="10" fill="${T.sel}" aria-hidden="true"></text><text text-anchor="end" dominant-baseline="hanging" font-family="${X.SANS}" font-size="${SIZE}" fill="${T.ink}">${esc(labels[c])}`
         + `${counts[c] ? `<tspan dx="4" dy="${n1((SIZE - COUNT) * 0.8)}" font-size="${COUNT}" fill="${T.muted}">${counts[c]}</tspan>` : ''}</text></g>`);
       details[c]=parts.join('');

@@ -205,10 +205,18 @@
     // the names below it keep theirs.
     const compact=H-TOP<440;
     const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
-    const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
-    const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
+    // Let long names use spare height. The first columns may hit the left
+    // edge before the bottom, including the mark in front of a group.
+    const GROUP_MARK = 17, sin = Math.sin(ANGLE), cos = Math.cos(ANGLE);
+    const maxLength = clamp((H - TOP - labelY) * .21, 40, 136) / sin;
+    const groupMark = c => counts[c] ? GROUP_MARK : 0;
+    const labels = p.cols.map((col, c) => {
+      const room = Math.min(maxLength, (xOf(c) - 8) / cos);
+      return X.fitText(col.label, SIZE, 400, room - groupMark(c) - countW[c]);
+    });
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
-    const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
+    const longest = lens.reduce((max, len, c) => Math.max(max, len + groupMark(c)), 0);
+    const treeH = labelY + longest * sin + SIZE * cos + 8;
 
     const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
@@ -250,8 +258,8 @@
     const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     const chart={W,H,header,p,theme:T,linear:S.linear,n,two,colW,xOf,nodeY,depth,V,TR,TL,MD,
       yOfU,half,labelY,lens,END,layoutVersion:X.layout.version,pts:reuse ? G.pts : [],
-      labelWidth:Math.max(...lens)+24,pad:{x:AX,y:V.y0-6,w:END-AX,h:vH+12}};
-    const layers=X.phaseSvg(under,over,chart,{open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE});
+      labelWidth:longest+8,pad:{x:AX,y:V.y0-6,w:END-AX,h:vH+12}};
+    const layers=X.phaseSvg(under,over,chart,{open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE,GROUP_MARK});
     G={...chart,...layers};
     if (!reuse) {
       const job=pendingDots=drawDots();

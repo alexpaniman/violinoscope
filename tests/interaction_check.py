@@ -253,10 +253,22 @@ async def random_workflow(page, seed, steps=60):
 
 async def wide_phases(page):
     """Keep the viewport covered after arbitrary horizontal jumps."""
+    await page.set_viewport_size(dict(width=1250, height=830))
     await page.reload()
     await page.wait_for_function('window.TX?.layout?.ready && TX.violins.G')
     await page.evaluate("TX.layout.add(Array(270).fill('~pick:Stage'),TX.ROOT2)")
     await page.wait_for_function('TX.violins.G.n>270 && TX.violins.G.pts.length===TX.violins.G.n')
+    # The first label is constrained by the left edge. A later one has
+    # enough space to distinguish the two operations without a tooltip.
+    label = 'Validate incoming delivery addresses'
+    await page.evaluate("""label=>{
+      TX.layout.rename('stage', label + ' and phone numbers');
+      TX.layout.rename(TX.violins.G.p.cols[5].id, label);
+    }""", label)
+    await page.wait_for_function('!TX.viewLoader.busy && TX.violins.G.layoutVersion===TX.layout.version')
+    early = page.locator('#v-over [data-col="1"] text[text-anchor=end]')
+    assert (await early.bounding_box())['x'] >= 0
+    assert await page.locator('#v-over [data-col="5"] text[text-anchor=end]').text_content() == label
     await page.evaluate("""()=>{
       const cols=TX.violins.G.p.cols;
       TX.edit.highlight([cols.at(-1).id],true);
