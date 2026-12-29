@@ -1,85 +1,78 @@
 # Violinoscope
 
-Compare where time goes across requests, compilations or sampled profiles. Each violin shows a phase you choose. Each dot represents one occurrence of the measured unit, such as a request or compilation.
+Violinoscope turns traces and sampled profiles into an interactive, offline HTML report. Compare two recordings on the same violin, spot outliers and follow any dot back to the calls that made it slow.
+
+[**Open the Clang demo**](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) · [Use your own traces](#use-your-own-traces) · [Try a checkout regression](#what-made-checkout-slower) · [Performance](docs/development.md#interactive-results)
+
+[![Clang compilation phases. Blue build samples and orange unit-test samples share each violin. Bands below the phase names show when the work runs.](docs/clang-phases.png)](docs/clang-phases.png)
+
+Each dot is one compilation. Wider sections mean more compilations clustered at that value. In this sample, **Optimization** takes a median **6%** of compilation time for Clang itself (blue, left) and **10%** for its unit tests (orange, right). Switch from **Share** to **Time** to compare durations.
+
+The [offline demo](docs/clang.html) includes 832 compilations. The dataset menu also lets you bring in the regression tests. [How the sample was collected](examples/clang/README.md)
+
+## Use your own traces
+
+Run this from the repository with **Python 3.9+**. The converter uses the standard library. Open the resulting HTML file directly in a browser, even offline.
 
 ```sh
-python3 violinoscope.py before.jsonl after.jsonl --unit "Handle request" -o report.html
+python3 violinoscope.py Before=before.jsonl After=after.jsonl \
+  --unit "Handle request" --group-by dataset --left Before --right After \
+  -o report.html
 ```
 
-Open `report.html` in a browser. It is self-contained and works offline. The converter needs Python 3.9+. The viewer needs no server or JavaScript build step.
+Set `--unit` to the name of the span that represents one measurement. Omit it to use the root of each trace. Inputs can be files, directories, quoted globs or gzip files.
 
-[**Open the Clang example**](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) · [Collect your own](examples/clang/README.md)
+[OpenTelemetry](docs/collecting.md#opentelemetry-collector) · [Jaeger](docs/collecting.md#jaeger) · [Tempo](docs/collecting.md#grafana-tempo-and-other-backends) · [Clang and Chrome](docs/collecting.md#clang-and-chrome-traces) · [Linux perf](docs/collecting.md#linux-perf)
 
-The example samples 832 compilations from a full Clang build and test run. Blue shows the build and orange shows unit-test compilation. Templates are extracted into a group, with independent projections on the right.
+1. In **Phases**, choose **Layouts → Suggest layout** or use **+** to pick spans. Drag one violin onto a sibling to group them.
+2. Open the duration chart and drag across the slow end of the histogram. Both recordings use the same range. Double-click to clear it.
+3. Click a dot and open **Timeline → Waterfall** to see where that run spent its time. Press **/** to find a call by name.
 
-[![Clang phases: parsing, templates, optimization and code generation, with 23 violin columns](docs/clang-phases.png)](docs/clang-phases.png)
+[![Waterfall for PassBuilder.cpp. Of the 33.4 seconds spent compiling, 10.6 seconds went to the optimizer and 5.62 seconds to code generation.](docs/clang-waterfall.png)](docs/clang-waterfall.png)
 
-<table>
-  <tr>
-    <td width="50%"><b>Time breakdown</b> · how costs change with compilation duration</td>
-    <td width="50%"><b>Waterfall</b> · PassBuilder.cpp, folded to its main stages</td>
-  </tr>
-  <tr>
-    <td><a href="docs/clang-time.png"><img src="docs/clang-time.png" alt="The time popup, showing the duration histogram and phase shares"></a></td>
-    <td><a href="docs/clang-waterfall.png"><img src="docs/clang-waterfall.png" alt="PassBuilder.cpp waterfall with front-end, optimizer and code generation bars"></a></td>
-  </tr>
-  <tr>
-    <td><b>Flame chart</b> · calls in execution order</td>
-    <td><b>Flame graph</b> · repeated call paths combined</td>
-  </tr>
-  <tr>
-    <td><a href="docs/clang-flame-chart.png"><img src="docs/clang-flame-chart.png" alt="Flame chart of the selected Clang compilation with its minimap"></a></td>
-    <td><a href="docs/clang-flame-graph.png"><img src="docs/clang-flame-graph.png" alt="Flame graph of the same compilation, grouped by call path"></a></td>
-  </tr>
-</table>
+Here, `PassBuilder.cpp` took **33.4 s** to compile. Expand **Backend** to see the **10.6 s** spent in **Optimizer**. Use **Flame graph → Compare** to check whether the same call path changed across recordings.
 
-Accepts **OpenTelemetry** OTLP/Collector JSON, Jaeger JSON, Chrome/Clang time traces and time-based Linux **perf** exports. Inputs can be files, directories, quoted globs or gzip files. Dataset names come from trace metadata or filenames. Use `baseline=before.jsonl` to override a name. Omit `--unit` when trace roots share a name.
+<details>
+<summary><b>Explore by duration, execution order or call path</b></summary>
+
+**Duration** groups runs by how long they took. The colored bands show which phases take up more of the slow runs.
+
+[![Two duration histograms with phase shares below them, one for each Clang recording.](docs/clang-time.png)](docs/clang-time.png)
+
+**Timeline → Flame chart** keeps calls in execution order. Double-click a span to zoom in and press **F** to fit the view.
+
+[![Flame chart of PassBuilder.cpp with individual calls in time order.](docs/clang-flame-chart.png)](docs/clang-flame-chart.png)
+
+**Flame graph → Merged** combines calls with the same path. Repeated work becomes a single bar.
+
+[![The same compilation grouped by call path, with the heaviest branches first.](docs/clang-flame-graph.png)](docs/clang-flame-graph.png)
+
+</details>
+
+## What made checkout slower?
+
+This example replays 48 synthetic orders before and after a change. Price loading moved under a new caller, card payment changed names and a fraud check appeared. Only one of those changes added time.
 
 ```sh
-# Clang: one compilation per dot
-python3 violinoscope.py 'build/*.json' --unit ExecuteCompiler --timeline unit -o clang.html
-
-# perf: functions become span names
-perf record -e cpu-clock:u -F 99 --call-graph dwarf -o cpu.data -- ./program
-perf script --no-inline -i cpu.data -F comm,pid,tid,time,period,event,ip,sym,dso > cpu.perf.txt
-python3 violinoscope.py cpu.perf.txt -o cpu.html
+python3 examples/setup/checkout.py -o out-checkout.html
 ```
 
-## Explore a trace
+Open **Setup** in `out-checkout.html`. Colored marks show where the recordings diverge. In **After**, the new **Catalog client** wraps **Load prices**.
 
-1. Open **Phases**. Use **+** to pick spans yourself or **Layouts → Suggest layout** to create an editable preset from prominent phases, peaks in slow units and differences between the two sides. For a trace with only independent work, start with **Choose projections**.
-2. Open **+** on a phase to explore its recorded calls. The picker opens on **Flame graph**, with phase colors carried up the stack. Choose paths there or in **Tree** and press **Add**. Each path goes under its nearest selected caller or directly under the phase. Equal names at the same destination share a violin. **In parent** shows recorded time on this path. **In violin** previews the whole phase after subtraction.
-3. Click a dot to follow one unit. Open **Timeline** to inspect its calls in execution order or **Flame graph → Merged** to see repeated paths combined. The time view for sampled CPU profiles is called **Samples**. Double-click a span to zoom. Shift-scroll pans horizontally. Press **F** to fit the view and **?** for shortcuts.
-4. Use the dataset menu to choose which recordings fill the left and right sides. **Flame graph → Compare** colors the difference. Open the duration chart to compare the two sides. Drag across either plot to filter both. Double-click to clear the range.
+[![Setup shows the original checkout tree alongside a version that wraps price loading, renames payment and adds a fraud check. Catalog client is selected.](docs/checkout-setup.png)](docs/checkout-setup.png)
 
-Drag a violin to reorder it, group siblings or extract a span to a higher level. Shift-click several phases to move them together. **Hide** keeps a phase in the calculation. **×** deletes it. Ctrl/⌘+Z undoes an edit and Ctrl/⌘+Shift+Z redoes it. [How phases and projections count time](docs/model.md)
+Select **Catalog client → Remove level**, then drag **Card payment** onto **Pay by card**. Leave **Fraud check** separate. In **Phases → Table**, the two payment medians match at **52 ms**. The new check accounts for the entire increase, adding **10–25 ms** per order with a median of **16 ms**.
 
-Press **/** to find a phase, span or path in the current view. Tables filter as you type. In charts and Setup, use **Enter** and **Shift+Enter** to move between matches. **Esc** closes search.
+[![Matched checkout phases. Load prices and Pay by card have identical timings on both sides. Fraud check has no Before measurement.](docs/checkout-times.png)](docs/checkout-times.png)
 
-In a report with multiple datasets, open **Mixed** next to the legend to preview 12 violin displays. **Parallel** gives each dataset its own narrow violin. **Difference** shows where one side has more density. Changing the display keeps dataset choices and measurements intact. You can also try the [standalone gallery](examples/violin-modes.html) with synthetic samples.
+**N/A** means there was no matching measurement. A recorded zero still counts. **Timeline** preserves the original calls. Undo an edit with **Ctrl+Z** or **⌘Z** from any tab.
 
-## Match paths when instrumentation differs
-
-Use **Setup** when different recordings put the same work under different callers or names. A single call tree shows all recordings. Colored marks show where a branch differs, dots follow the parent, and a dash means a recording lacks that path.
-
-Drag a name onto the path you want to keep. Drag a mark to move just one recording. Drop it in empty space to restore its original path or give it a separate name. For identical branches in several locations, click the destination name and press **M** to bring the highlighted branches together. Shared parents are editable too. Leave genuine differences alone.
-
-Phases, Flame graph and Spans update automatically. Use **Ctrl+Z** or **⌘Z** to undo from any tab. Add **Shift** to redo. **Reset paths** restores all original paths. Timeline always shows the original calls. [Matching guide](docs/reports.md#match-span-paths)
-
-[Try four query compilers](docs/reports.md#try-four-query-compilers) with three paths to the same optimization, or [compare two checkouts](docs/reports.md#try-the-checkout-comparison) to find what made orders slower.
-
-[![Setup showing a shared call tree across Clang builds, unit tests and regression tests](docs/clang-setup.png)](docs/clang-setup.png)
+[How to match paths](docs/reports.md#match-span-paths) · [Align four recordings](docs/reports.md#try-four-synthetic-compiler-recordings) · [Try different violin displays](https://raw.githack.com/alexpaniman/violinoscope/main/examples/violin-modes.html)
 
 ## Save and share
 
-Use **Layouts** to save or import a layout. Pass `--layout overview.layout.json` to reuse it on another trace. The picture button copies a PNG and Shift-click downloads it. Download the HTML to take the recording, current layout, dataset presets and applied path rules to another browser.
+Download the HTML to keep the recording, layout, dataset presets and path edits together. The picture button copies a PNG. Shift-click it to download one. Query text is omitted unless you pass `--with-text`. Review span names, labels and metadata before sharing.
 
-For repeatable comparisons, use a [report manifest and persistent preset](docs/reports.md). Run `python3 violinoscope.py --help` for options. Query text is omitted unless `--with-text` is given.
+For repeated comparisons, reuse a layout with `--layout` or define the inputs and presets in a [report manifest](docs/reports.md). For large recordings, `--split-data -o out-report` writes `index.html` and a companion `data/` directory. Keep them together.
 
-## Large recordings
-
-Opening a report indexes all recorded calls. Start with a few phases and add detail where you see a difference. The number of distinct paths affects the first visit to Setup and Flame graph. More units and visible phases increase the cost of drawing dots. [See timings for 10–50 million spans and run the same checks on your traces](docs/development.md#interactive-results).
-
-Use `--split-data -o out-report` to write the recording separately. Open `out-report/index.html` and keep its `data/` directory alongside it. Use the default single HTML file when you need to share a portable report.
-
-[Collection guide](docs/collecting.md) · [Counting model](docs/model.md) · [Development and performance](docs/development.md) · [MIT license](LICENSE)
+[Counting time](docs/model.md) · [Collecting traces](docs/collecting.md) · [Tests and benchmarks up to 50 million spans](docs/development.md#reproduce-the-large-report-measurements) · [MIT license](LICENSE)

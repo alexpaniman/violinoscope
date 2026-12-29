@@ -721,10 +721,12 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 0;
   background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
 }
+.phase-table [data-sort] svg { flex:none; }
+.phase-table [data-sort] span { overflow:hidden; text-overflow:ellipsis; }
 .phase-table th[aria-sort="none"] [data-sort] svg:last-child { opacity: .3; }
 .phase-table th[aria-sort="none"] [data-sort]:is(:hover,:focus-visible) svg:last-child { opacity: 1; }
 .phase-table .phase-leaf { padding-left: 18px; }
-.phase-table .phase-group { padding-left: 44px; white-space: nowrap; }
+.phase-table .phase-group { padding-left: 8px; white-space: nowrap; }
 .phase-table .phase-ratio { padding-left: 3px; color: var(--muted); white-space: nowrap; }
 .phase-table .phase-ratio button { min-width: 2.5em; justify-content: flex-end; }
 .phase-table .phase-value { display: inline-grid; grid-template-columns: auto 13px; align-items: center; gap: 4px; }
@@ -2777,6 +2779,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 (function () {
   'use strict';
   const X=window.TX, {R,S,data,n1}=X;
+  if (X.meta.report?.mixedViolinsOnly) {
+    X.$('violin-display')?.remove();
+    X.violinDisplay={mode:'mixed',colorKey:X.sideKey,sync(){}};
+    return;
+  }
   const control=X.$('violin-mode'), label=X.$('violin-display');
   const choices=[
     ['mixed','Mixed','Fill, outline and dot roles from Datasets'],
@@ -9038,7 +9045,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   X.phaseSvg=function(under,over,chart,tree) {
     const {header,p,theme:T,V,TR,TL,MD,colW,END,xOf,half,n,yOfU,lens,labelY,depth,nodeY,pad}=chart;
-    const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE}=tree;
+    const {open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE,GROUP_MARK}=tree;
     // Keep both ways to start a layout reachable by keyboard without adding
     // a tab stop for every branch of a populated chart.
     const start=n===1;
@@ -9223,7 +9230,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       // Picked to merge, on a tint.
       parts.push(`<g class="hit" data-col="${c}" transform="translate(${n1(x + 3)} ${n1(TR.y0 + labelY)}) rotate(${deg})">`
         + `<rect x="${n1(-lens[c] - 4)}" y="-3" width="${n1(lens[c] + 8)}" height="${n1(SIZE + 6)}" rx="4" fill="${picked ? T.sel : 'transparent'}" fill-opacity="${picked ? 0.22 : 0}"${picked ? ` stroke="${T.sel}"` : ''}/>`
-        + (col.merged ? `<g transform="translate(${n1(-lens[c]-17)} 1)" opacity=".7"><title>Group</title><path d="M1 1h3v3H1zM1 8h3v3H1zM9 4.5h3v3H9zM4 2.5h2v7H4M6 6h3" fill="none" stroke="${T.muted}" stroke-width="1.1"/></g>` : '')
+        + (col.merged ? `<g transform="translate(${n1(-lens[c]-GROUP_MARK)} 1)" opacity=".7"><title>Group</title><path d="M1 1h3v3H1zM1 8h3v3H1zM9 4.5h3v3H9zM4 2.5h2v7H4M6 6h3" fill="none" stroke="${T.muted}" stroke-width="1.1"/></g>` : '')
         + `<text class="transfer-direction" x="6" y="10" fill="${T.sel}" aria-hidden="true"></text><text text-anchor="end" dominant-baseline="hanging" font-family="${X.SANS}" font-size="${SIZE}" fill="${T.ink}">${esc(labels[c])}`
         + `${counts[c] ? `<tspan dx="4" dy="${n1((SIZE - COUNT) * 0.8)}" font-size="${COUNT}" fill="${T.muted}">${counts[c]}</tspan>` : ''}</text></g>`);
       details[c]=parts.join('');
@@ -9458,10 +9465,18 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // the names below it keep theirs.
     const compact=H-TOP<440;
     const ROW = maxD>3 || compact ? 12 : 15, NODE0=8, labelY=NODE0+maxD*ROW+(compact ? 36 : 48);
-    const cap=compact ? labelY+48 : Math.max(labelY+64,clamp(H*.19,90,180)+Math.max(0,maxD-2)*ROW);
-    const labels = p.cols.map((col, c) => X.fitText(col.label, SIZE, 400, (cap - labelY - 8) / Math.sin(ANGLE) - countW[c]));
+    // Let long names use spare height. The first columns may hit the left
+    // edge before the bottom, including the mark in front of a group.
+    const GROUP_MARK = 17, sin = Math.sin(ANGLE), cos = Math.cos(ANGLE);
+    const maxLength = clamp((H - TOP - labelY) * .21, 40, 136) / sin;
+    const groupMark = c => counts[c] ? GROUP_MARK : 0;
+    const labels = p.cols.map((col, c) => {
+      const room = Math.min(maxLength, (xOf(c) - 8) / cos);
+      return X.fitText(col.label, SIZE, 400, room - groupMark(c) - countW[c]);
+    });
     const lens = labels.map((s, c) => X.textWidth(s, SIZE, 400) + countW[c]);
-    const treeH = labelY + Math.max(...lens) * Math.sin(ANGLE) + SIZE * Math.cos(ANGLE) + 8;
+    const longest = lens.reduce((max, len, c) => Math.max(max, len + groupMark(c)), 0);
+    const treeH = labelY + longest * sin + SIZE * cos + 8;
 
     const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
@@ -9503,8 +9518,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     const chart={W,H,header,p,theme:T,linear:S.linear,n,two,colW,xOf,nodeY,depth,V,TR,TL,MD,
       yOfU,half,labelY,lens,END,layoutVersion:X.layout.version,pts:reuse ? G.pts : [],
-      labelWidth:Math.max(...lens)+24,pad:{x:AX,y:V.y0-6,w:END-AX,h:vH+12}};
-    const layers=X.phaseSvg(under,over,chart,{open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE});
+      labelWidth:longest+8,pad:{x:AX,y:V.y0-6,w:END-AX,h:vH+12}};
+    const layers=X.phaseSvg(under,over,chart,{open,more,visKids,isParent,counts,labels,ANGLE,SIZE,COUNT,SIDE,GROUP_MARK});
     G={...chart,...layers};
     if (!reuse) {
       const job=pendingDots=drawDots();
@@ -17529,15 +17544,19 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     X.find.result('phase-overview',matched);
     if (!columns.length) { markup=null; region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
-    const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
-      Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
     const narrow=region.clientWidth<540;
+    // The sort button and four fold controls must fit even with short names.
+    const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
+      Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),narrow ? 180 : 196);
     const widths=[Math.min(nameWidth,Math.max(148,Math.round(region.clientWidth*.44)))];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
     function header(key, name, title, cls, reference=false) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${reference ? X.glyph('left',X.T.left,'Reference for speedup') : ''}${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
+      const marker = reference ? X.glyph('left',X.T.left,'Reference for speedup') : '';
+      return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}">`
+        + `<button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${marker}<span>${X.esc(name)}</span>${icon}</button>`
+        + `${key==='phase' ? folds : ''}</th>`;
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {
@@ -17692,11 +17711,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     label.textContent=views.length ? match?.name || 'Custom' : '';
     label.title=label.textContent;
     label.hidden=!views.length;
-    // Abbreviate a repeated preset in tight spaces only when every active
-    // name shares it. Full display names and dataset identities never change.
-    prefix=match ? match.name+' · ' : '';
-    if (prefix && !groups.every(({id})=>X.S.side[id]==='off' ||
-        X.groupName(id).startsWith(prefix) && X.groupName(id).length>prefix.length)) prefix='';
+    // Omit whole components already shown in the preset label. A preset can
+    // name both a workload and a comparison, while inputs share just the workload.
+    prefix='';
+    for (const part of match?.name.split(' · ') || []) {
+      const next=prefix+part+' · ';
+      if (!groups.every(({id})=>X.S.side[id]==='off' ||
+          X.groupName(id).startsWith(next) && X.groupName(id).length>next.length)) break;
+      prefix=next;
+    }
     if (X.T && X.S.view!=='setup') X.datasetMenu.render();
     menuUI?.render();
   }

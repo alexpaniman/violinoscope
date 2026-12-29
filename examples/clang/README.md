@@ -1,6 +1,8 @@
 # Clang build and tests
 
-Each time-trace dot is a compiler invocation; each CPU dot is one sampled compiler thread. The example records the full Clang build and its test dependencies, compilation of the unit-test binaries, and compiler invocations made by the Clang regression suite. Groups remain separate so you can compare their different workloads.
+Each dot in the [interactive sample](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) represents a compiler invocation. Blue covers the Clang build and its test dependencies. Orange covers compilation of the unit-test binaries. Open the dataset menu to include compiler invocations from the regression suite. In a separate sampled CPU report, each dot represents one compiler thread.
+
+## Collect a recording
 
 Requires Clang, CMake, Ninja, Git, Python and the usual C/C++ development headers and libraries. Linux perf is optional. Use a fresh build directory to capture every compilation; an incremental build records only commands that actually run.
 
@@ -30,11 +32,13 @@ Time traces retain events lasting at least 1 ms; `--granularity` changes that cu
 
 The full LLVM 20.1.8 recording contains 3,795 build compilations, 269 unit-test builds and 51,925 regression time traces, recorded at 1 ms / 49 Hz. The CPU report contains 30,275 sampled threads and 10.2 million stack segments. The build completed successfully. Of 46,315 discovered tests, 46,064 passed and 31 were expected failures; 50 failed under instrumentation. Correcting the launcher resolved 23 on retry. All 50 passed with the native compiler. Recordings include retries; two interrupted stress profiles were quarantined instead of included.
 
-The [interactive sample](https://raw.githack.com/alexpaniman/violinoscope/main/docs/clang.html) and README screenshots use 192 build compilations, 128 unit-test compilations and 512 regression compilations, spaced across each group’s duration distribution. `PassBuilder.cpp` is retained for the detail views. The full recording remains the source for the counts above; the sample is for browsing, not aggregate benchmark results.
+## Reproduce the screenshots
 
-Open `docs/clang.html` to explore the bundled sample offline. The first command below updates its viewer while preserving the original recording and layout. The second captures all six README views using Playwright and Chromium.
+The [offline sample](../../docs/clang.html) contains 192 build compilations, 128 unit-test compilations and 512 regression compilations, spaced across each group’s duration distribution. It includes `PassBuilder.cpp` for the detail views. Use the full recording for aggregate results.
+
+Run these commands from the repository root. The first refreshes the bundled viewer while preserving the recording and layout. The second uses Python Playwright and Chromium to capture the Clang views and generate the synthetic checkout walkthrough. It folds **Optimization** and **Full front end** for the opening screenshot.
 
 ```sh
 python3 tools/write_page.py docs/clang.html --output docs/clang.html
-python3 examples/clang/capture.py docs/clang.html
+python3 tools/capture_readme.py
 ```
