@@ -84,6 +84,7 @@ async def deep_views(page):
     await label.press('F2')
     assert await page.input_value('#setup-name') == 'Last'
     await page.press('#setup-name', 'Escape')
+    await page.keyboard.press('/')
     await page.fill('#find-input', '')
     await page.click('#setup-expand')
     await page.wait_for_function('!TX.setup.preparing')

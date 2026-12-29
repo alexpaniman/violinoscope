@@ -136,26 +136,26 @@ canvas.layer { transform-origin:0 0; }
 /* Controls floating on the view */
 /* One line: the tabs and their modes, then the filters; it wraps only where the window is too narrow for it. */
 .controls { position: absolute; top: 10px; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; z-index: 2; pointer-events: none; }
-.controls > .row { pointer-events: auto; }
-/* The legend, then the chips at the right end: the selection, the what-if, the compile-time range. */
-/* The filters are items of the line themselves, so the chips can wrap on their own and the legend stays up. */
-.controls .filters { display: contents; }
-.controls .filters > * { pointer-events: auto; }
-#violin-display { position:relative; display:inline-flex; align-items:center; justify-content:space-between;
-  min-width:78px; gap:5px; background:var(--raised);
-  color:var(--ink); font-size:12px; font-weight:500; height:28px; padding:0 7px 0 10px; border-radius:6px; white-space:nowrap; }
-#violin-display:hover { background:var(--edge); }
-#violin-display:focus-within { outline:2px solid var(--sel); }
-#violin-display svg { color:var(--muted); width:12px; height:12px; }
-#violin-mode { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.controls :is(.row,.filters) { display:contents; }
+.controls :is(.row,.filters) > * { pointer-events:auto; }
 /* The chips keep together at the right end, and wrap together when they must. */
 .controls .chips { display:flex; max-width:100%; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:4px; margin-left:auto; }
 @media (min-width:621px) {
   /* Leave room for a selection. Picking a point should not move the chart. */
   .controls .chips { flex:1 1 382px; pointer-events:none; }
-  .controls:has(#find-open[aria-expanded=true]) .chips { flex:0 1 auto; }
   .controls .chips > * { pointer-events:auto; }
-  .controls .sel-chip { flex:1 1 105px; max-width:max-content; }
+  .controls .sel-chip { container:selection / inline-size; flex:1 1 105px; justify-content:flex-end; pointer-events:none; }
+  .controls .sel-chip > * { pointer-events:auto; }
+}
+/* Preserve the selected unit's name in a crowded toolbar. The tooltip
+   always shows the full name and duration. */
+@container selection (max-width:180px) {
+  .sel-chip .chip span { display:none; }
+  .sel-chip .chip { padding-inline:7px; gap:4px; }
+  .sel-chip .chip-x { padding-inline:4px; }
+}
+@container selection (max-width:122px) {
+  .sel-chip .chip svg { display:none; }
 }
 /* The picked span: a bar like a span's, then its name. */
 #name-chip { border:1px solid var(--line); background:var(--raised); border-radius:999px; align-items:stretch; overflow:hidden; }
@@ -165,7 +165,6 @@ canvas.layer { transform-origin:0 0; }
 #name-text { gap:6px; color: var(--ink); cursor: pointer; }
 #name-text b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .span-glyph { width: 14px; height: 7px; border-radius: 2px; background: var(--muted); flex: none; }
-.controls .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 #open-setup[aria-busy=true] { position:relative; cursor:progress; }
 #open-setup[aria-busy=true]::after {
   content:""; position:absolute; bottom:0; left:0; width:100%; height:2px; background:var(--left);
@@ -177,16 +176,21 @@ canvas.layer { transform-origin:0 0; }
   }
 }
 @keyframes history-progress { to { transform:translateX(150%); } }
-#find { pointer-events:auto; display:flex; align-items:center; box-sizing:border-box; max-width:100%;
-  border-radius:7px; color:var(--ink); }
-#find-open[aria-expanded=false] { width:auto; padding:0 7px; height:30px; gap:7px; background:var(--raised); color:var(--ink); }
+/* The trigger keeps its place in the flex line. The editor borrows the
+   space of adjacent controls without moving the plot beneath it. */
+#find { pointer-events:auto; display:flex; align-items:center; }
+#find-open { width:auto; padding:0 7px; height:30px; gap:7px; background:var(--raised); color:var(--ink); }
 #find-open kbd { border:1px solid var(--line); background:var(--surface); color:var(--muted);
   font:500 11px/15px var(--sans); min-width:15px; border-radius:4px; }
-#find-open[aria-expanded=true] kbd { display:none; }
-#find:has(#find-input:not([hidden])) {
-  flex:1 1 338px; max-width:min(510px,100%); background:var(--surface); border:1px solid var(--edge);
-}
-#find:has(#find-input:focus) { outline:2px solid var(--sel); outline-offset:-1px; }
+#find-open[aria-expanded=true], .controls [data-find-covered] { visibility:hidden; }
+#find-open.active { position:relative; color:var(--left); background:color-mix(in srgb,var(--left) 12%,var(--surface)); }
+#find-open.active::after { content:''; position:absolute; top:4px; left:21px; width:5px; height:5px;
+  background:currentColor; border-radius:50%; }
+#find-box { position:absolute; z-index:5; display:flex; align-items:center; border-radius:7px;
+  min-height:30px; padding:0 2px 0 8px; box-sizing:border-box; gap:2px;
+  background:var(--surface); box-shadow:inset 0 0 0 1px var(--line); }
+#find-box > svg { flex:none; color:var(--muted); margin-right:3px; }
+#find-box:has(#find-input:focus) { outline:2px solid var(--sel); outline-offset:-1px; }
 #find .quiet-btn { flex:none; }
 #find-input { min-width:0; flex:1; border:none; outline:none; padding:4px 2px; color:var(--ink);
   font:12.5px var(--sans); background:none; appearance:none; }
@@ -196,7 +200,7 @@ canvas.layer { transform-origin:0 0; }
 @media (pointer:coarse) {
   #find-input { font-size:16px; }
   #find .quiet-btn { width:32px; height:34px; }
-  #find-open[aria-expanded=false] kbd { display:none; }
+  #find-open kbd { display:none; }
 }
 .seg { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 2px; }
 .seg button { border: 0; background: none; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
@@ -235,7 +239,6 @@ canvas.layer { transform-origin:0 0; }
 }
 @media (forced-colors:active) { .dataset-choice:has(:checked) { border:1px solid Highlight; box-sizing:border-box; } }
 /* Filters: the legend, then the compile-time range as a chip that opens its card. */
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .range-chip { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 8px; max-width:min(52vw,326px);
   border:1px solid var(--edge); border-radius:7px; background:var(--surface); font-size:12px; font-weight:500;
   color:var(--ink); white-space:nowrap; }
@@ -742,17 +745,22 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .layout-row button:disabled { opacity:.25; }
 
 /* Keep the options button on the same line as the chart it configures. */
-.chart-modes { display:flex; align-items:center; gap:4px; }
+.chart-modes { position:relative; display:flex; align-items:center; gap:4px; }
 .chart-modes:not(:has(> :not([hidden]))) { display:none; }
-#timeline-order { position:relative; }
-#timeline-order summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
-#timeline-order summary::-webkit-details-marker { display:none; }
+#chart-options summary { display:grid; place-items:center; list-style:none; cursor:pointer; }
+#chart-options summary::-webkit-details-marker { display:none; }
 .order-menu { position:absolute; top:calc(100% + 4px); right:0; display:grid; width:max-content; min-width:120px; padding:4px; border:1px solid var(--edge); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); z-index:4; }
 .order-menu [role=group]:not([hidden]) { display:grid; }
 .order-menu [role=group] > span { color:var(--muted); font-size:11px; padding:4px 12px 2px; }
 .order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
 .order-menu button { border:0; border-radius:4px; padding:6px 12px; background:transparent; text-align:left; }
 .order-menu button:hover,.order-menu button[aria-pressed=true] { background:var(--raised); }
+.order-menu:has(#violin-display:not([hidden])) { box-sizing:border-box; width:100%; max-height:calc(100dvh - 130px); overflow:auto; }
+#violin-display { grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; }
+#violin-display-label { grid-column:1/-1; }
+#violin-display button { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; font-size:12.5px; }
+#violin-display button[aria-pressed=true]::after { content:''; width:4px; height:8px; flex:none;
+  border:solid var(--left); border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
 .phase-table td:is(.phase-group,.phase-ratio):has(+ :is(.phase-group,.table-fill)) { box-shadow:inset -1px 0 var(--edge); }
 .phase-table .phase-ratio { padding-left:2px; padding-right:18px; }
 .column-grip { position:absolute; z-index:2; top:0; right:0; bottom:0; width:8px; cursor:col-resize; touch-action:none; }
@@ -831,18 +839,21 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .picker-slab[aria-pressed=true] { box-shadow:inset 0 0 0 3px var(--surface); }
 .picker-slab[aria-disabled=false]:hover { outline:1px solid var(--ink); outline-offset:-1px; }
 
-@media (max-width:620px) {
+@media (max-width:1380px) {
   .controls { column-gap:6px; }
+  .controls .seg button { padding-inline:7px; }
+  #find-open kbd { display:none; }
+  .controls .chips { flex-basis:360px; }
+  .controls .sel-chip { flex-basis:96px; }
+}
+@media (max-width:620px) {
+  .controls :is(.chips,.sel-chip) { flex-basis:auto; }
   .dataset-trigger { gap:5px; max-width:100%; }
-  .controls:has(#violin-display:not([hidden])) .dataset-trigger { max-width:calc(100% - 143px); }
-  #find-open[aria-expanded=false] kbd { display:none; }
-  #violin-display { padding:0 6px; }
   #dataset-preset-name { max-width:20vw; }
   #active-datasets { gap:5px; }
   .active-dataset { gap:2px; }
   #active-datasets:has(> :nth-child(2)) .n { display:none; }
   .controls .chips { gap:2px; }
-  #find:has(#find-input:not([hidden])) { order:1; flex-basis:100%; max-width:100%; }
   .range-chip { max-width:min(53vw,210px); }
 
 }
@@ -851,7 +862,6 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   .controls .seg button { padding-inline:5px; }
 }
 @media (max-width:415px) {
-  .controls>.row { width:100%; }
   #views { width:100%; box-sizing:border-box; justify-content:space-between; }
   #views button { font-size:12px; padding-inline:4px; }
   #prof-modes button { padding-inline:5px; }
@@ -859,7 +869,8 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 }
 @media (max-width:365px) {
   #views button { font-size:11px; padding-inline:3px; }
-  .controls .row { gap:5px 6px; }
+  .controls { row-gap:5px; }
+  #violin-display button { font-size:11.5px; padding-inline:4px; }
   .controls .seg button { padding-inline:4px; font-size:11px; }
 }
 </style>
@@ -1078,17 +1089,12 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
           <button type="button" data-phase-view="table" aria-pressed="false">Table</button>
         </div>
-        <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
-          <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
-          <button type="button" data-mode="parent" aria-pressed="false" title="Time in this phase divided by time in its layout parent">Share of parent</button>
-          <button type="button" data-mode="ms" aria-pressed="false" title="Milliseconds (2)">Time</button>
-        </div>
-        <div class="seg" id="statistics" data-for-phase="table" role="group" aria-label="Statistic" data-for="violins">
-          <button type="button" data-stat="median" aria-pressed="true">Median</button>
-          <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
-          <button type="button" data-stat="total" aria-pressed="false">Total</button>
-        </div>
         <div class="chart-modes">
+          <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
+            <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
+            <button type="button" data-mode="parent" aria-pressed="false" title="Time in this phase divided by time in its layout parent">Share of parent</button>
+            <button type="button" data-mode="ms" aria-pressed="false" title="Milliseconds (2)">Time</button>
+          </div>
           <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
             <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
             <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
@@ -1099,21 +1105,29 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
             <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
             <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
           </div>
-          <details id="timeline-order" hidden>
+          <details id="chart-options" hidden>
             <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
             <div class="order-menu">
+              <div role="group" aria-labelledby="violin-display-label" id="violin-display" hidden>
+                <span id="violin-display-label">Violin display</span>
+              </div>
               <div role="group" aria-labelledby="time-arrangement-label" id="time-arrangement">
                 <span id="time-arrangement-label">Time axis</span>
                 <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
                 <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
               </div>
-              <div role="group" aria-labelledby="slab-color-label">
+              <div role="group" aria-labelledby="slab-color-label" id="slab-colors">
                 <span id="slab-color-label">Phase colors</span>
                 <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
                 <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
               </div>
             </div>
           </details>
+        </div>
+        <div class="seg" id="statistics" data-for-phase="table" role="group" aria-label="Statistic" data-for="violins">
+          <button type="button" data-stat="median" aria-pressed="true">Median</button>
+          <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
+          <button type="button" data-stat="total" aria-pressed="false">Total</button>
         </div>
         <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="spans" hidden>
           <button type="button" data-tree="false" aria-pressed="true" title="A row per span name">List</button>
@@ -1122,20 +1136,19 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       </div>
       <div id="find" role="search">
         <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i><kbd aria-hidden="true">/</kbd></button>
-        <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
-        <span id="find-count" role="status" hidden></span>
-        <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
-        <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
-        <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
+        <div id="find-box" hidden>
+          <i data-icon="search"></i>
+          <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false">
+          <span id="find-count" role="status"></span>
+          <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (↑)"><i data-icon="chevron-up"></i></button>
+          <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (↓)"><i data-icon="chevron-down"></i></button>
+          <button type="button" class="quiet-btn" id="find-close" aria-label="Clear search" title="Clear search (Esc)"><i data-icon="x"></i></button>
+        </div>
       </div>
       <div class="filters">
         <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
-        <label id="violin-display" hidden>
-          <span></span><i data-icon="chevron-down"></i>
-          <select id="violin-mode" aria-label="Violin display"></select>
-        </label>
         <div class="chips">
           <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
@@ -2780,18 +2793,12 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 })();
 </script>
 <script data-v="violin-display">
-// Temporary comparison views for the live plot. They only change how
+// Comparison views for the live plot. They only change how
 // filled datasets are drawn. Reference outlines and dots keep their roles.
 (function () {
   'use strict';
   const X=window.TX, {R,S,data,n1}=X;
-  if (X.meta.report?.mixedViolinsOnly) {
-    X.$('violin-display')?.remove();
-    X.violinDisplay={mode:'mixed',colorKey:X.sideKey,sync(){}};
-    return;
-  }
-  const control=X.$('violin-mode'), label=X.$('violin-display');
-  const choices=[
+  const choices=data.groups.length<2 || X.meta.report?.mixedViolinsOnly ? [] : [
     ['mixed','Mixed','Fill, outline and dot roles from Datasets'],
     ['pooled','Pooled','One distribution of all filled observations'],
     ['split','Split','One density per side, dots colored by dataset'],
@@ -2805,25 +2812,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     ['parallel','Parallel','One narrow violin per dataset'],
     ['delta','Difference','Overlap in gray, excess density on the corresponding side']
   ];
-  for (const [value,name,title] of choices) {
-    const option=new Option(name,value);
-    option.title=title;
-    control.add(option);
-  }
-  let mode='mixed';
-  function sync() {
-    label.hidden=S.view!=='violins' || data.groups.length<2;
-    if (label.hidden) return;
-    control.value=mode;
-    const option=control.selectedOptions[0];
-    label.querySelector('span').textContent=option.text;
-    control.title=option.title;
-  }
-  control.onchange=()=>{
-    mode=control.value;
+  let mode=choices.find(([id])=>id===X.meta.violinMode)?.[0] ?? 'mixed';
+  function select(value) {
+    if (value===mode || !choices.some(([key])=>key===value)) return;
+    mode=value;
     X.forgetPrepared();
     X.render();
-  };
+  }
   function colorKey(id) {
     if (S.view!=='violins' || mode==='mixed' || mode==='delta') return X.sideKey(id);
     return 'dataset:'+id;
@@ -3030,7 +3025,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     });
     return {shapes,ticks};
   }
-  X.violinDisplay={get mode(){return mode;},sync,colorKey,prepareSteps,draw};
+  X.violinDisplay={get mode(){return mode;},choices,select,colorKey,prepareSteps,draw};
 })();
 </script>
 <script data-v="rows">
@@ -12076,7 +12071,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   async function build(progress) {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const meta = {...X.meta, datasetPresets:X.report.exportState(), pathMatching:X.alignment.spec,
-      timeline:X.nav.savedOrder(), slabColors:X.S.slabColors};
+      timeline:X.nav.savedOrder(), slabColors:X.S.slabColors, violinMode:X.violinDisplay.mode};
     const summary = {...window.EXPLORER_SUMMARY, meta};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
@@ -19052,33 +19047,64 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 (function () {
   'use strict';
   const X=window.TX, {$,S}=X;
-  const bar=$('find'), input=$('find-input'), toggle=$('find-open'), closeButton=$('find-close');
+  const controls=$('controls'), bar=$('find'), box=$('find-box'), input=$('find-input'), toggle=$('find-open');
   const count=$('find-count'), prev=$('find-prev'), next=$('find-next');
   const task=X.tasks.latest(()=>{});
-  let field,view,expanded=false,source,term='',hits,index=-1,pending=0,current;
+  let field,view,source,term='',hits,index=-1,pending=0,current;
   const query=()=>S[field].trim().toLowerCase();
   const table=()=>S.view==='spans' || S.view==='phase-overview';
 
-  function show(on) {
-    expanded=on;
-    toggle.setAttribute('aria-expanded',String(on));
-    input.hidden=closeButton.hidden=!on;
-    if (!on || !query()) count.hidden=prev.hidden=next.hidden=true;
+  // Measure only on opening or resizing. Keep the trigger and the covered
+  // controls in their flex line, with no tab stops behind the editor.
+  const slots=[...controls.querySelectorAll('.row > *, #comparison-presets, .chips > *')];
+  const resize=new ResizeObserver(place);
+  function place() {
+    if (box.hidden) return;
+    const mid=bar.offsetTop+bar.offsetHeight/2, width=controls.clientWidth;
+    const row=slots.filter(el=>el.offsetTop<=mid && el.offsetTop+el.offsetHeight>mid);
+    const first=row.find(el=>el.id!=='views' && el.offsetLeft<bar.offsetLeft);
+    const start=first?.offsetLeft ?? bar.offsetLeft;
+    const left=width-start>=300 ? start : 0;
+    const right=Math.min(width,Math.max(bar.offsetLeft+bar.offsetWidth,left+360));
+    const covered=row.filter(el=>el.offsetLeft<right && el.offsetLeft+el.offsetWidth>left);
+    for (const el of slots) el.toggleAttribute('data-find-covered',covered.includes(el));
+    box.style.left=left+'px';
+    box.style.width=right-left+'px';
+  }
+  function mark() {
+    const q=input.value.trim();
+    toggle.classList.toggle('active',!!q);
+    toggle.title=q ? input.placeholder+' • “'+q+'” (Esc to clear)' : input.placeholder+' (/)';
+    toggle.setAttribute('aria-label',toggle.title);
   }
   function open() {
-    show(true);
+    box.hidden=false;
+    toggle.setAttribute('aria-expanded','true');
+    place();
+    resize.observe(controls);
+    resize.observe(bar);
     input.focus({preventScroll:true});input.select();
+    refresh();
+  }
+  function collapse() {
+    if (box.hidden) return;
+    resize.disconnect();
+    box.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+    for (const el of slots) el.removeAttribute('data-find-covered');
+    mark();
   }
   function close() {
-    if (!expanded) return false;
+    if (box.hidden && !query()) return false;
     const focused=bar.contains(document.activeElement);
     if (input.value) {input.value='';filter();}
-    show(false);
+    if (box.hidden) mark(); else collapse();
     if (focused) toggle.focus({preventScroll:true});
     return true;
   }
   function result(owner,total,i=-1) {
-    if (owner!==S.view || !expanded || !query()) return;
+    if (owner!==S.view || !query()) return;
+    if (owner==='setup') index=i;
     const position=i>=0 ? X.fmtInt(i+1)+'/' : '';
     const size=total===undefined ? '…' : X.fmtInt(total);
     if (count.textContent!==position+size) {
@@ -19101,15 +19127,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const changed=view!==S.view || key!==field;
     if (!changed && input.value===S[field]) return;
     reset();
-    const keep=field===key && expanded;
+    if (changed) collapse();
     field=key;view=S.view;
     input.value=S[field];
     if (view==='timeline' || view==='flame' || view==='violins') term=query();
     input.placeholder=field==='pathQuery'?'Find a path':field==='phaseQuery'?'Find a phase':'Find a span';
     input.setAttribute('aria-label',input.placeholder);
     input.setAttribute('aria-controls',view);
-    toggle.title=input.placeholder+' (/)';
-    show(keep || !!input.value);
+    mark();
   }
   function filter() {
     S[field]=input.value;
@@ -19203,13 +19228,19 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
   }
   function refresh() {
-    if (table() || S.view==='setup' || !expanded || !query()) return;
-    if (!X.layout.ready || X.viewLoader.busy) {
+    if (table() || S.view==='setup' || !query()) return;
+    const ready=X.layout.ready && !X.viewLoader.busy;
+    const model=ready && (S.view==='violins'?X.violins.G?.p:S.tab==='profile'?X.flame.profileModel():X.nav.model());
+    const q=query();
+    // Keep a finished search for reopening. If the view changes underneath
+    // it, keep highlighting by name but defer the next scan until requested.
+    if (box.hidden && !pending) {
+      if (source && source!==model) {reset();term=q;}
+      return;
+    }
+    if (!model) {
       source=hits=current=null;task.cancel();result(view);return;
     }
-    const model=S.view==='violins'?X.violins.G?.p:S.tab==='profile'?X.flame.profileModel():X.nav.model();
-    const q=query();
-    if (!model) return;
     if (source===model && term===q) {
       // A resize can land between typing and the next chart frame.
       if (S.view==='violins' && current && current.width!==X.violins.G.W) {
@@ -19224,25 +19255,33 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     task.run(scan(model,q),list=>{
       hits=list;
       result(view,list.length);
-      if (pending || S.view==='violins') advance(pending || 1);
+      if (pending || (S.view==='violins' && !box.hidden)) advance(pending || 1);
       pending=0;
     },delay).catch(error=>X.toast('Could not search. '+error.message));
   }
   function init() {
     toggle.onclick=open;
-    closeButton.onclick=close;
+    $('find-close').onclick=close;
     prev.onclick=()=>advance(-1);
     next.onclick=()=>advance(1);
+    // WebKit can blur an input without focusing the button being clicked.
+    box.onmousedown=e=>{if (e.target!==input) e.preventDefault();};
+    box.addEventListener('focusout',e=>{if (!box.contains(e.relatedTarget)) collapse();});
     input.oninput=filter;
     input.onkeydown=e=>{
       if (e.isComposing) return;
       if (e.key==='Escape') close();
-      else if (e.key==='Enter' && query() && !table()) advance(e.shiftKey?-1:1);
+      else if (e.key==='Enter') {
+        if (query() && !table() && (e.shiftKey || (index<0 && !pending))) advance(e.shiftKey?-1:1);
+        collapse();
+        toggle.focus({preventScroll:true});
+      } else if ((e.key==='ArrowDown' || e.key==='ArrowUp') && query() && !table())
+        advance(e.key==='ArrowDown'?1:-1);
       else return;
       e.preventDefault();e.stopPropagation();
     };
   }
-  X.find={init,sync,refresh,open,close,result,
+  X.find={init,sync,refresh,open,collapse,close,result,
     get current(){return current;},get term(){return term;}};
 })();
 </script>
@@ -19270,7 +19309,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       ['Drag a name or mark','Drop on another path to merge. Or select the source and Shift-click the destination.'],
       ['Drag a mark out','Drop in empty space to restore its original path or give it a separate name.'],
       [key('M'),'Select a name, then merge all highlighted branches into it'],
-      ['Find a path','Use double quotes for an exact name. Enter steps through matches.'],
+      ['Find a path','Use double quotes for an exact name. Use ↑ and ↓ to step through matches.'],
       [key('F2')+' / '+key('Enter'),'Rename / confirm. Changes update analysis views automatically.'],
       [key('Delete'),'Remove a level and lift its children. '+X.recordingHint],
       [key('Esc'),'Cancel a drag or edit'],
@@ -19290,7 +19329,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     ]],
   ];
   const general=[
-    [key('/'),'Find in this view. Esc closes search.'],
+    [key('/'),'Find in this view. Enter keeps the result. Esc clears the search.'],
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],
@@ -19577,11 +19616,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   };
 
   const canCompare = () => ['left', 'right'].every(side => Object.values(S.side).includes(side));
+  const chartOptions=$('chart-options'), optionsButton=chartOptions.querySelector('summary');
 
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
     $('controls').toggleAttribute('data-setup',S.tab==='setup');
-    X.violinDisplay.sync();
     X.report.refresh();
     document.querySelector('[data-prof="compare"]').disabled = !canCompare();
     press('#phase-modes button', d => d.phaseView === S.phaseView);
@@ -19598,13 +19637,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
     $('v-scale').options[0].textContent = S.mode !== 'ms' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView); });
-    $('time-arrangement').hidden = S.tab !== 'timeline' || !!X.meta.sampled_cpu;
-    $('timeline-order').hidden = S.tab !== 'timeline' && (S.tab !== 'profile' || S.prof === 'compare');
-    const options = S.tab === 'profile' ? 'Flame graph options' : X.timeViewTitle+' options';
-    const summary = $('timeline-order').querySelector('summary');
-    summary.title = options;
-    summary.setAttribute('aria-label',options);
-    if ($('timeline-order').hidden) $('timeline-order').open=false;
+    const violins=S.view==='violins' && X.violinDisplay.choices.length>0;
+    const stacks=S.tab==='timeline' || (S.tab==='profile' && S.prof!=='compare');
+    $('violin-display').hidden=!violins;
+    $('slab-colors').hidden=!stacks;
+    $('time-arrangement').hidden=S.tab!=='timeline' || !!X.meta.sampled_cpu;
+    if (violins) press('[data-violin-mode]',d=>d.violinMode===X.violinDisplay.mode);
+    chartOptions.hidden=!violins && !stacks;
+    const options=violins ? 'Violin display' : S.tab==='profile' ? 'Flame graph options' : X.timeViewTitle+' options';
+    if (chartOptions.hidden || optionsButton.title!==options) chartOptions.open=false;
+    optionsButton.title=options;
+    optionsButton.setAttribute('aria-label',options);
     syncProgress();
   }
 
@@ -19695,6 +19738,48 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     X.render();
   }
 
+  function wireChartOptions() {
+    for (const [value,name,title] of X.violinDisplay.choices) {
+      const option=document.createElement('button');
+      option.type='button';
+      option.dataset.violinMode=value;
+      option.textContent=name;
+      option.title=title;
+      $('violin-display').append(option);
+    }
+    function closeOptions() {
+      chartOptions.open=false;
+      optionsButton.focus({preventScroll:true});
+    }
+    chartOptions.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+      const {violinMode,timeline,slabColor}=b.dataset;
+      closeOptions();
+      if (violinMode) X.violinDisplay.select(violinMode);
+      else if (timeline) X.nav.arrange(timeline);
+      else if (slabColor) {
+        S.slabColors[S.tab] = slabColor;
+        X.render();
+      }
+    }));
+    chartOptions.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && chartOptions.open) {
+        e.stopPropagation();closeOptions();
+      } else if (e.key==='ArrowDown' || e.key==='ArrowUp' ||
+                 (e.target.dataset.violinMode && (e.key==='ArrowLeft' || e.key==='ArrowRight'))) {
+        e.preventDefault();
+        chartOptions.open=true;
+        const items=[...chartOptions.querySelectorAll('[role=group]:not([hidden]) button')];
+        const i=items.indexOf(e.target), columns=e.target.dataset.violinMode ? 2 : 1;
+        const step={ArrowDown:columns,ArrowUp:-columns,ArrowLeft:-1,ArrowRight:1}[e.key];
+        const next=i<0 ? items.find(b=>b.getAttribute('aria-pressed')==='true') : items[(i+step+items.length)%items.length];
+        next?.focus();
+      }
+    });
+    chartOptions.addEventListener('focusout',e=>{
+      if (e.relatedTarget && !chartOptions.contains(e.relatedTarget)) chartOptions.open=false;
+    });
+  }
+
   function wire() {
     X.on('history', (event) => {
       syncProgress();
@@ -19709,20 +19794,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     $('v-stat').addEventListener('change', e => { changeView({stat:e.target.value}); });
     $('v-scale').addEventListener('change', e => { changeView({linear:e.target.value === 'linear'}); });
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
-    const orderMenu=$('timeline-order');
-    orderMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
-      if (b.dataset.timeline) X.nav.arrange(b.dataset.timeline);
-      else {
-        S.slabColors[S.tab] = b.dataset.slabColor;
-        X.render();
-      }
-      orderMenu.open=false; orderMenu.querySelector('summary').focus();
-    }));
-    orderMenu.addEventListener('keydown',e=>{
-      if (e.key==='Escape' && orderMenu.open) {
-        e.stopPropagation(); orderMenu.open=false; orderMenu.querySelector('summary').focus();
-      }
-    });
+    wireChartOptions();
     document.querySelectorAll('#prof-modes button').forEach((b) => b.addEventListener('click', () => X.go('profile', b.dataset.prof)));
     document.querySelectorAll('#table-modes button').forEach((b) => b.addEventListener('click', () => { S.tableTree = b.dataset.tree === 'true'; X.spans.invalidate(); X.render(); }));
     $('name-text').addEventListener('click', () => X.go('profile', 'callers'));
@@ -19783,7 +19855,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
     function dismissOutside(target) {
       if (target.closest('dialog')) return;
-      if (!target.closest('#timeline-order')) orderMenu.open=false;
+      if (!chartOptions.contains(target)) chartOptions.open=false;
+      if (!target.closest('#find')) X.find.collapse();
       if (!$('rangecard').hidden && !target.closest('#rangecard,#range-chip')) X.range.close();
       if (S.card!==null && !target.closest('#card-pop,#v-add,[data-col]')) X.panel.closeCard();
       if (!target.closest('#v-factor-menu,[data-pill]')) X.violins.closeMenu();

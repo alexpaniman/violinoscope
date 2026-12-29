@@ -21,7 +21,7 @@
       ['Drag a name or mark','Drop on another path to merge. Or select the source and Shift-click the destination.'],
       ['Drag a mark out','Drop in empty space to restore its original path or give it a separate name.'],
       [key('M'),'Select a name, then merge all highlighted branches into it'],
-      ['Find a path','Use double quotes for an exact name. Enter steps through matches.'],
+      ['Find a path','Use double quotes for an exact name. Use ↑ and ↓ to step through matches.'],
       [key('F2')+' / '+key('Enter'),'Rename / confirm. Changes update analysis views automatically.'],
       [key('Delete'),'Remove a level and lift its children. '+X.recordingHint],
       [key('Esc'),'Cancel a drag or edit'],
@@ -41,7 +41,7 @@
     ]],
   ];
   const general=[
-    [key('/'),'Find in this view. Esc closes search.'],
+    [key('/'),'Find in this view. Enter keeps the result. Esc clears the search.'],
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],

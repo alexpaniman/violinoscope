@@ -110,7 +110,7 @@ async def delayed_tail(browser, folder, errors):
         assert await page.evaluate('TX.viewLoader.busy')
         await page.evaluate("TX.go('timeline','chart')")
         assert not await page.evaluate('TX.viewLoader.busy')
-        await page.click('#timeline-order summary')
+        await page.click('#chart-options summary')
         await page.click('[data-timeline=wall]')
         assert await page.evaluate('TX.nav.model().dMax') == 33100
         if zoomed:
@@ -300,7 +300,7 @@ async def main():
                 tail_page = await opened(browser, tail_fixture(Path(tails)), errors)
                 assert await tail_page.evaluate('TX.S.timeline')=='unit'
                 await tail_page.evaluate("TX.go('timeline','chart')")
-                await tail_page.click('#timeline-order summary')
+                await tail_page.click('#chart-options summary')
                 await tail_page.click('[data-timeline=wall]')
                 bounds = await tail_page.evaluate('''() => {
                   const n=TX.nav.model();return {end:n.dMax,runs:n.runs.map(r=>[r.d0,r.d1]),gaps:n.gaps.length,win:TX.nav.win()};

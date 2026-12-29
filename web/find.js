@@ -3,33 +3,64 @@
 (function () {
   'use strict';
   const X=window.TX, {$,S}=X;
-  const bar=$('find'), input=$('find-input'), toggle=$('find-open'), closeButton=$('find-close');
+  const controls=$('controls'), bar=$('find'), box=$('find-box'), input=$('find-input'), toggle=$('find-open');
   const count=$('find-count'), prev=$('find-prev'), next=$('find-next');
   const task=X.tasks.latest(()=>{});
-  let field,view,expanded=false,source,term='',hits,index=-1,pending=0,current;
+  let field,view,source,term='',hits,index=-1,pending=0,current;
   const query=()=>S[field].trim().toLowerCase();
   const table=()=>S.view==='spans' || S.view==='phase-overview';
 
-  function show(on) {
-    expanded=on;
-    toggle.setAttribute('aria-expanded',String(on));
-    input.hidden=closeButton.hidden=!on;
-    if (!on || !query()) count.hidden=prev.hidden=next.hidden=true;
+  // Measure only on opening or resizing. Keep the trigger and the covered
+  // controls in their flex line, with no tab stops behind the editor.
+  const slots=[...controls.querySelectorAll('.row > *, #comparison-presets, .chips > *')];
+  const resize=new ResizeObserver(place);
+  function place() {
+    if (box.hidden) return;
+    const mid=bar.offsetTop+bar.offsetHeight/2, width=controls.clientWidth;
+    const row=slots.filter(el=>el.offsetTop<=mid && el.offsetTop+el.offsetHeight>mid);
+    const first=row.find(el=>el.id!=='views' && el.offsetLeft<bar.offsetLeft);
+    const start=first?.offsetLeft ?? bar.offsetLeft;
+    const left=width-start>=300 ? start : 0;
+    const right=Math.min(width,Math.max(bar.offsetLeft+bar.offsetWidth,left+360));
+    const covered=row.filter(el=>el.offsetLeft<right && el.offsetLeft+el.offsetWidth>left);
+    for (const el of slots) el.toggleAttribute('data-find-covered',covered.includes(el));
+    box.style.left=left+'px';
+    box.style.width=right-left+'px';
+  }
+  function mark() {
+    const q=input.value.trim();
+    toggle.classList.toggle('active',!!q);
+    toggle.title=q ? input.placeholder+' • “'+q+'” (Esc to clear)' : input.placeholder+' (/)';
+    toggle.setAttribute('aria-label',toggle.title);
   }
   function open() {
-    show(true);
+    box.hidden=false;
+    toggle.setAttribute('aria-expanded','true');
+    place();
+    resize.observe(controls);
+    resize.observe(bar);
     input.focus({preventScroll:true});input.select();
+    refresh();
+  }
+  function collapse() {
+    if (box.hidden) return;
+    resize.disconnect();
+    box.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+    for (const el of slots) el.removeAttribute('data-find-covered');
+    mark();
   }
   function close() {
-    if (!expanded) return false;
+    if (box.hidden && !query()) return false;
     const focused=bar.contains(document.activeElement);
     if (input.value) {input.value='';filter();}
-    show(false);
+    if (box.hidden) mark(); else collapse();
     if (focused) toggle.focus({preventScroll:true});
     return true;
   }
   function result(owner,total,i=-1) {
-    if (owner!==S.view || !expanded || !query()) return;
+    if (owner!==S.view || !query()) return;
+    if (owner==='setup') index=i;
     const position=i>=0 ? X.fmtInt(i+1)+'/' : '';
     const size=total===undefined ? '…' : X.fmtInt(total);
     if (count.textContent!==position+size) {
@@ -52,15 +83,14 @@
     const changed=view!==S.view || key!==field;
     if (!changed && input.value===S[field]) return;
     reset();
-    const keep=field===key && expanded;
+    if (changed) collapse();
     field=key;view=S.view;
     input.value=S[field];
     if (view==='timeline' || view==='flame' || view==='violins') term=query();
     input.placeholder=field==='pathQuery'?'Find a path':field==='phaseQuery'?'Find a phase':'Find a span';
     input.setAttribute('aria-label',input.placeholder);
     input.setAttribute('aria-controls',view);
-    toggle.title=input.placeholder+' (/)';
-    show(keep || !!input.value);
+    mark();
   }
   function filter() {
     S[field]=input.value;
@@ -154,13 +184,19 @@
     }
   }
   function refresh() {
-    if (table() || S.view==='setup' || !expanded || !query()) return;
-    if (!X.layout.ready || X.viewLoader.busy) {
+    if (table() || S.view==='setup' || !query()) return;
+    const ready=X.layout.ready && !X.viewLoader.busy;
+    const model=ready && (S.view==='violins'?X.violins.G?.p:S.tab==='profile'?X.flame.profileModel():X.nav.model());
+    const q=query();
+    // Keep a finished search for reopening. If the view changes underneath
+    // it, keep highlighting by name but defer the next scan until requested.
+    if (box.hidden && !pending) {
+      if (source && source!==model) {reset();term=q;}
+      return;
+    }
+    if (!model) {
       source=hits=current=null;task.cancel();result(view);return;
     }
-    const model=S.view==='violins'?X.violins.G?.p:S.tab==='profile'?X.flame.profileModel():X.nav.model();
-    const q=query();
-    if (!model) return;
     if (source===model && term===q) {
       // A resize can land between typing and the next chart frame.
       if (S.view==='violins' && current && current.width!==X.violins.G.W) {
@@ -175,24 +211,32 @@
     task.run(scan(model,q),list=>{
       hits=list;
       result(view,list.length);
-      if (pending || S.view==='violins') advance(pending || 1);
+      if (pending || (S.view==='violins' && !box.hidden)) advance(pending || 1);
       pending=0;
     },delay).catch(error=>X.toast('Could not search. '+error.message));
   }
   function init() {
     toggle.onclick=open;
-    closeButton.onclick=close;
+    $('find-close').onclick=close;
     prev.onclick=()=>advance(-1);
     next.onclick=()=>advance(1);
+    // WebKit can blur an input without focusing the button being clicked.
+    box.onmousedown=e=>{if (e.target!==input) e.preventDefault();};
+    box.addEventListener('focusout',e=>{if (!box.contains(e.relatedTarget)) collapse();});
     input.oninput=filter;
     input.onkeydown=e=>{
       if (e.isComposing) return;
       if (e.key==='Escape') close();
-      else if (e.key==='Enter' && query() && !table()) advance(e.shiftKey?-1:1);
+      else if (e.key==='Enter') {
+        if (query() && !table() && (e.shiftKey || (index<0 && !pending))) advance(e.shiftKey?-1:1);
+        collapse();
+        toggle.focus({preventScroll:true});
+      } else if ((e.key==='ArrowDown' || e.key==='ArrowUp') && query() && !table())
+        advance(e.key==='ArrowDown'?1:-1);
       else return;
       e.preventDefault();e.stopPropagation();
     };
   }
-  X.find={init,sync,refresh,open,close,result,
+  X.find={init,sync,refresh,open,collapse,close,result,
     get current(){return current;},get term(){return term;}};
 })();

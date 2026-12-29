@@ -124,11 +124,11 @@
   };
 
   const canCompare = () => ['left', 'right'].every(side => Object.values(S.side).includes(side));
+  const chartOptions=$('chart-options'), optionsButton=chartOptions.querySelector('summary');
 
   function syncControls() {
     const press = (sel, on) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(on(b.dataset))));
     $('controls').toggleAttribute('data-setup',S.tab==='setup');
-    X.violinDisplay.sync();
     X.report.refresh();
     document.querySelector('[data-prof="compare"]').disabled = !canCompare();
     press('#phase-modes button', d => d.phaseView === S.phaseView);
@@ -145,13 +145,17 @@
     press('#table-modes button', (d) => (d.tree === 'true') === S.tableTree);
     $('v-scale').options[0].textContent = S.mode !== 'ms' ? 'Square root' : 'Log';
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== S.tab || (!!el.dataset.forPhase && el.dataset.forPhase !== S.phaseView); });
-    $('time-arrangement').hidden = S.tab !== 'timeline' || !!X.meta.sampled_cpu;
-    $('timeline-order').hidden = S.tab !== 'timeline' && (S.tab !== 'profile' || S.prof === 'compare');
-    const options = S.tab === 'profile' ? 'Flame graph options' : X.timeViewTitle+' options';
-    const summary = $('timeline-order').querySelector('summary');
-    summary.title = options;
-    summary.setAttribute('aria-label',options);
-    if ($('timeline-order').hidden) $('timeline-order').open=false;
+    const violins=S.view==='violins' && X.violinDisplay.choices.length>0;
+    const stacks=S.tab==='timeline' || (S.tab==='profile' && S.prof!=='compare');
+    $('violin-display').hidden=!violins;
+    $('slab-colors').hidden=!stacks;
+    $('time-arrangement').hidden=S.tab!=='timeline' || !!X.meta.sampled_cpu;
+    if (violins) press('[data-violin-mode]',d=>d.violinMode===X.violinDisplay.mode);
+    chartOptions.hidden=!violins && !stacks;
+    const options=violins ? 'Violin display' : S.tab==='profile' ? 'Flame graph options' : X.timeViewTitle+' options';
+    if (chartOptions.hidden || optionsButton.title!==options) chartOptions.open=false;
+    optionsButton.title=options;
+    optionsButton.setAttribute('aria-label',options);
     syncProgress();
   }
 
@@ -242,6 +246,48 @@
     X.render();
   }
 
+  function wireChartOptions() {
+    for (const [value,name,title] of X.violinDisplay.choices) {
+      const option=document.createElement('button');
+      option.type='button';
+      option.dataset.violinMode=value;
+      option.textContent=name;
+      option.title=title;
+      $('violin-display').append(option);
+    }
+    function closeOptions() {
+      chartOptions.open=false;
+      optionsButton.focus({preventScroll:true});
+    }
+    chartOptions.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+      const {violinMode,timeline,slabColor}=b.dataset;
+      closeOptions();
+      if (violinMode) X.violinDisplay.select(violinMode);
+      else if (timeline) X.nav.arrange(timeline);
+      else if (slabColor) {
+        S.slabColors[S.tab] = slabColor;
+        X.render();
+      }
+    }));
+    chartOptions.addEventListener('keydown',e=>{
+      if (e.key==='Escape' && chartOptions.open) {
+        e.stopPropagation();closeOptions();
+      } else if (e.key==='ArrowDown' || e.key==='ArrowUp' ||
+                 (e.target.dataset.violinMode && (e.key==='ArrowLeft' || e.key==='ArrowRight'))) {
+        e.preventDefault();
+        chartOptions.open=true;
+        const items=[...chartOptions.querySelectorAll('[role=group]:not([hidden]) button')];
+        const i=items.indexOf(e.target), columns=e.target.dataset.violinMode ? 2 : 1;
+        const step={ArrowDown:columns,ArrowUp:-columns,ArrowLeft:-1,ArrowRight:1}[e.key];
+        const next=i<0 ? items.find(b=>b.getAttribute('aria-pressed')==='true') : items[(i+step+items.length)%items.length];
+        next?.focus();
+      }
+    });
+    chartOptions.addEventListener('focusout',e=>{
+      if (e.relatedTarget && !chartOptions.contains(e.relatedTarget)) chartOptions.open=false;
+    });
+  }
+
   function wire() {
     X.on('history', (event) => {
       syncProgress();
@@ -256,20 +302,7 @@
     $('v-stat').addEventListener('change', e => { changeView({stat:e.target.value}); });
     $('v-scale').addEventListener('change', e => { changeView({linear:e.target.value === 'linear'}); });
     document.querySelectorAll('#tl-modes button').forEach((b) => b.addEventListener('click', () => X.go('timeline', b.dataset.tl)));
-    const orderMenu=$('timeline-order');
-    orderMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
-      if (b.dataset.timeline) X.nav.arrange(b.dataset.timeline);
-      else {
-        S.slabColors[S.tab] = b.dataset.slabColor;
-        X.render();
-      }
-      orderMenu.open=false; orderMenu.querySelector('summary').focus();
-    }));
-    orderMenu.addEventListener('keydown',e=>{
-      if (e.key==='Escape' && orderMenu.open) {
-        e.stopPropagation(); orderMenu.open=false; orderMenu.querySelector('summary').focus();
-      }
-    });
+    wireChartOptions();
     document.querySelectorAll('#prof-modes button').forEach((b) => b.addEventListener('click', () => X.go('profile', b.dataset.prof)));
     document.querySelectorAll('#table-modes button').forEach((b) => b.addEventListener('click', () => { S.tableTree = b.dataset.tree === 'true'; X.spans.invalidate(); X.render(); }));
     $('name-text').addEventListener('click', () => X.go('profile', 'callers'));
@@ -330,7 +363,8 @@
 
     function dismissOutside(target) {
       if (target.closest('dialog')) return;
-      if (!target.closest('#timeline-order')) orderMenu.open=false;
+      if (!chartOptions.contains(target)) chartOptions.open=false;
+      if (!target.closest('#find')) X.find.collapse();
       if (!$('rangecard').hidden && !target.closest('#rangecard,#range-chip')) X.range.close();
       if (S.card!==null && !target.closest('#card-pop,#v-add,[data-col]')) X.panel.closeCard();
       if (!target.closest('#v-factor-menu,[data-pill]')) X.violins.closeMenu();

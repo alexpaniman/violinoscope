@@ -328,8 +328,9 @@ async def check(browser, path):
     await page.goto((path/'copy.html').as_uri())
     await page.wait_for_function('window.TX?.violins?.G')
     saved = await page.evaluate('EXPLORER_SUMMARY')
-    settings = {'datasetPresets', 'pathMatching', 'timeline', 'slabColors'}
+    settings = {'datasetPresets', 'pathMatching', 'timeline', 'slabColors', 'violinMode'}
     edits = {key: saved['meta'][key] for key in settings}
+    assert edits['violinMode']=='mixed'
     assert saved == {**original, 'meta': {**original['meta'], **edits}}
     assert await page.get_by_label('P',exact=True).locator('input[value=rightOutlines]').is_checked()
     await select.click()

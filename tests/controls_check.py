@@ -159,18 +159,18 @@ async def main():
             await drag(page,head.get_by_role('separator'),50)
             assert abs((await head.bounding_box())['width']-before-50)<2
             assert await page.locator('[data-timeline=unit]').is_hidden()
-            await page.click('#timeline-order summary');await page.click('[data-timeline=unit]')
-            assert await page.evaluate("TX.S.timeline==='unit' && !document.getElementById('timeline-order').open")
+            await page.click('#chart-options summary');await page.click('[data-timeline=unit]')
+            assert await page.evaluate("TX.S.timeline==='unit' && !document.getElementById('chart-options').open")
             # With all four profile modes visible, the label and options
             # must wrap together. Neither the menu nor Fit covers a handle.
             for width,height in [(320,568),(390,680),(568,320),(640,480)]:
                 await page.set_viewport_size({'width':width,'height':height})
                 for tab,mode in [('timeline','chart'),('profile','flame')]:
                     await page.evaluate('([tab,mode])=>TX.go(tab,mode)',[tab,mode])
-                    await page.click('#timeline-order summary')
+                    await page.click('#chart-options summary')
                     assert await page.evaluate("""()=>{
                       const box=s=>document.querySelector(s).getBoundingClientRect();
-                      const modes=box('.chart-modes .seg:not([hidden])'), control=box('#timeline-order summary');
+                      const modes=box('.chart-modes .seg:not([hidden])'), control=box('#chart-options summary');
                       const menu=box('.order-menu'), fit=box('#ov-fit');
                       return Math.abs(modes.top+modes.height/2-control.top-control.height/2)<1 &&
                         menu.left>=0 && menu.right<=innerWidth && menu.bottom<=innerHeight &&

@@ -27,7 +27,7 @@
   async function build(progress) {
     const doc = { saved: new Date().toISOString(), ...(X.layouts ? X.layouts.exportState() : {unit:X.UNIT,layout:X.layout.state()}) };
     const meta = {...X.meta, datasetPresets:X.report.exportState(), pathMatching:X.alignment.spec,
-      timeline:X.nav.savedOrder(), slabColors:X.S.slabColors};
+      timeline:X.nav.savedOrder(), slabColors:X.S.slabColors, violinMode:X.violinDisplay.mode};
     const summary = {...window.EXPLORER_SUMMARY, meta};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
       '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];

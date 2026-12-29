@@ -7,8 +7,8 @@ animation frame includes handlers and a paint opportunity. Edits record the next
 paint opportunity after deferred dots are visible. This does not measure display
 scanout, OS input latency or completion of animations. Use a fresh browser for
 each run to avoid mixing local presets or JIT state between measurements.
-The optional display cycle times a native selector's change event from
-Playwright. Choosing an item from the operating system menu is excluded.
+The optional display cycle starts at the click on a display choice.
+Time spent opening and navigating the menu is excluded.
 """
 import argparse
 import asyncio
@@ -103,7 +103,7 @@ probe.arm=([type,settleOn,label])=>{
   probe.done=new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('Timed out waiting for '+type+' and its render')),30000);
     function start(event) {
-      if (!event.isTrusted && !(type==='change' && event.target.id==='violin-mode')) return;
+      if (!event.isTrusted) return;
       window.removeEventListener(type,start,true);
       const at=probe.start(event);
       if (settleOn==='find') {
@@ -262,15 +262,15 @@ async def exercise(page, args, after_edit=None):
             await page.click('#layouts')
 
     if args.display_cycles:
-        menu = page.locator('#violin-mode')
-        assert await menu.is_visible(), 'Display cycles need a comparison report'
-        modes = await menu.locator('option').evaluate_all('opts=>opts.map(o=>o.value)')
-        assert await menu.input_value() == modes[0] == 'mixed'
+        trigger = page.locator('#chart-options summary')
+        assert await trigger.is_visible(), 'Display cycles need a comparison report'
+        modes = await page.locator('[data-violin-mode]').evaluate_all('opts=>opts.map(o=>o.dataset.violinMode)')
+        assert await page.evaluate('TX.violinDisplay.mode') == modes[0] == 'mixed'
         settle['switchDisplay'] = 'dots'
         for _ in range(args.display_cycles):
             for mode in modes[1:] + modes[:1]:
-                await menu.focus()
-                await perform('switchDisplay', 'change', menu.select_option, mode)
+                await trigger.click()
+                await click('switchDisplay', f'[data-violin-mode={mode}]')
                 assert await page.evaluate("TX.violins.G.p.display?.mode || 'mixed'") == mode
 
     # A sampled process can be one very large thread. Measure a single
@@ -487,7 +487,7 @@ async def exercise(page, args, after_edit=None):
     await click('openProfile', '[data-tab=profile]')
     await find('Profile')
     if args.stress:
-        await page.locator('#timeline-order summary').click()
+        await page.locator('#chart-options summary').click()
         await click('colorThrough', '[data-slab-color=through]')
         assert await page.evaluate("TX.S.slabColors.profile==='through' && !!TX.flame.profileModel().sync.strip")
     if args.extended and await page.locator('[data-prof=compare]').is_enabled():

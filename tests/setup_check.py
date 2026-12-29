@@ -235,6 +235,7 @@ async def rename_cases(browser, folder, errors):
     assert await page.input_value('#find-input')=='"SQL"'
     assert await page.locator('.setup-path-label',has_text='SQL').count()==2
     assert await page.is_hidden('#setup-tools')
+    await page.keyboard.press('/')
     await page.fill('#find-input','"Common"')
     await settled(page)
     assert await page.inner_text('.picked .setup-path-label')=='Read / write'
@@ -396,11 +397,13 @@ async def scale_cases(browser, folder, errors):
     await settled(p)
     await p.press('#find-input','Enter')
     assert await p.locator('.picked .setup-path-label').inner_text()=='Leaf'
+    await p.keyboard.press('/')
     await p.fill('#find-input','1 task 1421')
     await settled(p)
     assert await p.locator('.picked .setup-path-label').inner_text()=='1 task 1421'
     await rename(p,'Moved')
     await settled(p)
+    await p.keyboard.press('/')
     await p.fill('#find-input','"1 task 1421"')
     await settled(p)
     assert await p.locator('.picked .setup-path-label').inner_text()=='Moved'

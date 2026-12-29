@@ -1,15 +1,9 @@
-// Temporary comparison views for the live plot. They only change how
+// Comparison views for the live plot. They only change how
 // filled datasets are drawn. Reference outlines and dots keep their roles.
 (function () {
   'use strict';
   const X=window.TX, {R,S,data,n1}=X;
-  if (X.meta.report?.mixedViolinsOnly) {
-    X.$('violin-display')?.remove();
-    X.violinDisplay={mode:'mixed',colorKey:X.sideKey,sync(){}};
-    return;
-  }
-  const control=X.$('violin-mode'), label=X.$('violin-display');
-  const choices=[
+  const choices=data.groups.length<2 || X.meta.report?.mixedViolinsOnly ? [] : [
     ['mixed','Mixed','Fill, outline and dot roles from Datasets'],
     ['pooled','Pooled','One distribution of all filled observations'],
     ['split','Split','One density per side, dots colored by dataset'],
@@ -23,25 +17,13 @@
     ['parallel','Parallel','One narrow violin per dataset'],
     ['delta','Difference','Overlap in gray, excess density on the corresponding side']
   ];
-  for (const [value,name,title] of choices) {
-    const option=new Option(name,value);
-    option.title=title;
-    control.add(option);
-  }
-  let mode='mixed';
-  function sync() {
-    label.hidden=S.view!=='violins' || data.groups.length<2;
-    if (label.hidden) return;
-    control.value=mode;
-    const option=control.selectedOptions[0];
-    label.querySelector('span').textContent=option.text;
-    control.title=option.title;
-  }
-  control.onchange=()=>{
-    mode=control.value;
+  let mode=choices.find(([id])=>id===X.meta.violinMode)?.[0] ?? 'mixed';
+  function select(value) {
+    if (value===mode || !choices.some(([key])=>key===value)) return;
+    mode=value;
     X.forgetPrepared();
     X.render();
-  };
+  }
   function colorKey(id) {
     if (S.view!=='violins' || mode==='mixed' || mode==='delta') return X.sideKey(id);
     return 'dataset:'+id;
@@ -248,5 +230,5 @@
     });
     return {shapes,ticks};
   }
-  X.violinDisplay={get mode(){return mode;},sync,colorKey,prepareSteps,draw};
+  X.violinDisplay={get mode(){return mode;},choices,select,colorKey,prepareSteps,draw};
 })();

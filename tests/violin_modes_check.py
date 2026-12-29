@@ -103,9 +103,13 @@ def live_report(browser, errors, folder):
     page.on('pageerror', lambda e: errors.append(e.stack))
     page.goto(report.as_uri())
     page.wait_for_function('window.TX?.violins?.G?.pts.length')
-    menu = page.locator('#violin-mode')
-    modes = menu.locator('option').evaluate_all('opts=>opts.map(o=>o.value)')
-    assert len(modes) == 12 and menu.input_value() == 'mixed'
+    trigger = page.locator('#chart-options summary')
+    menu = page.locator('#violin-display')
+    modes = menu.locator('button').evaluate_all('buttons=>buttons.map(b=>b.dataset.violinMode)')
+    selected = menu.locator('[aria-pressed=true]')
+    assert trigger.get_attribute('aria-label') == 'Violin display'
+    assert len(modes) == 12 and selected.get_attribute('data-violin-mode') == 'mixed'
+    assert menu.is_hidden()
     assert page.locator('#active-datasets .active-dataset > span:first-of-type').all_text_contents() == [
         'Main', 'Next', 'Lab', 'Fork']
     page.click('#range-chip')
@@ -125,7 +129,10 @@ def live_report(browser, errors, folder):
     page.keyboard.press('Escape')
     before = page.evaluate('JSON.stringify([TX.S.side,TX.layout.state()])')
     def select(mode):
-        menu.select_option(mode)
+        trigger.click()
+        assert page.is_hidden('#time-arrangement') and page.is_hidden('#slab-colors')
+        menu.locator(f'[data-violin-mode={mode}]').click()
+        assert menu.is_hidden() and selected.get_attribute('data-violin-mode') == mode
         page.wait_for_function("""m=>{
           const g=TX.violins.G;
           return (g.p.display?.mode || 'mixed')===m && g.pts.length===g.n;
@@ -190,12 +197,33 @@ def live_report(browser, errors, folder):
         assert page.evaluate("TX.violins.G.pts[0].unit.length") == 64
     page.evaluate("TX.report.setRole('Main','left');TX.report.setRole('Next','right')")
     select('parallel')
-    page.set_viewport_size(dict(width=320, height=660))
-    assert page.locator('#violin-display').evaluate('el=>el.getBoundingClientRect().right<=innerWidth')
+    for w,h in [(568,320),(320,660)]:
+        page.set_viewport_size(dict(width=w, height=h))
+        trigger.press('ArrowDown')
+        assert selected.evaluate('el=>el===document.activeElement')
+        assert page.locator('.order-menu').evaluate("""el=>{
+          const b=el.getBoundingClientRect();
+          return b.left>=0 && b.right<=innerWidth && b.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1;
+        }""")
+        page.keyboard.press('Escape')
+        assert menu.is_hidden() and trigger.evaluate('el=>el===document.activeElement')
+    page.click('[data-phase-view=table]')
+    assert trigger.is_hidden()
+    page.click('[data-phase-view=violins]')
     page.click('[data-tab=spans]')
-    assert menu.is_hidden()
+    assert trigger.is_hidden()
     page.click('[data-tab=violins]')
-    assert menu.input_value() == 'parallel'
+    assert selected.get_attribute('data-violin-mode') == 'parallel'
+    # Exporting includes the choice, but never a second set of controls.
+    for i,mode in enumerate(('parallel','mixed')):
+        copy=Path(folder)/f'copy-{i}.html'
+        copy.write_text(page.evaluate('async () => (await TX.download.build()).text()'))
+        page.goto(copy.as_uri())
+        page.wait_for_function('window.TX?.violins?.G?.pts.length')
+        assert menu.locator('button').count()==len(modes)
+        assert selected.get_attribute('data-violin-mode')==mode
+        assert page.evaluate("TX.violins.G.p.display?.mode || 'mixed'")==mode
+        select('mixed')
     page.close()
 
 
@@ -251,6 +279,16 @@ def total_durations(browser, errors, folder):
     assert page.locator('#v-over [data-col="0"]').is_visible()
     page.click('#range-chip')
     assert 'NaN' not in page.locator('#range-svg').inner_html()
+    spec['mixedViolinsOnly']=True
+    manifest.write_text(json.dumps(spec))
+    locked=folder/'mixed.html'
+    subprocess.run([sys.executable, ROOT/'violinoscope.py', '--report', manifest, '-o', locked],
+                   check=True, capture_output=True)
+    page.goto(locked.as_uri())
+    page.wait_for_function('window.TX?.violins?.G?.pts.length')
+    assert page.is_hidden('#chart-options') and not page.locator('[data-violin-mode]').count()
+    page.click('[data-tab=timeline]')
+    assert page.is_visible('#chart-options')
     page.close()
     plain = folder/'one.html'
     subprocess.run([sys.executable, ROOT/'violinoscope.py', source, '-o', plain],
@@ -260,6 +298,7 @@ def total_durations(browser, errors, folder):
     page.goto(plain.as_uri())
     page.wait_for_function('window.TX?.layout?.ready')
     assert page.evaluate("TX.S.mode==='ms'") and page.is_hidden('#v-start')
+    assert page.is_hidden('#chart-options')
     page.close()
 
 

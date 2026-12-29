@@ -20,7 +20,7 @@ async def capture(args):
         browser = await p.chromium.launch(args=[
             '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist',
         ])
-        page = await browser.new_page(viewport={'width': 1188, 'height': 690}, device_scale_factor=2,
+        page = await browser.new_page(viewport={'width': 1344, 'height': 740}, device_scale_factor=2,
                                       color_scheme='dark', reduced_motion='reduce')
         await page.context.set_offline(True)
         page.on('pageerror', lambda error: errors.append(str(error)))

@@ -95,17 +95,12 @@
           <button type="button" data-phase-view="violins" aria-pressed="true">Violins</button>
           <button type="button" data-phase-view="table" aria-pressed="false">Table</button>
         </div>
-        <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
-          <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
-          <button type="button" data-mode="parent" aria-pressed="false" title="Time in this phase divided by time in its layout parent">Share of parent</button>
-          <button type="button" data-mode="ms" aria-pressed="false" title="Milliseconds (2)">Time</button>
-        </div>
-        <div class="seg" id="statistics" data-for-phase="table" role="group" aria-label="Statistic" data-for="violins">
-          <button type="button" data-stat="median" aria-pressed="true">Median</button>
-          <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
-          <button type="button" data-stat="total" aria-pressed="false">Total</button>
-        </div>
         <div class="chart-modes">
+          <div class="seg" id="modes" role="group" aria-label="Measure" data-for="violins">
+            <button type="button" data-mode="share" aria-pressed="true" data-u title="Share of each {unit} span's time (1)">Share</button>
+            <button type="button" data-mode="parent" aria-pressed="false" title="Time in this phase divided by time in its layout parent">Share of parent</button>
+            <button type="button" data-mode="ms" aria-pressed="false" title="Milliseconds (2)">Time</button>
+          </div>
           <div class="seg" id="tl-modes" role="group" aria-label="Timeline" data-for="timeline" hidden>
             <button type="button" data-tl="chart" aria-pressed="true" data-u title="Each {unit} span on one line, what it calls stacked below, asynchronous spans on a track per name">Flame chart</button>
             <button type="button" data-tl="waterfall" aria-pressed="false" title="A row per span, as in Jaeger">Waterfall</button>
@@ -116,21 +111,29 @@
             <button type="button" data-prof="callers" aria-pressed="false" title="Call paths leading to the picked span" hidden>Callers</button>
             <button type="button" data-prof="callees" aria-pressed="false" title="Calls made inside the picked span" hidden>Callees</button>
           </div>
-          <details id="timeline-order" hidden>
+          <details id="chart-options" hidden>
             <summary class="quiet-btn" aria-label="Timeline options" title="Timeline options"><i data-icon="ellipsis"></i></summary>
             <div class="order-menu">
+              <div role="group" aria-labelledby="violin-display-label" id="violin-display" hidden>
+                <span id="violin-display-label">Violin display</span>
+              </div>
               <div role="group" aria-labelledby="time-arrangement-label" id="time-arrangement">
                 <span id="time-arrangement-label">Time axis</span>
                 <button type="button" data-timeline="unit" title="Show complete units in start order">By unit</button>
                 <button type="button" data-timeline="wall" title="Show units on the recorded clock">Wall clock</button>
               </div>
-              <div role="group" aria-labelledby="slab-color-label">
+              <div role="group" aria-labelledby="slab-color-label" id="slab-colors">
                 <span id="slab-color-label">Phase colors</span>
                 <button type="button" data-slab-color="through" title="Carry phase colors through all frames in the stack">Through the stack</button>
                 <button type="button" data-slab-color="slab" title="Use the phase color of each call path">One color per span</button>
               </div>
             </div>
           </details>
+        </div>
+        <div class="seg" id="statistics" data-for-phase="table" role="group" aria-label="Statistic" data-for="violins">
+          <button type="button" data-stat="median" aria-pressed="true">Median</button>
+          <button type="button" data-stat="mean" aria-pressed="false">Mean</button>
+          <button type="button" data-stat="total" aria-pressed="false">Total</button>
         </div>
         <div class="seg" id="table-modes" role="group" aria-label="Rows" data-for="spans" hidden>
           <button type="button" data-tree="false" aria-pressed="true" title="A row per span name">List</button>
@@ -139,20 +142,19 @@
       </div>
       <div id="find" role="search">
         <button type="button" class="quiet-btn" id="find-open" aria-label="Find" aria-keyshortcuts="/" title="Find (/)" aria-expanded="false" aria-controls="find-input"><i data-icon="search"></i><kbd aria-hidden="true">/</kbd></button>
-        <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false" hidden>
-        <span id="find-count" role="status" hidden></span>
-        <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (Shift + Enter)" hidden><i data-icon="chevron-up"></i></button>
-        <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (Enter)" hidden><i data-icon="chevron-down"></i></button>
-        <button type="button" class="quiet-btn" id="find-close" aria-label="Close search" title="Close search (Esc)" hidden><i data-icon="x"></i></button>
+        <div id="find-box" hidden>
+          <i data-icon="search"></i>
+          <input id="find-input" type="search" aria-label="Find" autocomplete="off" spellcheck="false">
+          <span id="find-count" role="status"></span>
+          <button type="button" class="quiet-btn" id="find-prev" aria-label="Previous match" title="Previous match (↑)"><i data-icon="chevron-up"></i></button>
+          <button type="button" class="quiet-btn" id="find-next" aria-label="Next match" title="Next match (↓)"><i data-icon="chevron-down"></i></button>
+          <button type="button" class="quiet-btn" id="find-close" aria-label="Clear search" title="Clear search (Esc)"><i data-icon="x"></i></button>
+        </div>
       </div>
       <div class="filters">
         <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
           <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
         </button>
-        <label id="violin-display" hidden>
-          <span></span><i data-icon="chevron-down"></i>
-          <select id="violin-mode" aria-label="Violin display"></select>
-        </label>
         <div class="chips">
           <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>

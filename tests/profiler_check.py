@@ -92,7 +92,7 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             assert await page.evaluate('TX.nav.model().dMax')==2
             await page.evaluate("TX.go('timeline');TX.nav.arrange('wall')")
             assert await page.evaluate('TX.nav.model().dMax')==11
-            await page.click('#timeline-order summary')
+            await page.click('#chart-options summary')
             await page.click('[data-slab-color=slab]')
             async with page.expect_download() as pending:
                 await page.click('#download')
@@ -109,12 +109,12 @@ compiler 10/10 2.000000: 2000000 cpu-clock:u:
             await page.click('[data-tab="timeline"]')
             assert await page.evaluate('TX.S.tab')=='timeline'
             assert await page.locator('#tl-modes').get_attribute('aria-label')=='Samples'
-            assert await page.locator('#timeline-order summary').get_attribute('aria-label')=='Samples options'
+            assert await page.locator('#chart-options summary').get_attribute('aria-label')=='Samples options'
             await page.keyboard.press('?')
             assert await page.inner_text('#keys details[open] summary')=='Flame graph and Samples'
             assert 'Timeline' not in await page.locator('#keys').inner_text()
             await page.keyboard.press('Escape')
-            await page.click('#timeline-order summary')
+            await page.click('#chart-options summary')
             assert await page.locator('#time-arrangement').is_hidden()
             assert await page.locator('[data-slab-color=through]').is_visible()
             await page.keyboard.press('Escape')

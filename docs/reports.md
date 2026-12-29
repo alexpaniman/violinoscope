@@ -85,7 +85,16 @@ compares the medians of the per-query medians. This gives each matched query equ
 even when one side has more runs. The value columns include unmatched observations. An
 observed zero counts. When the two fills have no shared queries and the query selector is clear, each side uses its own queries. Each query has equal weight on its side. The tooltip identifies this independent comparison. An absent selector shows **N/A**.
 
-The temporary **Mixed** menu next to the dataset selector changes how filled datasets are shown in Phases. **Pooled** weights each observation equally. **Stacked** splits density by dataset contribution. **Split** shows a density per side with dataset-colored dots. **Half layers** keeps one density per dataset on the assigned side. **Difference** uses gray for common density and color for the excess on each side. **Intervals** shows the 10th to 90th percentiles and the middle half of observations. Outlines, markers and disabled datasets keep their assigned roles throughout. These previews last for the current session. A PNG captures the visible display.
+In reports with multiple datasets, open **Phases → Violins → …** to change how filled datasets are drawn. **Mixed** starts with the roles you assigned. Changing the display keeps those roles and all measurements intact. Downloaded reports reopen with the chosen display.
+
+| To see | Choose |
+| --- | --- |
+| All filled observations together | **Pooled** gives each observation equal weight. **Stacked** shows each dataset’s contribution to the density. |
+| How the two sides differ | **Split** colors dots by dataset. **Difference** shows common density in gray and the excess on each side in color. |
+| Each dataset’s shape | **Parallel** places violins side by side. **Overlay** overlaps them. **Outlines** draws contours. **Half layers** keeps each dataset on its assigned side. |
+| Individual values or percentiles | **Dots** shows the observations. **Raincloud** adds a pooled density beside separate strips of dots. **Intervals** marks the median, quartiles and 10th to 90th percentiles. |
+
+Press **/** to search the current view. Use **↑** and **↓** to move between matches on charts and in Setup. **Enter** or clicking away folds the field and keeps your result. The blue magnifier indicates an active search. Press **/** to edit it or **Esc** to clear it.
 
 The duration chart uses all active units before the range filter. Each histogram shows the fraction of that side’s units per bucket. Hover a bar for the counts. **Separate** aligns two breakdowns on the same duration and frequency scales with the same phase order. **Together** pairs the bars over one breakdown of the pooled fills. Reference curves and dots do not enter the phase averages. Drag over either plot to set one global range. Choose **All** or double-click the plot to clear it.
 
@@ -199,7 +208,7 @@ Click a name to edit every recording at that path. Click a mark to edit only the
 | Remove an extra wrapper or leaf | Choose **Remove level** to lift its children, or **Skip** for a leaf. **Delete** does either. |
 | Move a branch to a new location | Choose the route icon and click an existing destination or enter a full path. Begin with the unit. Separate names with `/` and escape literal slashes and backslashes as `\/` and `\\`. Missing parents are inferred. |
 
-Press **/** to search current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Press Enter to step through multiple hits with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
+Press **/** to search current and original names. Put a name in double quotes, such as `"Frontend"`, for an exact case-sensitive match. Use **↑** and **↓** to step through matches with their callers. A violin's **Find in Setup** action searches for its underlying span, even after changing the violin label. Clear the search to return to the previous folds.
 
 The tree previews each edit. Phases, Flame graph and Spans update automatically. On large reports, switching views or downloading waits for the measurements. **Cancel** during an update returns to the last completed state. Press **Ctrl+Z** or **⌘Z** to undo a path or layout edit from any tab. Add **Shift** to redo. **Reset paths** restores all original paths. To restore just one recording, click its heading and choose **Restore**. Timeline always keeps the original calls, links and clocks.
 

@@ -23,7 +23,7 @@ Jump to the [measurements](#interactive-results), [sustained scrolling and zoom]
 | Navigate | `profile.js` provides merged profiles, call relationships and span totals. `time-axis.js` and `nav.js` own time transforms and navigation. `waterfall.js` maps visible rows to calls and folds. `rows.js` indexes sorted tables. |
 | Compare | `comparison.js` matches queries and counts observations. For independent queries with a single nested run each it sums by path before building the graph. Repeated runs, paired queries and overlapping calls require per-query means. Graph widths include absent runs as zero. Timing means exclude them. |
 | Compare duration ranges | `range-data.js` bins each fill and builds one phase partition for both plots. `range.js` owns the SVG, previews drags and commits one global filter on release. |
-| Draw Phases | `phase-data.js` defines cohorts and visible values. `render.js` computes distributions and dot geometry. `violin-display.js` prepares optional experimental series without changing saved roles or measurements. `violins.js` supplies the visible columns to `phase-svg.js` for curves and labels. `gl.js` draws dots with WebGL or a tiled software renderer. Hit tests use the last complete set of visible points. |
+| Draw Phases | `phase-data.js` defines cohorts and visible values. `render.js` computes distributions and dot geometry. `violin-display.js` prepares the chosen display without changing saved roles or measurements. `violins.js` supplies the visible columns to `phase-svg.js` for curves and labels. `gl.js` draws dots with WebGL or a tiled software renderer. Hit tests use the last complete set of visible points. |
 | Draw calls | `flame-geometry.js` indexes the intervals on each row. `flame-paint.js` paints visible bars in the merged graph and the span picker. The graph and Timeline use the same pixel boundaries for rendering and hit tests. |
 | Schedule | `tasks.js` runs the same iterations synchronously or in batches. `view-loader.js` owns the pending view request. A canceled build cannot publish stale results. A staged layout has its own path index and measurements until commit. |
 
@@ -314,7 +314,8 @@ python3 tests/workload_bench.py out-units/index.html --runs 1 --steps 4 --edits 
 python3 tools/check_workload.py out-units/displays.json
 ```
 
-The display test uses Playwright's selector change event. It excludes the
+The display test starts when Playwright clicks a display choice. The
+measurements below used the previous selector's change event. Both exclude
 time spent choosing a menu item. Times are milliseconds across 36 changes,
 with the same browser and viewport as above. All four runs used the 2D
 dot renderer. The browser still composites the SVG curves separately.

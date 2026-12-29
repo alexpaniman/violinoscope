@@ -69,7 +69,7 @@ async def check_colors(page):
         await page.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
     await after_paint()
     async def choose(mode):
-        await page.click('#timeline-order summary')
+        await page.click('#chart-options summary')
         await page.click(f'[data-slab-color={mode}]')
         await after_paint()
 

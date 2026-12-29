@@ -12,10 +12,62 @@ from browser_check import ARGS, opened
 from setup_check import ROOT, settled
 
 
+async def footprint(page):
+    """Search can cover toolbar controls, but must never add a line."""
+    field=page.locator('#find-input')
+    height="document.querySelector('#controls').offsetHeight"
+    for w in (1460,1280,1024,802,620,390,320):
+        await page.set_viewport_size(dict(width=w,height=780))
+        await page.evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))')
+        before=await page.evaluate(height)
+        await page.keyboard.press('/')
+        await field.fill('run')
+        assert await page.evaluate(height)==before, w
+        assert await page.evaluate("""()=>{
+          const box=document.querySelector('#find-box').getBoundingClientRect();
+          const controls=document.querySelector('#controls').getBoundingClientRect();
+          const field=document.querySelector('#find-input').getBoundingClientRect();
+          return field.width>=100 && box.left>=controls.left-1 && box.right<=controls.right+1 &&
+            [...document.querySelectorAll('#controls button, #controls summary')].every(el=>{
+              if (el.closest('#find') || !el.checkVisibility({visibilityProperty:true})) return true;
+              const b=el.getBoundingClientRect();
+              return b.left>=box.right || b.right<=box.left || b.bottom<=box.top || b.top>=box.bottom;
+            });
+        }"""), w
+        await field.blur()
+        assert await field.is_hidden(), w
+        assert await page.evaluate(height)==before, w
+        assert await page.is_visible('#find-open.active')
+        assert not await page.locator('[data-find-covered]').count()
+        await page.keyboard.press('Escape')
+        assert not await field.input_value() and not await page.locator('#find-open.active').count()
+
+
+async def touch(browser,report,errors):
+    page=await browser.new_page(viewport=dict(width=320,height=660),has_touch=True)
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.set_default_timeout(6000)
+    await page.goto(report.as_uri())
+    await page.wait_for_function('window.TX?.violins?.G?.pts.length')
+    await page.tap('#chart-options summary')
+    await page.tap('[data-violin-mode=dots]')
+    await page.wait_for_function("TX.violins.G.p.display?.mode==='dots'")
+    height=await page.locator('#controls').evaluate('el=>el.offsetHeight')
+    await page.tap('#find-open')
+    await page.fill('#find-input','run')
+    await page.tap('#find-next')
+    assert await page.inner_text('#find-count')=='2/2'
+    assert await page.locator('#controls').evaluate('el=>el.offsetHeight')==height
+    await page.tap('#find-close')
+    assert await page.is_hidden('#find-input') and not await page.evaluate('TX.find.term')
+    await page.close()
+
+
 async def search(page):
     await page.set_viewport_size(dict(width=390, height=780))
     field=page.locator('#find-input')
     count=page.locator('#find-count')
+    trigger=page.locator('#find-open')
     assert await field.is_hidden()
     assert await page.locator('#undo,#redo,#help,#range-clear,#spans-summary').count()==0
     await page.keyboard.press('Control+/')
@@ -31,42 +83,62 @@ async def search(page):
     assert await page.evaluate('TX.find.current.item.cols[TX.find.current.i].id')=='emit'
     await field.fill('run')
     assert await count.inner_text()=='1/2'
-    await field.press('Enter')
+    await field.press('ArrowDown')
     assert await count.inner_text()=='2/2'
-    await field.press('Shift+Enter')
+    await field.press('ArrowUp')
     assert await count.inner_text()=='1/2'
+    await field.press('Enter')
+    assert await field.is_hidden() and await count.text_content()=='1/2'
+    assert 'run' in await trigger.get_attribute('title')
     await page.click('[data-phase-view=table]')
+    assert await field.is_hidden()
     assert await field.input_value()=='run'
     assert await page.locator('#phase-overview mark').count()==2
+    await trigger.click()
     assert await count.inner_text()=='2'
     await page.click('[data-tab=spans]')
     assert await field.is_hidden()
     await page.click('#find-open')
     await field.fill('Run rules')
     assert await count.inner_text()=='1'
+    await field.press('Enter')
+    assert await field.is_hidden() and await page.locator('#spans tbody tr[data-name]').count()==1
     await page.click('[data-tree=true]')
-    assert await count.inner_text()=='3'
+    assert await count.text_content()=='3'
     await page.click('[data-tab=profile]')
     await page.wait_for_function('!TX.viewLoader.busy')
+    assert await field.is_hidden()
+    await page.keyboard.press('/')
     assert await field.input_value()=='Run rules'
     await page.click('#find-prev')
     assert await count.inner_text()=='3/3'
     assert await page.evaluate('TX.find.current.item.rects[TX.find.current.i].node.name')=='Run rules'
     await page.click('[data-tab=timeline]')
     await page.wait_for_function('!TX.viewLoader.busy')
-    assert await count.inner_text()=='256'
+    # Hold the first scan. Enter must still visit its match after folding.
+    await page.evaluate("""()=>{
+      const {batch}=TX.tasks, resume=TX.yieldTask;
+      TX.tasks.batch=steps=>{TX.tasks.batch=batch;return {done:false};};
+      TX.yieldTask=()=>new Promise(resolve=>{TX.yieldTask=resume;window.finishSearch=resolve;});
+    }""")
+    await page.keyboard.press('/')
+    assert await count.inner_text()=='…'
     await field.press('Enter')
-    assert await count.inner_text()=='1/256'
+    assert await field.is_hidden()
+    await page.evaluate('finishSearch()')
+    await page.wait_for_function('TX.find.current && document.querySelector("#find-count").textContent==="1/256"')
     await page.click('[data-tl=waterfall]')
     await page.click('#timeline [data-level=none]')
-    await field.press('Shift+Enter')
-    assert await count.inner_text()=='256/256'
-    await page.locator('#timeline .tl-row.on .nm',has_text='Run rules').wait_for()
-    await field.press('Escape')
-    await page.wait_for_function('!document.querySelector("#timeline .tl-row.on") && !TX.find.current')
-    await page.click('#timeline-order summary')
     await page.keyboard.press('/')
-    assert not await page.evaluate('document.querySelector("#timeline-order").open')
+    await field.press('Shift+Enter')
+    assert await field.is_hidden() and await count.text_content()=='256/256'
+    await page.locator('#timeline .tl-row.on .nm',has_text='Run rules').wait_for()
+    await page.keyboard.press('Escape')
+    await page.wait_for_function('!document.querySelector("#timeline .tl-row.on") && !TX.find.current')
+    assert await field.input_value()==''
+    await page.click('#chart-options summary')
+    await page.keyboard.press('/')
+    assert not await page.evaluate('document.querySelector("#chart-options").open')
     assert await field.evaluate('el=>el===document.activeElement')
     await page.click('#open-setup')
     await settled(page)
@@ -77,14 +149,19 @@ async def search(page):
     assert await field.input_value()=='Compile query /'
     await field.fill('"Run rules"')
     await field.press('Enter')
+    assert await field.is_hidden()
+    await trigger.click()
     assert await count.inner_text()=='1/3'
     await page.click('#find-next')
-    assert await count.inner_text()=='2/3'
+    assert await count.inner_text()=='2/3' and await field.is_visible()
+    await field.press('Enter')
+    assert await field.is_hidden() and await count.text_content()=='2/3'
+    await trigger.click()
     await page.click('#find-close')
     assert await field.is_hidden() and await page.locator('.setup-path-label').count()>3
     await page.click('[data-tab=violins]')
     assert await field.input_value()=='run'
-    await field.press('Escape')
+    await page.keyboard.press('Escape')
     assert await field.is_hidden()
     assert await page.evaluate('TX.S.sel===null && TX.S.name===null && !TX.picked.size && !TX.history.next("undo")')
 
@@ -127,7 +204,7 @@ async def history(page):
     assert await rules.count()==1
     await page.click('[data-tab=violins]')
     await page.evaluate("TX.setFactor('parse',.5)")
-    selector=page.locator('#violin-mode')
+    selector=page.locator('#chart-options summary')
     await selector.press('/')
     assert await page.evaluate("document.activeElement.id==='find-input'")
     await page.keyboard.press('Escape')
@@ -182,9 +259,11 @@ async def run(engine):
             errors=[]
             page=await opened(browser, report.as_uri(), errors)
             page.set_default_timeout(6000)
+            await footprint(page)
             await search(page)
             await folded_phases(page)
             await history(page)
+            await touch(browser,report,errors)
             assert not errors,errors
             await browser.close()
     print('Shared search and chronological undo across all views passed')
