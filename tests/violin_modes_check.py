@@ -110,6 +110,14 @@ def live_report(browser, errors, folder):
         'Main', 'Next', 'Lab', 'Fork']
     page.click('#range-chip')
     page.wait_for_selector('.range-plot .band-label')
+    label = page.locator('.range-plot .band-label').last
+    swatch = label.locator('rect[rx]')
+    swatch.hover()
+    assert page.locator('#tip').is_visible() and label.text_content() in page.locator('#tip').inner_text()
+    page.get_by_role('checkbox', name='Group colors').uncheck()
+    label.hover()
+    assert page.locator('#tip').is_visible() and label.text_content() in page.locator('#tip').inner_text()
+    page.get_by_role('checkbox', name='Group colors').check()
     left, right = page.locator('.range-plot').evaluate_all("""plots=>plots.map(p=>
       Object.fromEntries([...p.querySelectorAll('.band-label')].map(e=>[e.textContent,e.dataset.k])))""")
     assert 'Verify plan' not in left and 'Verify plan' in right
@@ -228,6 +236,7 @@ def total_durations(browser, errors, folder):
     page.click('[data-phase-view=violins]')
     page.click('#range-chip')
     assert page.locator('.range-plot').count() == 2 and not page.locator('.band-label').count()
+    assert page.locator('#range-colors').is_hidden()
     assert 'Set · C' in page.locator('#range-svg').text_content()
     page.click('[data-plots=together]')
     assert page.locator('.range-plot').count() == 1

@@ -161,25 +161,40 @@
     const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+labels[p.node]
       : p.kind==='own' ? labels[p.node]+': own time' : labels[p.node];
     const shown=yield* X.partitionSteps(rc.ranking,branches,tops,none,limit);
-    const order=new Map(),parts=[];
-    // Use layout order as the tie-breaker, independent of sample counts.
-    const live=shown.filter(p=>!p.silent);
-    live.sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
-    for (const part of live) {
+    const parts=[];
+    for (const part of shown) {
+      if (part.silent) continue;
       // The breakdown can split a configured violin into recorded steps.
       // Those steps still belong to the same colored branch as their owner.
       let owner=part.node ?? -1;
       while (owner>=ids.length) owner=branches.parent[owner];
       const hue=owner<0 ? null : X.layout.familyOf(ids[owner]) ?? null;
-      if (!order.has(hue)) order.set(hue,order.size);
       const path=[];
       if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=branches.parent[k]) path.unshift(labels[k]);
       parts.push({...part,label:nameOf(part),path,hue});
     }
-    parts.sort((a,b)=>order.get(a.hue)-order.get(b.hue));
+    // Keep the original partition order. The alternate order places
+    // families by their first appearance in the layout on either side.
+    const byColor=parts.slice().sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
+    const order=new Map();
+    for (const {hue} of byColor) if (!order.has(hue)) order.set(hue,order.size);
+    byColor.sort((a,b)=>order.get(a.hue)-order.get(b.hue));
     for (const panel of panels) {
+      const curves=new Map(parts.map(p=>[p,panel.source.mean.values(p.ks)]));
+      panel.bands={parts,byColor,curves};
+    }
+    orderBands(rc,rc.groupColors);
+  }
+
+  // Reorder only the displayed curves. Neither the cut nor the sampled
+  // shares depend on the way bands are stacked.
+  function orderBands(rc,groupColors=true) {
+    rc.groupColors=groupColors;
+    for (const panel of rc.panels) {
+      if (!panel.bands) continue;
       const dom=panel.source;
-      const series=parts.map(part=>dom.mean.values(part.ks));
+      const parts=groupColors ? panel.bands.byColor : panel.bands.parts;
+      const series=parts.map(part=>panel.bands.curves.get(part));
       const mean=Array.from(dom.grid,(_,j)=>Float64Array.from(series,values=>values[j]));
       const cum=mean.map(row=>{
         const values=[0];
@@ -189,5 +204,5 @@
       panel.dom={...dom,mean,sourceMean:dom.mean,parts,cum};
     }
   }
-  X.rangeData={distribution,breakdownSteps};
+  X.rangeData={distribution,breakdownSteps,orderBands};
 })();

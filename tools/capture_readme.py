@@ -32,10 +32,13 @@ async def capture(args):
         await page.evaluate('document.fonts.ready')
         await page.evaluate('TX.checkLayout = true; TX.layout.check()')
 
-        async def shot(name, clip=None):
-            await page.mouse.move(1, 1)
+        async def settle():
             await page.wait_for_function('!TX.viewLoader.busy && !TX.setup.preparing')
             await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+
+        async def shot(name, clip=None):
+            await page.mouse.move(1, 1)
+            await settle()
             assert await page.locator('#tip').is_hidden(), f'Unexpected tooltip over {name}'
             await page.screenshot(path=str(out / f'{name}.png'), clip=clip, animations='disabled')
 
@@ -72,8 +75,10 @@ async def capture(args):
             await frontends.first.locator('[data-fold]').click()
         await page.evaluate('TX.timeline.selectionChanged(false)')
         await page.locator('.tl-row.sel .nm', has_text='CodeGenPasses').first.wait_for()
-        last = await page.locator('.tl-row.sel').last.bounding_box()
-        await shot('clang-waterfall', {'x': 0, 'y': 0, 'width': 1200, 'height': last['y'] + last['height'] + 4})
+        # Selection scrolls and replaces the virtual rows on the next frame.
+        await settle()
+        bottom = await page.locator('.tl-row.sel').last.evaluate('row => row.getBoundingClientRect().bottom')
+        await shot('clang-waterfall', {'x': 0, 'y': 0, 'width': 1200, 'height': bottom + 4})
 
         await page.set_viewport_size({'width': 1200, 'height': 440})
         await page.click('[data-tl=chart]')

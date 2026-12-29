@@ -89,6 +89,8 @@ The temporary **Mixed** menu next to the dataset selector changes how filled dat
 
 The duration chart uses all active units before the range filter. Each histogram shows the fraction of that side’s units per bucket. Hover a bar for the counts. **Separate** aligns two breakdowns on the same duration and frequency scales with the same phase order. **Together** pairs the bars over one breakdown of the pooled fills. Reference curves and dots do not enter the phase averages. Drag over either plot to set one global range. Choose **All** or double-click the plot to clear it.
 
+**Group colors** keeps bands with the same phase color next to each other. Clear it to see the original order in which the chart splits phases into bands. Both plots use the same order. Switching changes only where the bands and their labels are drawn.
+
 Drag the chart’s lower left corner to give the breakdown more space.
 
 For recordings with only unit spans, use **Time** to compare durations. Each observation appears in the root violin. The range control shows histograms. Use **Phases → Table** to compare the active datasets and hover over **Speedup** to check how many queries matched.

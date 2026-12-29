@@ -146,6 +146,37 @@ test('recorded substeps inherit their owner color and stay adjacent on both plot
  }
  near(panels[1].dom.mean[0][1],0);
 });
+test('switching band order restores the original split without rereading paths or changing shares',()=>{
+ const labels=['Request','Read','Decode','Write','Encode','Outside'];
+ const branches={parent:[-1,0,0,0,0,-1],first:[1,0,0,0,0,0],next:[0,2,3,4,0,0]};
+ X.layout={
+  *breakdownSteps(){return {labels,ids:labels.slice(0,5),branches,tops:[0],none:5};},
+  familyOf:id=>['Read','Write'].includes(id)?'teal':'gold'
+ };
+ const rows=[[0,.10,.50,.25,.15],[0,.12,.48,.26,.14]];
+ const panels=rows.map(row=>{
+  const mean=seriesOf([0],[new Map(row.map((v,k)=>[k,v]))],[0],labels.length);
+  return {source:{mean,grid:[0]}};
+ });
+ const rc={panels};
+ X.tasks.finish(X.rangeData.breakdownSteps(rc,8));
+ function check(order) {
+  for (const [i,{dom}] of panels.entries()) {
+   assert.deepEqual(Array.from(dom.parts,p=>p.node),order);
+   order.forEach((k,j)=>{
+    near(dom.mean[0][j],rows[i][k]);
+    near(dom.cum[0][j+1]-dom.cum[0][j],rows[i][k]);
+   });
+   near(dom.cum[0].at(-1),1);
+  }
+ }
+ check([1,3,2,4]);
+ for (const panel of panels) panel.source.mean.values=()=>assert.fail('Recomputed an existing curve');
+ X.rangeData.orderBands(rc,false);
+ check([1,4,3,2]);
+ X.rangeData.orderBands(rc,true);
+ check([1,3,2,4]);
+});
 test('switching sides regroups sparse bins and weights individual units without rescanning',()=>{
  const labels=['Compile','Prepare','Optimize','Outside'];
  const branches={parent:[-1,0,0,-1],first:[1,0,0,0],next:[0,2,0,0]};

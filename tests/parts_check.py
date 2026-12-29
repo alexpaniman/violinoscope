@@ -30,15 +30,19 @@ async def main():
             chip.click();
             if (!TX.range.preparing || !save.disabled || !svg.querySelector('path') || !document.querySelector('#range-hi').value)
               return false;
+            const colors=document.querySelector('#range-colors');
+            colors.click();
+            if (colors.checked || !TX.range.preparing || waiting.length!==1) return false;
             for (const id of Object.keys(roles)) TX.S.side[id]='marker';
             TX.render();
-            if (TX.range.preparing || !svg.textContent.includes('Choose a dataset')) return false;
+            if (TX.range.preparing || colors.offsetWidth || !svg.textContent.includes('Choose a dataset')) return false;
             waiting.shift()();
             await schedule();
             if (svg.querySelector('.band-label')) return false;
             Object.assign(TX.S.side,roles);
             TX.render();
-            if (!TX.range.preparing) return false;
+            if (!TX.range.preparing || colors.checked) return false;
+            colors.click();
             chip.click();
             waiting.shift()();
             await schedule();

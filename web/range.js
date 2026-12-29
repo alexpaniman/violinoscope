@@ -209,13 +209,16 @@
     $('range-mode').hidden=rc.groups.length!==2;
     for (const b of $('range-mode').children)
       b.setAttribute('aria-pressed',(b.dataset.plots==='split')===rc.split);
+    const colors=$('range-colors');
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
+    colors.parentElement.hidden=onlyTimes || !rc.groups.length;
+    if (rc.groupColors!==colors.checked) X.rangeData.orderBands(rc,colors.checked);
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
-    const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
+    const labels=clamp(W*.36,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
     const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
     const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
     const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
@@ -306,15 +309,18 @@
     // Names at the right, each level with its band's end, spread apart where bands are thin.
     const GAP = 12.5, at = visible.map(k => ({ k, y: yOf((cum[G - 1][k] + cum[G - 1][k + 1]) / 2), ly: 0 }));
     // Pushed down to clear the one above, then back up from the bottom to stay inside the chart.
-    at[0].ly = at[0].y;
+    at[0].ly = Math.max(at[0].y, y0 + GAP / 2);
     for (let q = 1; q < at.length; q++) at[q].ly = Math.max(at[q].y, at[q - 1].ly + GAP);
-    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - 4);
+    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - GAP / 2);
     for (let q = at.length - 2; q >= 0; q--) at[q].ly = Math.min(at[q].ly, at[q + 1].ly - GAP);
     for (const { k, y, ly } of at) {
       out.push(`<path d="M${n1(xb + 2)} ${n1(y)}C${n1(xb + 8)} ${n1(y)} ${n1(xb + 6)} ${n1(ly)} ${n1(xb + 12)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
-      out.push(`<rect x="${n1(xb + 14)}" y="${n1(ly - 4)}" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
-      out.push(X.txt(xb + 26, ly, X.fitText(parts[k].label, 11, 400, W - xb - 30), { base: 'central', fill: T.ink, size: 11,
-        extra: ` class="band-label" data-k="${k}" ` }));
+      // The swatch and its label form one continuous hover target.
+      const label=X.fitText(parts[k].label,11,400,W-xb-30);
+      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+14)} ${n1(ly)})">`);
+      out.push(`<rect x="0" y="-${GAP/2}" width="${n1(16+X.textWidth(label,11,400))}" height="${GAP}" fill="transparent"/>`);
+      out.push(`<rect y="-4" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
+      out.push(X.txt(12,0,label,{base:'central',fill:T.ink,size:11}),'</g>');
     }
     return out;
   }
@@ -412,13 +418,18 @@
   }
 
   function wireCard() {
+    function redraw() {
+      X.hideTip();
+      $('card-cross').hidden=true;
+      hoverBand(-1);
+      renderCard();
+    }
+    $('range-colors').onchange=redraw;
     $('range-mode').onclick=e=>{
       const button=e.target.closest('[data-plots]');
       if (!button) return;
       separate=button.dataset.plots==='split';
-      X.hideTip();
-      $('card-cross').hidden=true;
-      renderCard();
+      redraw();
     };
     const grip=$('range-resize'),card=$('rangecard');
     let sizing=null, frame=0;

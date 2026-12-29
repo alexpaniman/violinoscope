@@ -281,9 +281,16 @@ async def check(browser, path):
     await plots.last.locator('.band-label').first.hover()
     assert await page.locator('#range-svg .band.on').count()==2
     assert await page.locator('#tip').is_visible()
+    colors=page.get_by_role('checkbox', name='Group colors')
+    assert await colors.is_checked()
+    await colors.uncheck()
+    assert await page.locator('#tip').is_hidden()
+    await plots.first.locator('.band-label').last.hover()
+    assert await page.locator('#range-svg .band.on').count()==2
     await page.click('#range-mode [data-plots=together]')
     await page.wait_for_function('!TX.range.preparing')
     assert await plots.count()==1 and await plots.locator('.range-bars').count()==2
+    assert not await colors.is_checked()
     await page.click('#range-mode [data-plots=split]')
     await page.wait_for_function('!TX.range.preparing')
     # Both charts use a single range. Dragging over the second chart moves
@@ -296,6 +303,9 @@ async def check(browser, path):
     assert await page.evaluate("band.isConnected && !TX.S.range && document.querySelector('#range-svg .range-mask').width.baseVal.value>0")
     await page.mouse.up()
     assert await page.evaluate('TX.S.range?.length===2')
+    selected=await page.evaluate('TX.S.range')
+    await colors.press('Space')
+    assert await colors.is_checked() and await page.evaluate('TX.S.range')==selected
     await page.click('#range-all')
     box=await page.locator('#range-resize').bounding_box()
     svg=page.locator('#range-svg')

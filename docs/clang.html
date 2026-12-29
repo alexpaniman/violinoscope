@@ -261,7 +261,7 @@ canvas.layer { transform-origin:0 0; }
   position: absolute; z-index: 6; width: min(400px, calc(100% - 16px));
   background: var(--surface); border: 1px solid var(--edge); border-radius: 10px; box-shadow: var(--shadow); padding: 8px 12px 7px;
 }
-#rangecard { width:min(700px,100% - 16px); max-width:calc(100% - 16px); overflow-y:auto; container-type:inline-size;
+#rangecard { width:min(768px,100% - 16px); max-width:calc(100% - 16px); overflow-y:auto; container-type:inline-size;
   box-sizing:border-box; padding-bottom:20px; }
 #range-all:disabled { opacity: .4; cursor: default; }
 #range-all:disabled:hover { background: none; color: var(--muted); }
@@ -269,15 +269,18 @@ canvas.layer { transform-origin:0 0; }
 .card-head > * { white-space: nowrap; }
 .card-title { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:12px; font-weight:500; color:var(--muted); }
 #range-mode button { padding:3px 8px; font-size:11.5px; }
-@container (max-width:480px) {
+.range-colors { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:0 3px; font-size:11.5px; color:var(--ink); cursor:pointer; }
+.range-colors input { margin:0; accent-color:var(--ink); cursor:pointer; }
+@container (max-width:600px) {
   #rangecard .card-head { flex-wrap:wrap; gap:4px 6px; justify-content:space-between; }
   #rangecard .card-title { flex:1; }
   #rangecard .spacer { flex:0 0 100%; height:0; order:3; }
   #range-mode { order:1; }
   #range-picture { order:2; }
-  #rangecard .range-inputs { order:4; flex:1; }
-  #rangecard .range-inputs input { flex:1; }
+  #rangecard .range-inputs { order:4; flex:1; min-width:0; }
+  #rangecard .range-inputs input { flex:1; min-width:0; }
   #range-all { order:5; }
+  .range-colors { order:6; }
 }
 /* The range as one field, and All beside it as its button, both of a height. */
 .range-inputs { display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; height: 26px; padding: 0 9px 0 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
@@ -1184,6 +1187,9 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
         </span>
         <button class="text-btn small" id="range-all" type="button" title="Every duration (double-click the histogram)">All</button>
         <span class="spacer"></span>
+        <label class="range-colors" title="Keep bands of the same color together. Uncheck for the original band order." hidden>
+          <input type="checkbox" id="range-colors" checked> Group colors
+        </label>
         <div class="seg" id="range-mode" role="group" aria-label="Compare phase breakdowns" hidden>
           <button type="button" data-plots="split">Separate</button>
           <button type="button" data-plots="together">Together</button>
@@ -13557,25 +13563,40 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+labels[p.node]
       : p.kind==='own' ? labels[p.node]+': own time' : labels[p.node];
     const shown=yield* X.partitionSteps(rc.ranking,branches,tops,none,limit);
-    const order=new Map(),parts=[];
-    // Use layout order as the tie-breaker, independent of sample counts.
-    const live=shown.filter(p=>!p.silent);
-    live.sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
-    for (const part of live) {
+    const parts=[];
+    for (const part of shown) {
+      if (part.silent) continue;
       // The breakdown can split a configured violin into recorded steps.
       // Those steps still belong to the same colored branch as their owner.
       let owner=part.node ?? -1;
       while (owner>=ids.length) owner=branches.parent[owner];
       const hue=owner<0 ? null : X.layout.familyOf(ids[owner]) ?? null;
-      if (!order.has(hue)) order.set(hue,order.size);
       const path=[];
       if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=branches.parent[k]) path.unshift(labels[k]);
       parts.push({...part,label:nameOf(part),path,hue});
     }
-    parts.sort((a,b)=>order.get(a.hue)-order.get(b.hue));
+    // Keep the original partition order. The alternate order places
+    // families by their first appearance in the layout on either side.
+    const byColor=parts.slice().sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
+    const order=new Map();
+    for (const {hue} of byColor) if (!order.has(hue)) order.set(hue,order.size);
+    byColor.sort((a,b)=>order.get(a.hue)-order.get(b.hue));
     for (const panel of panels) {
+      const curves=new Map(parts.map(p=>[p,panel.source.mean.values(p.ks)]));
+      panel.bands={parts,byColor,curves};
+    }
+    orderBands(rc,rc.groupColors);
+  }
+
+  // Reorder only the displayed curves. Neither the cut nor the sampled
+  // shares depend on the way bands are stacked.
+  function orderBands(rc,groupColors=true) {
+    rc.groupColors=groupColors;
+    for (const panel of rc.panels) {
+      if (!panel.bands) continue;
       const dom=panel.source;
-      const series=parts.map(part=>dom.mean.values(part.ks));
+      const parts=groupColors ? panel.bands.byColor : panel.bands.parts;
+      const series=parts.map(part=>panel.bands.curves.get(part));
       const mean=Array.from(dom.grid,(_,j)=>Float64Array.from(series,values=>values[j]));
       const cum=mean.map(row=>{
         const values=[0];
@@ -13585,7 +13606,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       panel.dom={...dom,mean,sourceMean:dom.mean,parts,cum};
     }
   }
-  X.rangeData={distribution,breakdownSteps};
+  X.rangeData={distribution,breakdownSteps,orderBands};
 })();
 </script>
 <script data-v="range">
@@ -13800,13 +13821,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     $('range-mode').hidden=rc.groups.length!==2;
     for (const b of $('range-mode').children)
       b.setAttribute('aria-pressed',(b.dataset.plots==='split')===rc.split);
+    const colors=$('range-colors');
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
+    colors.parentElement.hidden=onlyTimes || !rc.groups.length;
+    if (rc.groupColors!==colors.checked) X.rangeData.orderBands(rc,colors.checked);
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
-    const labels=clamp(W*.32,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
+    const labels=clamp(W*.36,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
     const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
     const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
     const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
     const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
@@ -13897,15 +13921,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // Names at the right, each level with its band's end, spread apart where bands are thin.
     const GAP = 12.5, at = visible.map(k => ({ k, y: yOf((cum[G - 1][k] + cum[G - 1][k + 1]) / 2), ly: 0 }));
     // Pushed down to clear the one above, then back up from the bottom to stay inside the chart.
-    at[0].ly = at[0].y;
+    at[0].ly = Math.max(at[0].y, y0 + GAP / 2);
     for (let q = 1; q < at.length; q++) at[q].ly = Math.max(at[q].y, at[q - 1].ly + GAP);
-    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - 4);
+    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - GAP / 2);
     for (let q = at.length - 2; q >= 0; q--) at[q].ly = Math.min(at[q].ly, at[q + 1].ly - GAP);
     for (const { k, y, ly } of at) {
       out.push(`<path d="M${n1(xb + 2)} ${n1(y)}C${n1(xb + 8)} ${n1(y)} ${n1(xb + 6)} ${n1(ly)} ${n1(xb + 12)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
-      out.push(`<rect x="${n1(xb + 14)}" y="${n1(ly - 4)}" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
-      out.push(X.txt(xb + 26, ly, X.fitText(parts[k].label, 11, 400, W - xb - 30), { base: 'central', fill: T.ink, size: 11,
-        extra: ` class="band-label" data-k="${k}" ` }));
+      // The swatch and its label form one continuous hover target.
+      const label=X.fitText(parts[k].label,11,400,W-xb-30);
+      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+14)} ${n1(ly)})">`);
+      out.push(`<rect x="0" y="-${GAP/2}" width="${n1(16+X.textWidth(label,11,400))}" height="${GAP}" fill="transparent"/>`);
+      out.push(`<rect y="-4" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
+      out.push(X.txt(12,0,label,{base:'central',fill:T.ink,size:11}),'</g>');
     }
     return out;
   }
@@ -14003,13 +14030,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
 
   function wireCard() {
+    function redraw() {
+      X.hideTip();
+      $('card-cross').hidden=true;
+      hoverBand(-1);
+      renderCard();
+    }
+    $('range-colors').onchange=redraw;
     $('range-mode').onclick=e=>{
       const button=e.target.closest('[data-plots]');
       if (!button) return;
       separate=button.dataset.plots==='split';
-      X.hideTip();
-      $('card-cross').hidden=true;
-      renderCard();
+      redraw();
     };
     const grip=$('range-resize'),card=$('rangecard');
     let sizing=null, frame=0;
