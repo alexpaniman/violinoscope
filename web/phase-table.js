@@ -127,15 +127,19 @@
     X.find.result('phase-overview',matched);
     if (!columns.length) { markup=null; region.textContent = 'Select a dataset to see phases.'; return; }
     const headers = [], rows = [];
-    const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
-      Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),180);
     const narrow=region.clientWidth<540;
+    // The sort button and four fold controls must fit even with short names.
+    const nameWidth=allRows.reduce((w,r)=>Math.max(w,Math.min(440,
+      Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),narrow ? 180 : 196);
     const widths=[Math.min(nameWidth,Math.max(148,Math.round(region.clientWidth*.44)))];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
     function header(key, name, title, cls, reference=false) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}"><button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${reference ? X.glyph('left',X.T.left,'Reference for speedup') : ''}${X.esc(name)}${icon}</button>${key==='phase' ? folds : ''}</th>`;
+      const marker = reference ? X.glyph('left',X.T.left,'Reference for speedup') : '';
+      return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}">`
+        + `<button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${marker}<span>${X.esc(name)}</span>${icon}</button>`
+        + `${key==='phase' ? folds : ''}</th>`;
     }
     headers.push(header('phase','Phase','Sort phases by name','phase-name'));
     for (const group of columns) {

@@ -716,10 +716,12 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 0;
   background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
 }
+.phase-table [data-sort] svg { flex:none; }
+.phase-table [data-sort] span { overflow:hidden; text-overflow:ellipsis; }
 .phase-table th[aria-sort="none"] [data-sort] svg:last-child { opacity: .3; }
 .phase-table th[aria-sort="none"] [data-sort]:is(:hover,:focus-visible) svg:last-child { opacity: 1; }
 .phase-table .phase-leaf { padding-left: 18px; }
-.phase-table .phase-group { padding-left: 44px; white-space: nowrap; }
+.phase-table .phase-group { padding-left: 8px; white-space: nowrap; }
 .phase-table .phase-ratio { padding-left: 3px; color: var(--muted); white-space: nowrap; }
 .phase-table .phase-ratio button { min-width: 2.5em; justify-content: flex-end; }
 .phase-table .phase-value { display: inline-grid; grid-template-columns: auto 13px; align-items: center; gap: 4px; }

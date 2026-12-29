@@ -99,6 +99,18 @@ async def checkout_example(browser, folder, errors):
         return pay[i]===pay[j] && fraud[i]>0 && u.ms-units[j].ms===fraud[i];
       });
     }""")
+    await page.click('[data-tab=violins]')
+    await page.click('[data-phase-view=table]')
+    for width in (784, 375):
+        await page.set_viewport_size(dict(width=width, height=610))
+        await page.wait_for_function("""() => {
+          const head=document.querySelector('.phase-table th.phase-name');
+          const marker=document.querySelector('.phase-table [data-sort=left] svg');
+          return head && head.scrollWidth<=head.clientWidth && marker.getBoundingClientRect().width===12;
+        }""")
+        await page.locator('#phase-overview [data-level=all]').click()
+    payment = page.locator('#phase-overview [data-phase=pay] td.phase-group')
+    assert await payment.all_text_contents() == ['52 ms', '52 ms']
     await page.close()
 
 
