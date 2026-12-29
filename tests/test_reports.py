@@ -118,6 +118,9 @@ class Reports(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             original = (path / 'report.html').read_bytes()
             self.assertIn(b'"s":"2222222222222222"', original)
+            self.assertNotIn(str(path.resolve()).encode(), original)
+            self.assertNotIn(b'run=[1].json', original)
+            self.assertIn(reports.sha256(path / 'run=[1].json').encode(), original)
             for kind in ('identity', 'display-name', 'view', 'hash', 'mixedViolinsOnly', 'cohort'):
                 bad = copy.deepcopy(spec)
                 if kind == 'identity':

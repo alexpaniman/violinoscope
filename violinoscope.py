@@ -423,8 +423,7 @@ def input_traces(args, sources):
 
 def input_sources(args):
     """Resolve labels, globs and literal names once, in command-line order."""
-    manifest = getattr(args, 'report_config', None)
-    sources = [(item['id'], [item['path']], True) for item in manifest['inputs']] if manifest else []
+    sources = [(name, [path], True) for name, path in getattr(args, 'report_paths', {}).items()]
     def input_paths(pattern):
         return [pattern] if os.path.exists(pattern) else sorted(glob.glob(pattern))
 

@@ -81,28 +81,33 @@ def configure(args):
     resolve = lambda name: str((path.parent / name).resolve())
     if not isinstance(spec.get('inputs'), list) or not spec['inputs']:
         raise ValueError('Report needs inputs')
-    ids, inputs = set(), []
+    # The converter needs local paths. Portable reports need only the
+    # dataset metadata and checksums, even when a path was relative.
+    args.report_paths = {}
+    inputs = []
     for item in spec['inputs']:
         if not isinstance(item, dict) or set(item) - {'id', 'path', 'name', 'label', 'sha256', 'workload', 'color'}:
             raise ValueError('Invalid report input')
         identity = item.get('id')
-        if not isinstance(identity, str) or not identity or any(c in identity for c in '=,') or identity in ids:
+        if not isinstance(identity, str) or not identity or any(c in identity for c in '=,') or identity in args.report_paths:
             raise ValueError('Duplicate or invalid dataset identity')
         for field in ('name', 'workload'):
             if field in item and (not isinstance(item[field], str) or not item[field].strip()):
                 raise ValueError('Invalid dataset ' + field)
         if 'color' in item and (not isinstance(item['color'], str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', item['color'])):
             raise ValueError('Dataset color must be a six-digit hex color')
-        ids.add(identity)
-        filename = resolve(item['path'])
+        metadata = item.copy()
+        filename = resolve(metadata.pop('path'))
         digest = sha256(filename)
         if item.get('sha256', digest) != digest:
             raise ValueError(f'Input hash mismatch: {identity}')
-        inputs.append({**item, 'path': filename, 'sha256': digest})
+        args.report_paths[identity] = filename
+        inputs.append({**metadata, 'sha256': digest})
         if 'name' in item:
             args.name.append(identity + '=' + item['name'])
         if 'label' in item:
             args.run_label.append(identity + '=' + item['label'])
+    ids = args.report_paths.keys()
     if spec['version'] == 2:
         names = [item.get('name', item['id']) for item in inputs]
         if len(set(names)) != len(names):
