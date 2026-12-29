@@ -124,7 +124,7 @@ python3 tests/workload_bench.py out-units/index.html --engine webkit \
   --output out-units/webkit.json
 ```
 
-In a three-run comparison with `91f27c3`, median time to open fell from
+In a three-run comparison with `d0c8689`, median time to open fell from
 6.51 to 4.82 s. Median time to finish adding a violin fell from 1,298 to
 430 ms and applying a duration filter fell from 1,537 to 308 ms. The p95
 for selecting a dot fell from 29 to 27 ms. Timeline zoom varied more,
@@ -145,10 +145,67 @@ The example budgets are in milliseconds. Choose limits for the target device and
 
 ## Interactive results
 
+### Selecting, scrolling and editing large recordings
+
+We ran each Clang fixture three times with viewer `7d7c278` in Chromium
+147.0.7727.15, using Canvas 2D at 1500 × 900 on an Apple M3 Pro with 36 GiB
+of memory. The [Units fixture](#reproduce-the-large-report-measurements) has
+10,013,954 spans across 55,744 compilations. The [50 million span fixture](#fifty-million-spans)
+has 50,245,151 spans across 50,752 compilations. Both start with 23 columns.
+The smaller recording keeps every sixteenth call and its ancestors.
+The larger one keeps every call. They have 509 and 884 distinct paths
+respectively. See [the high path count tests](#beyond-ten-million-spans) for
+recordings with many different names.
+
+Times are in milliseconds. Opening starts at local navigation and ends with
+a populated chart. Selection and scrolling include two animation frames.
+A completed edit includes the new measurements and dots. With three samples,
+p95 is the slowest run.
+
+| Action | Samples per fixture | 10M median | 10M p95 | 50M median | 50M p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open the report | 3 | 3,135 | 3,193 | 11,988 | 12,935 |
+| Select a dot | 36 | 14.3 | 14.6 | 14.2 | 14.6 |
+| Zoom Phases | 36 | 30.7 | 33.0 | 23.3 | 33.7 |
+| Zoom Timeline | 36 | 30.4 | 39.7 | 30.1 | 39.0 |
+| Scroll Waterfall | 36 | 22.2 | 22.9 | 22.5 | 22.9 |
+| Scroll Spans | 36 | 29.1 | 30.5 | 27.6 | 30.1 |
+| Add a violin, first response | 9 | 26.7 | 27.1 | 27.5 | 28.2 |
+| Add a violin, all dots visible | 9 | 237.5 | 350.1 | 575.5 | 985.6 |
+| Open the phase table | 3 | 113.6 | 114.5 | 118.1 | 121.3 |
+| Open Setup | 3 | 40.1 | 44.7 | 40.9 | 49.7 |
+| Apply a rename in Setup | 3 | 565.7 | 575.6 | 1,476 | 1,534 |
+| Apply Only shared paths | 3 | 930.7 | 959.5 | 4,141 | 4,144 |
+
+Selecting a dot took 14.6 ms at p95 on both fixtures. Recomputing phase
+totals after a path edit was slower. On 50 million spans, **Only shared paths**
+responded in 16 ms at the median and finished in 4.14 s. Adding a violin
+produced one 52 ms main-thread task across the three runs. The other long
+tasks during interaction came from the test script adding 75 columns in a
+single synchronous call, which took up to 1.74 s.
+
+After opening the 50 million span fixture, Chromium reported 851 MiB of
+JavaScript heap and 3,149 MiB of backing storage. Total browser memory also
+includes the rendering surfaces and other browser processes.
+
+To repeat these measurements, first generate `out-units` and `out-fifty` using
+the commands linked above. Use the same options on each recording.
+
+```sh
+for report in out-units out-fifty
+do
+  python3 tests/workload_bench.py "$report/index.html" --runs 3 --steps 12 \
+    --extended --stress --find Parse --group Class --edits 3 \
+    --query ParseDeclaration --query ParseClass --query OptFunction \
+    --output "$report/interactions.json"
+  python3 tools/check_workload.py "$report/interactions.json"
+done
+```
+
 ### Flame picker and paired duration charts
 
 The following two tables cover three fresh Chromium 147.0.7727.15 runs
-per fixture. Viewer `9bc6e38` used the 2D renderer at 1500 × 900 and
+per fixture. Viewer `951cc60` used the 2D renderer at 1500 × 900 and
 1× density. Use the extended stress command above. Add
 `--find Parse` for Repeat, Paths and Units, `--find Allocate` for Stacks and
 `--find Function` for Million paths (generated below). The picker opens on
@@ -225,7 +282,7 @@ python3 tools/check_workload.py out-million-paths/duration.json
 ```
 
 Median completion times in milliseconds include the chart redraw.
-Each cell compares `9bc6e38` with the version that caches duration bins.
+Each cell compares `951cc60` with the version that caches duration bins.
 There were three openings and nine switches in each direction per fixture.
 
 | Fixture | Open | Together | Separate |
@@ -335,13 +392,13 @@ The historical measurements below used the previous Setup chart. The current dri
 
 The repeated Clang benchmark opened 9.88 million spans in a median 2.57 seconds. Adding a violin took 135 ms including the new dots. Across the four extended workloads the highest p95 was 15.5 ms for dot selection and 44.4 ms for Timeline zoom. The first visit to Setup took longer as the number of distinct paths grew. Applying a matching filter can rebuild the entire index. See [response and completion](#response-and-completion) for both the initial response and the wait for the finished calculation.
 
-The tables use viewer `2103905` on a Mac with an Apple M3 Pro and 36 GiB of memory. Each of three runs launched a fresh headless Chromium 147.0.7727.15 with a 1500 × 900 viewport at 1×. The violin layer used the 2D canvas renderer. Opening runs from local navigation to a populated chart and two animation frames. It excludes browser launch and conversion.
+The tables use viewer `c6e6a69` on a Mac with an Apple M3 Pro and 36 GiB of memory. Each of three runs launched a fresh headless Chromium 147.0.7727.15 with a 1500 × 900 viewport at 1×. The violin layer used the 2D canvas renderer. Opening runs from local navigation to a populated chart and two animation frames. It excludes browser launch and conversion.
 
 `workload_bench.py` sends trusted browser input and checks that selection, scrolling, zooming and edits took effect. Timing starts at the event timestamp and ends at the second animation frame. This includes a paint opportunity. It excludes physical input, display latency and animation completion. Entries ending in `Full` also wait for pending work such as deferred dots, a cold profile, a duration breakdown or a Setup update, then allow another paint opportunity. Tables use these completion times where available. The JSON includes individual samples, long tasks and selected paths.
 
-For the baseline comparison, use Repeat with the same labels and layout, omitting `--extended --stress --group Class`. The two builds chose different software renderers under the same Chromium defaults. Revision `02839bf` chose WebGL. The current viewer chose Canvas after checking for a slow WebGL context. Each view opening has three samples and each single add has nine. At either sample size the nearest-rank p95 equals the slowest sample.
+For the baseline comparison, use Repeat with the same labels and layout, omitting `--extended --stress --group Class`. The two builds chose different software renderers under the same Chromium defaults. Revision `ea60757` chose WebGL. The current viewer chose Canvas after checking for a slow WebGL context. Each view opening has three samples and each single add has nine. At either sample size the nearest-rank p95 equals the slowest sample.
 
-**Selection accuracy matters here.** On the original viewer, 18 out of 36 clicks selected a different unit from the hovered dot. This happened with both renderer settings. A diagnostic copy of the driver at `788ce66` recorded the mismatches and reported failure at the end so we could time the remaining actions. The updated viewer passed all 36 clicks in each mode. The selection row times a response even when the original viewer chose the wrong unit. Both viewers used the same frame and completion criteria, starting layout and three added names.
+**Selection accuracy matters here.** On the original viewer, 18 out of 36 clicks selected a different unit from the hovered dot. This happened with both renderer settings. A diagnostic copy of the driver at `0256d54` recorded the mismatches and reported failure at the end so we could time the remaining actions. The updated viewer passed all 36 clicks in each mode. The selection row times a response even when the original viewer chose the wrong unit. Both viewers used the same frame and completion criteria, starting layout and three added names.
 
 A separate audit compared all 209,664 combinations of 9,984 units and 21 layout nodes in Repeat. Every measured duration and observation flag matched the original viewer.
 
@@ -470,7 +527,7 @@ On Repeat, after garbage collection following first paint, Chromium reported 544
 | Zoom Setup | 17.3 | 17.8 | 17.1 | 18.5 | 17.5 | 18.5 |
 | Scroll Setup paths | 25.3 | 25.2 | 25.4 | 25.2 | 25.2 | 25.1 |
 
-The separate round-trip test changes zoom by larger increments. It dispatches 18 synthetic Ctrl-wheel events in and 18 out, one per animation frame, on three runs per view and renderer. These values measure dispatch to the next frame, 108 samples per cell. The earlier revision is `6f04203`, which already includes most indexing changes. SwiftShader stresses software graphics. These numbers cannot predict hardware GPU performance.
+The separate round-trip test changes zoom by larger increments. It dispatches 18 synthetic Ctrl-wheel events in and 18 out, one per animation frame, on three runs per view and renderer. These values measure dispatch to the next frame, 108 samples per cell. The earlier revision is `1574116`, which already includes most indexing changes. SwiftShader stresses software graphics. These numbers cannot predict hardware GPU performance.
 
 | Round trip, ms | Earlier p95 | Current p95 | Earlier max | Current max |
 | --- | ---: | ---: | ---: | ---: |
@@ -518,9 +575,9 @@ The grouping action checked 6 paths in Repeat ×30. In Million paths it checked 
 
 On Million paths, the new group displayed 1,825,708 dots. Applying the matched-path filter gave an initial response in a median 31 ms. Completing the update took 3.08 seconds.
 
-While scrolling through the picker, an earlier version (`0af4e3e`) restarted a costly preview as the same span crossed successive rows. Retaining completed timings and deferring new calculations during scrolling reduced the p95 gap between visible updates from 54.8 to 26.0 ms on this recording.
+While scrolling through the picker, an earlier version (`7206aa4`) restarted a costly preview as the same span crossed successive rows. Retaining completed timings and deferring new calculations during scrolling reduced the p95 gap between visible updates from 54.8 to 26.0 ms on this recording.
 
-The three ordinary Million paths runs had no main-thread task reaching 50 ms during the filter update. Five extra runs with Chromium garbage collection tracing exposed occasional pauses. Four filter updates contained tasks lasting 55, 59, 66 and 177 ms. Major collections overlapped 51, 55, 58 and 166 ms of those tasks respectively. On the earlier viewer (`0af4e3e`), three of five traced updates had tasks lasting 201–238 ms, including 197–211 ms of major collection.
+The three ordinary Million paths runs had no main-thread task reaching 50 ms during the filter update. Five extra runs with Chromium garbage collection tracing exposed occasional pauses. Four filter updates contained tasks lasting 55, 59, 66 and 177 ms. Major collections overlapped 51, 55, 58 and 166 ms of those tasks respectively. On the earlier viewer (`7206aa4`), three of five traced updates had tasks lasting 201–238 ms, including 197–211 ms of major collection.
 
 Tracing affects timing. These small samples show how a pause can arise even when the viewer yields between batches. They cannot establish its frequency. The longest interactive task in the three standard Million paths replays lasted 82 ms while adding a violin. This excludes the scripted 77-column fixture. See [capacity planning](#capacity-planning).
 
@@ -571,7 +628,7 @@ zooming were 21.8 ms for violins and 32.6 ms for Timeline.
 
 The Waterfall now counts rows by depth only for trees that may lose
 rows at the selected level. The first collapse previously took 66.4 ms
-at the median on `eb244b6`. The only observed tasks over 50 ms during
+at the median on `0fc5c50`. The only observed tasks over 50 ms during
 the interactive replay followed the scripted construction of the wide
 layout. This setup step calls the synchronous model API directly and
 took up to 1.83 s.
@@ -642,7 +699,7 @@ Times are milliseconds from one run per fixture. Each suite passed the existing 
 
 The converter batches 50,000 normalized spans. Each temporary store spills to disk after 8 MiB. The writer groups up to 200 complete units, targeting 8 MiB of packed input before name interning. One unit can exceed this target. It streams large trees to disk in batches. The converter keeps trace offsets and unit summaries, and can still require memory proportional to one complete trace. A single JSON document has to fit in memory. JSON Lines permits incremental reading. Temporary disk usage grows with the input.
 
-These are individual measurements on the same Mac, including HTML generation for the conversion rows. Peak resident memory is for the Python child process. The JSON Lines and packaging baselines use `02839bf`. The perf baselines already include the first compact stack converter. Their changes measure the later batching, clock storage and writer changes. Before and after produced the same unit metadata and ordered calls after allowing for the generation time, chunk boundaries and JSON key order.
+These are individual measurements on the same Mac, including HTML generation for the conversion rows. Peak resident memory is for the Python child process. The JSON Lines and packaging baselines use `ea60757`. The perf baselines already include the first compact stack converter. Their changes measure the later batching, clock storage and writer changes. Before and after produced the same unit metadata and ordered calls after allowing for the generation time, chunk boundaries and JSON key order.
 
 | Operation | Before | After | Peak MiB before | Peak MiB after |
 | --- | ---: | ---: | ---: | ---: |
@@ -695,7 +752,7 @@ The single-thread run adds `--extended` to exercise selecting a call and zooming
 | Scroll waterfall | 23.9 | 24.0 |
 | Scroll Spans | 28.0 | 28.0 |
 
-On the single thread, the median click on a Timeline call took 15.0 ms. Zooming the selected unit took 24.4 ms at p95. The first wheel event over the whole thread previously spent much of its time on hundreds of thousands of color transitions that projected onto the same pixels. Skipping those invisible transitions reduced zoom p95 from 59 ms at `de8542d` to 38.5 ms. Rendering comparisons covered 102 frames at 1×, 1.25× and 2× with the original thread and a version with an asynchronous branch. Every pixel matched.
+On the single thread, the median click on a Timeline call took 15.0 ms. Zooming the selected unit took 24.4 ms at p95. The first wheel event over the whole thread previously spent much of its time on hundreds of thousands of color transitions that projected onto the same pixels. Skipping those invisible transitions reduced zoom p95 from 59 ms at `137b96f` to 38.5 ms. Rendering comparisons covered 102 frames at 1×, 1.25× and 2× with the original thread and a version with an asynchronous branch. Every pixel matched.
 
 The asynchronous version is an artificial stress test. Marking the first Backend call as a separate flow forced this entire unit through the more general interval sweep. Median opening time rose from 2.42 to 6.27 seconds. Opening Timeline took 522 ms in one run and 159 and 160 ms in the other two. Chromium reported no main-thread task of 50 ms or more during those openings. The perf importer does not produce those flow boundaries.
 
