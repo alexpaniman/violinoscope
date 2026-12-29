@@ -34,6 +34,8 @@ left fill, right fill, left outline, right outline, dots, or disabled. Each fill
 recordings. Each outline has its own distribution and colour. Solid curves show measured values.
 A dashed curve of the same colour shows a changed what-if distribution.
 
+Set `"mixedViolinsOnly": true` in the report manifest to keep mixed violins across presets and omit the display menu. Dataset roles remain editable. Offline copies keep this setting.
+
 A dataset preset stores its dataset
 assignments and flame graph mode. The dataset and phase layout libraries use the same controls.
 Use the grip to drag an entry or focus its name and press Alt+Up or Alt+Down. Use F2 to rename

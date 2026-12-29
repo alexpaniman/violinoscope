@@ -3,6 +3,11 @@
 (function () {
   'use strict';
   const X=window.TX, {R,S,data,n1}=X;
+  if (X.meta.report?.mixedViolinsOnly) {
+    X.$('violin-display')?.remove();
+    X.violinDisplay={mode:'mixed',colorKey:X.sideKey,sync(){}};
+    return;
+  }
   const control=X.$('violin-mode'), label=X.$('violin-display');
   const choices=[
     ['mixed','Mixed','Fill, outline and dot roles from Datasets'],

@@ -118,7 +118,7 @@ class Reports(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             original = (path / 'report.html').read_bytes()
             self.assertIn(b'"s":"2222222222222222"', original)
-            for kind in ('identity', 'display-name', 'view', 'hash', 'cohort'):
+            for kind in ('identity', 'display-name', 'view', 'hash', 'mixedViolinsOnly', 'cohort'):
                 bad = copy.deepcopy(spec)
                 if kind == 'identity':
                     bad['inputs'][1]['id'] = 'M'
@@ -129,6 +129,8 @@ class Reports(unittest.TestCase):
                     bad['views'][0]['left'] = ['Unknown']
                 elif kind == 'hash':
                     bad['inputs'][0]['sha256'] = '0' * 64
+                elif kind == 'mixedViolinsOnly':
+                    bad[kind] = 'false'
                 else:
                     span['attributes'][0]['value']['stringValue'] = 'q2'
                     (path / 'other.json').write_text(json.dumps(raw))

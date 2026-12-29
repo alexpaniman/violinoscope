@@ -72,7 +72,8 @@ def configure(args):
         return None
     path = Path(args.report).resolve()
     spec = json.loads(path.read_text())
-    allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options', 'provenance', 'paired', 'pathMatching'}
+    allowed = {'format', 'version', 'title', 'unit', 'layout', 'inputs', 'views', 'options',
+               'provenance', 'paired', 'pathMatching', 'mixedViolinsOnly'}
     if not isinstance(spec, dict) or set(spec) - allowed or spec.get('format') != 'violinoscope-report' or spec.get('version') not in (1, 2):
         raise ValueError('Unsupported report manifest')
     if args.inputs or args.jaeger:
@@ -146,13 +147,15 @@ def configure(args):
     if views:
         args.left = ','.join(views[0].get('left', []))
         args.right = ','.join(views[0].get('right', []))
-    if 'paired' in spec and not isinstance(spec['paired'], bool):
-        raise ValueError('Invalid paired setting')
+    for key in ('paired', 'mixedViolinsOnly'):
+        if key in spec and not isinstance(spec[key], bool):
+            raise ValueError(f'Invalid {key} setting')
     if 'pathMatching' in spec:
         validate_matching(spec['pathMatching'], ids, args.unit)
     return {**({'pathMatching': spec['pathMatching']} if 'pathMatching' in spec else {}),
             'manifest_sha256': sha256(path), 'layout_sha256': sha256(args.layout), 'tool_sha256': tool_sha256(),
             'inputs': inputs, 'views': views, 'paired': spec.get('paired', False),
+            'mixedViolinsOnly': spec.get('mixedViolinsOnly', False),
             'provenance': spec.get('provenance', {})}
 
 
