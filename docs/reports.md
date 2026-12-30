@@ -29,17 +29,25 @@ Minimal `comparison.report.json` (paths are relative to this file):
 ```
 
 The toolbar shows the current preset and active datasets in manifest order. Open this control to choose a preset and edit individual dataset roles in the same panel. Give each dataset a unique full display name. If every active name starts with the preset and a middle dot, the toolbar shows that prefix once. For example, the **Suite** preset can show **Baseline** and **Candidate** while the menu retains the full names and counts.
-An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Use the selector next to each dataset to choose
-left fill, right fill, left outline, right outline, dots, or disabled. Each filled side pools its
-recordings. Each outline has its own distribution and colour. Solid curves show measured values.
-A dashed curve of the same colour shows a changed what-if distribution.
+An optional input `color` accepts a six-digit hex colour. Version 2 requires unique display names. For version 1, the viewer resolves conflicting names with dataset IDs. Each dataset has one role.
 
-Set `"mixedViolinsOnly": true` in the report manifest to keep mixed violins across presets and omit the display menu. Dataset roles remain editable. Offline copies keep this setting.
+| Role | What it contributes |
+| --- | --- |
+| **Left** | A sample in the blue reference group. |
+| **Right** | A sample in the orange group compared with Left. |
+| **Extra** ◆ | A separate distribution, table column and histogram outline in the recording’s own color. |
+| **Off** | Hidden from the active view. The menu still shows how many observations match the duration range. |
+
+All recordings on each side form a single sample pool. Each Extra stays independent. Select a dot to inspect an Extra in Spans and Flame graph. Timeline keeps the individual recordings. Speedup, comparison profiles and phase averages in the duration chart use only Left and Right.
+
+Set `"mixedViolinsOnly": true` to lock a report to the default Split display. This existing manifest option also hides the display menu. Dataset roles remain editable.
 
 A dataset preset stores its dataset
 assignments and flame graph mode. The dataset and phase layout libraries use the same controls.
 Use the grip to drag an entry or focus its name and press Alt+Up or Alt+Down. Use F2 to rename
-it. The browser saves both libraries locally. Download the HTML to carry the dataset presets and current layout to another browser.
+it. The browser saves both libraries locally when storage is available. Download the HTML to carry the dataset presets and current layout to another browser.
+
+Some embedded previews disable browser storage, clipboard access and downloads. Use the host’s download control to save the original HTML. To transfer an edited layout, click the download icon in the viewer and copy the selected layout text. Open the saved file in a browser, click outside any text field, paste, then download the updated HTML. Layout text carries the phase tree and view settings. Save changes to Setup or dataset presets in the local file.
 
 Lock a layout to protect its tree. The first edit creates an unlocked copy beside the original.
 Unlock the original to edit it directly. Fold a branch before hiding it to hide all its children.
@@ -52,16 +60,11 @@ The **+** menu opens on **Flame graph**. Colors show existing phase coverage thr
 
 Automatic phase colors use the largest share of total unit time that a branch has in any one dataset. A branch qualifies at 5%. If a child accounts for at least 85% of its parent's score, the viewer considers the children individually. Up to eight branches receive a hue. Reordering violins, folding rows, changing dataset roles and filtering queries preserve these choices. Open a violin's card and select its color dot to choose a palette color, **No color**, or **Auto**. A manual choice applies to the whole branch and replaces overlapping overrides. The layout stores that choice.
 
-A manifest view accepts `left`, `right`, `leftOutlines`, `rightOutlines`, and `markers`.
-The left fill is blue and the right fill is orange. Each outline or dots dataset has its own accent. Omitted datasets start disabled. Set `flameMode` to `merged` (default) or `compare`.
+Use the arrays `left`, `right` and `extra` in each manifest view. Omitted datasets start Off. Earlier reports using `leftOutlines`, `rightOutlines` or `markers` open with those recordings assigned to Extra. A paired report checks query identities and repeat counts on Left and Right. Set `flameMode` to `merged` (default) or `compare`.
 
-**Flame graph → Compare** displays the filled sides on one flame graph. It shares the minimap, pan and zoom
-controls with Merged. The width represents the mean of the two profiles. Green means that the
-right side took less time. Orange means that it took more time. Stronger colours indicate larger
-ratios. Hover over a span for both times and the ratio. The legend dims datasets outside the two fills.
+**Flame graph → Compare** displays Left and Right on one graph. The width represents the mean of the two profiles. Green means that Right took less time. Orange means it took more. Stronger colors indicate larger ratios. Hover over a span for both times and the ratio.
 
-**Phases → Table** shows the same tree as the violins. Each filled side gets one column.
-Each active outline or dots dataset gets its own column. Click a column header to sort
+**Phases → Table** uses the violin tree. Each active side and each Extra gets one column. Click a column header to sort
 siblings. Click again to reverse the order and a third time to restore layout order.
 Drag the right edge of a column to resize it. In the phase table, drag the edge after **Speedup** to resize the value and speedup as a pair. The waterfall has a divider between the names and the time axis. Double-click a divider to restore its automatic width. With the divider in focus, use the arrow keys to resize it or Home to reset it. Widths last for the open page.
 
@@ -72,40 +75,50 @@ Use the arrows beside **Phase** to fold or expand the tree. A line indicates tha
 positive observation has one continuous interval. Three dots indicate a gap in at least one.
 
 **Share | Share of parent | Time** sets the units. **Median | Mean | Total** sets the statistic in the table
-and below the violins. Each observation counts once. Total share divides the sum of the
-phase times by the sum of the corresponding unit times. **Share of parent** uses the nearest visible ancestor in the layout. Mean and median use the ratios for individual units. Total divides the two sums over the same units. A missing or zero parent duration has no ratio. A root with no parent shows **N/A**. A what-if curve uses projected times for both the phase and its parent. The scale changes the violin axis.
-Choose the statistic below the violins and the scale beside the vertical axis. The horizontal mark on each violin shows its median.
+and below the violins. The short horizontal mark on the violin always shows the median.
 
-The **Speedup** column shows the left time divided by the time for that column. A value above
+- **Total** adds measured durations. For **Share**, it divides by the full duration of the visible units, including those where this phase is missing. **Share of parent** uses the visible parent’s full measured duration.
+- **Mean** and **Median** use only observed values, including recorded zeros. For a share, each observation first gets its own ratio. Missing or zero denominators have no ratio.
+- A phase that never ran shows **N/A**. A root has no parent. Projected ratios use projected durations.
+
+If one 10 ms request spends 5 ms parsing and a 90 ms request has no parse measurement, **Total** share is 5%. **Mean** and **Median** share are both 50%. The violin contains one dot.
+
+Click a phase name to see its total **Time**, **Calls** and **Time / call** for each recording group. Time per call divides attributed time by the number of recorded calls. Synthetic groups and remainders show observation counts. A phase with inferred time has no reliable per-call duration.
+
+The **Speedup** column shows Left time divided by Right time. A value above
 one means that the comparison dataset was faster. Both the comparison flame graph and the
 table use the global query selection. A query key combines the input workload with its unit
 label or query fingerprint. When the cohorts share query keys, each speedup uses keys with observations on both sides.
 For Mean and Total, the ratio compares the sums of the per-query means. For Median it
 compares the medians of the per-query medians. This gives each matched query equal weight
 even when one side has more runs. The value columns include unmatched observations. An
-observed zero counts. When the two fills have no shared queries and the query selector is clear, each side uses its own queries. Each query has equal weight on its side. The tooltip identifies this independent comparison. An absent selector shows **N/A**.
+observed zero counts. When the sides have no shared queries and the query selector is clear, each side uses its own queries. Each query has equal weight on its side. The tooltip identifies this independent comparison. An absent selector shows **N/A**.
 
-In reports with multiple datasets, open **Phases → Violins → …** to change how filled datasets are drawn. **Mixed** starts with the roles you assigned. Changing the display keeps those roles and all measurements intact. Downloaded reports reopen with the chosen display.
+## Violin displays
 
-| To see | Choose |
+Open **Phases → Violins → …** in a multi-dataset report. Each Extra keeps its own position in every display. Vertical lines separate phases when there are multiple shapes in a column. Changing the display keeps dataset roles and measurements intact. Downloaded reports reopen in the chosen display.
+
+| Display | What to read |
 | --- | --- |
-| All filled observations together | **Pooled** gives each observation equal weight. **Stacked** shows each dataset’s contribution to the density. |
-| How the two sides differ | **Split** colors dots by dataset. **Difference** shows common density in gray and the excess on each side in color. |
-| Each dataset’s shape | **Parallel** places violins side by side. **Overlay** overlaps them. **Outlines** draws contours. **Half layers** keeps each dataset on its assigned side. |
-| Individual values or percentiles | **Dots** shows the observations. **Raincloud** adds a pooled density beside separate strips of dots. **Intervals** marks the median, quartiles and 10th to 90th percentiles. |
+| **Split** (default) | Left and Right form the two halves of one violin. |
+| **Pooled** | One density combines both sides, with dots colored by side. |
+| **Intervals** | A median mark, the middle 50% and the 10th to 90th percentiles. |
+| **Parallel** | A full violin for each side. |
+| **Raincloud** | A density beside individual observations for each side. |
 
-Press **/** to search the current view. Use **↑** and **↓** to move between matches on charts and in Setup. **Enter** or clicking away folds the field and keeps your result. The blue magnifier indicates an active search. Press **/** to edit it or **Esc** to clear it.
+Solid curves show measured values. A dashed curve shows a changed what-if distribution.
 
-The duration chart uses all active units before the range filter. Each histogram shows the fraction of that side’s units per bucket. Hover a bar for the counts. **Separate** aligns two breakdowns on the same duration and frequency scales with the same phase order. **Together** pairs the bars over one breakdown of the pooled fills. Reference curves and dots do not enter the phase averages. Drag over either plot to set one global range. Choose **All** or double-click the plot to clear it.
+Press **/** to search the current view. Use **↑** and **↓** to move between matches on charts and in Setup. **Enter** or clicking away folds the field and keeps your result. **Esc** clears it. Paste an exact unit label or trace ID outside a text field to select a visible recording. Short labels work. Fingerprint prefixes need at least six characters. Paste again to cycle through duplicate matches.
 
-**Group colors** keeps bands with the same phase color next to each other. Clear it to see the original order in which the chart splits phases into bands. Both plots use the same order. Switching changes only where the bands and their labels are drawn.
+## Duration chart
 
-Drag the chart’s lower left corner to give the breakdown more space.
+Each histogram shows the fraction of a recording group’s observations in each duration bucket before filtering. Hover for counts. **Separate** aligns two breakdowns on common scales with the same phase order. **Together** pairs the bars over one breakdown of the two sides. Drag over either plot to filter all views. Choose **All** or double-click the plot to clear the filter.
+
+The chart keeps colors together where labels fit. **Group colors** appears when strict grouping would cost label space. Select it to keep each color contiguous. Drag the lower left corner for more detail. Hover a band to see the underlying recorded steps and how many samples support the estimate. The key below the plots appears in copied and saved pictures. Click the image button to copy, or Shift-click to download a PNG.
 
 For recordings with only unit spans, use **Time** to compare durations. Each observation appears in the root violin. The range control shows histograms. Use **Phases → Table** to compare the active datasets and hover over **Speedup** to check how many queries matched.
-The viewer can then show more labels. If only some children of a phase fit, its remaining time
-stays in a band named for that phase. Use the image button to copy the chart, or Shift-click to
-save a PNG.
+
+## Reproducibility
 
 Optional input `sha256` values are checked before rendering. The page retains the actual input,
 preset, manifest and tool-source hashes and the manifest's `provenance` in its embedded data.

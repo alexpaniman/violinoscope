@@ -22,7 +22,7 @@ Jump to the [measurements](#interactive-results), [sustained scrolling and zoom]
 | Explore alternatives | `phase-authoring.js` previews interactive changes under the same selector rules. `selector-preview.js` supports scripts that request every name at once. `scenario.js` changes weights on existing intervals for what-if analysis. Factors never change ownership or the recorded clocks. |
 | Navigate | `profile.js` provides merged profiles, call relationships and span totals. `time-axis.js` and `nav.js` own time transforms and navigation. `waterfall.js` maps visible rows to calls and folds. `rows.js` indexes sorted tables. |
 | Compare | `comparison.js` matches queries and counts observations. For independent queries with a single nested run each it sums by path before building the graph. Repeated runs, paired queries and overlapping calls require per-query means. Graph widths include absent runs as zero. Timing means exclude them. |
-| Compare duration ranges | `range-data.js` bins each fill and builds one phase partition for both plots. `range.js` owns the SVG, previews drags and commits one global filter on release. |
+| Compare duration ranges | `range-data.js` bins each side and builds a shared phase partition. `range-layout.js` orders the bands and fits their labels. `range.js` draws the SVG and its legend, previews drags and commits a shared filter on release. |
 | Draw Phases | `phase-data.js` defines cohorts and visible values. `render.js` computes distributions and dot geometry. `violin-display.js` prepares the chosen display without changing saved roles or measurements. `violins.js` supplies the visible columns to `phase-svg.js` for curves and labels. `gl.js` draws dots with WebGL or a tiled software renderer. Hit tests use the last complete set of visible points. |
 | Draw calls | `flame-geometry.js` indexes the intervals on each row. `flame-paint.js` paints visible bars in the merged graph and the span picker. The graph and Timeline use the same pixel boundaries for rendering and hit tests. |
 | Schedule | `tasks.js` runs the same iterations synchronously or in batches. `view-loader.js` owns the pending view request. A canceled build cannot publish stale results. A staged layout has its own path index and measurements until commit. |
@@ -262,10 +262,12 @@ backing stores, which exclude other browser memory.
 
 ### Switching between separate and combined duration charts
 
-The chart now reads one unit at a time from the two visible sides. It keeps
+The chart reads one unit at a time from the two visible sides. It keeps
 phase totals for each of the 64 duration bins on each side. Switching
 to **Together** combines those totals and the sample counts before
-regrouping sparse bins. Every unit has the same weight. Resizing can
+regrouping sparse bins. A gap of at least two empty bins keeps a distant
+outlier separate. Each unit has the same weight. Extra recordings appear
+as histogram outlines and do not enter the phase calculation. Resizing can
 change the number of labels without reading any trace rows. When
 considering a wide branch for a label the viewer retains child IDs and
 scores. Only displayed bands need complete tooltip details.
@@ -303,36 +305,53 @@ before and after this change in both display modes.
 
 ### Switching violin displays
 
-The menu can show one distribution per dataset, split it by side or
-combine samples. Time all twelve choices three times in one open report.
-Use either the Units or Million paths fixture. Repeat with
-`--renderer swiftshader` to force a software compositor.
+One cycle visits the five displays in **Phases → Violins → …**. Each click
+changes the geometry for the same observations. Split pools recordings by
+side. Pooled draws one density across both sides. Extra recordings keep
+separate lanes throughout. These two fixtures exercise the main sides.
+
+Run the commands below after building [Units](#reproduce-the-large-report-measurements)
+and [Million paths](#shared-search-and-toolbar) with the viewer under test.
 
 ```sh
-python3 tests/workload_bench.py out-units/index.html --runs 1 --steps 4 --edits 1 \
-  --display-cycles 3 --query ParseDeclaration --output out-units/displays.json
+python3 tests/workload_bench.py out-units/index.html --runs 3 --steps 12 --edits 1 \
+  --extended --stress --query ParseDeclaration --find Parse --renderer canvas \
+  --display-cycles 1 --duration-cycles 1 --output out-units/displays.json
+python3 tests/workload_bench.py out-million-paths/index.html --runs 3 --steps 12 --edits 3 \
+  --extended --stress --query ParseDeclaration --query Allocate --query 'Function 304' \
+  --group a --find Function --renderer canvas --display-cycles 1 --duration-cycles 1 \
+  --output out-million-paths/displays.json
 python3 tools/check_workload.py out-units/displays.json
+python3 tools/check_workload.py out-million-paths/displays.json
 ```
 
-The display test starts when Playwright clicks a display choice. The
-measurements below used the previous selector's change event. Both exclude
-time spent choosing a menu item. Times are milliseconds across 36 changes,
-with the same browser and viewport as above. All four runs used the 2D
-dot renderer. The browser still composites the SVG curves separately.
+Each fixture opened in three fresh Chromium 147.0.7727.15 sessions with
+Canvas 2D at 1500 × 900. Times are milliseconds. Selection, scrolling,
+zooming and first response include two animation frames. Completion waits
+for the new dots or chart. Timing a display change starts at the menu click.
+For actions with three samples the p95 is the slowest run.
 
-| Fixture | Browser graphics | First response median | Redraw median | Redraw p95 |
-| --- | --- | ---: | ---: | ---: |
-| Units, 479,318 dots | Default | 29 | 131 | 194 |
-| Million paths, 947,587 dots | Default | 32 | 194 | 362 |
-| Units | SwiftShader | 119 | 182 | 377 |
-| Million paths | SwiftShader | 75 | 235 | 326 |
+| Action | Samples | Units median | Units p95 | Million paths median | Million paths p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open report | 3 | 3,162.5 | 3,193.5 | 5,440.5 | 5,468.1 |
+| Select dot | 36 | 14.3 | 14.7 | 14.2 | 14.5 |
+| Scroll wide layout | 72 | 24 | 37.4 | 25.4 | 34.8 |
+| Zoom phases | 36 | 27.5 | 33 | 23.1 | 33.5 |
+| Zoom timeline | 36 | 29.5 | 33.8 | 30.8 | 40.9 |
+| Change display, first response | 15 | 19.8 | 20.1 | 19.3 | 70 |
+| Change display, complete | 15 | 76 | 183.1 | 131.7 | 288.9 |
+| Add violin | 3 / 9 | 341.4 | 346.4 | 467.3 | 608 |
+| Open duration chart | 3 | 61.7 | 65.6 | 556.2 | 564.9 |
+| Combine charts | 3 | 24.3 | 24.4 | 260.2 | 319.8 |
+| Separate charts | 3 | 24.3 | 24.3 | 311.4 | 357.9 |
+| Open Setup | 3 | 43.1 | 43.9 | 1,058.8 | 1,074.4 |
+| Apply path filter | 3 | 932 | 945.4 | 3,059.3 | 3,101.4 |
 
-Plotting every knot of stacked densities led to delays even on the next
-display change. The viewer now simplifies adjacent outlines together,
-keeping their edges aligned. The horizontal interpolation error at each
-knot is at most 0.06 plot pixels before SVG rounding. Dot positions, hit
-testing and statistics use the full samples. In a separate replay on Units
-with forced SwiftShader, the 95th percentile fell from 1,654 to 384 ms.
+The two fixtures have similar unit counts. Their path counts differ
+from 509 to 1,142,427. Selection and scrolling have similar costs on both.
+First visits to Setup and filters across paths take longer on Million paths.
+These are local synthetic timings. Neither fixture predicts the cost of
+every recording with the same span count.
 
 ### Shared search and toolbar
 

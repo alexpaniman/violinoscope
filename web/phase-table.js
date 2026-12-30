@@ -5,15 +5,17 @@
   const {samples,format}=X.phaseStats;
   function groups() {
     const out=X.phaseStats.groups();
-    const match=S.sel===null ? null : X.comparison.queryKey(S.sel);
-    if (S.sel!==null) for (const group of out)
-      group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
-    const left=out.find(g=>g.key==='left');
-    let queries;
-    if (left) for (const group of out) if (group!==left) {
-      group.comparison=group.key==='right' ? X.comparison.selection() :
-        X.comparison.align(queries ||= X.comparison.byQuery(left.units),X.comparison.byQuery(group.units));
+    const selected=S.sel;
+    if (selected!==null) {
+      const match=X.comparison.queryKey(selected);
+      for (const group of out) {
+        if (group.role==='extra') group.units=group.units.filter(i=>i===selected);
+        else if (X.comparison.selected()!==null)
+          group.units=group.units.filter(i=>match===null ? i===selected : X.comparison.queryKey(i)===match);
+      }
     }
+    const right=out.find(g=>g.key==='right');
+    if (right && out.some(g=>g.key==='left')) right.comparison=X.comparison.selection();
     return out;
   }
   // Each shared query has one vote. For totals, sum the per-query mean times:
@@ -72,7 +74,7 @@
   }
   function* prepare(key,which) {
     if (cache?.key!==key) cache={key,columns:groups(),cells:new Map()};
-    const {columns,cells}=cache, left=columns.find(c=>c.key==='left');
+    const {columns,cells}=cache, left=columns.some(c=>c.comparison) && columns.find(c=>c.key==='left');
     const shown = X.columnsFor();
     const phases = which==='all' ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
     const children=new Map(),rows=[];
@@ -85,7 +87,7 @@
         for (const group of columns) {
           const observed=samples(col,group.units,S.mode,S.stat);
           values.set(group.key,{...observed,mark:continuity(id,group.units)});
-          if (left && group!==left) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
+          if (group.comparison) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
         }
         cells.set(id,values);
       }
@@ -133,10 +135,10 @@
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),narrow ? 180 : 196);
     const widths=[Math.min(nameWidth,Math.max(148,Math.round(region.clientWidth*.44)))];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
-    function header(key, name, title, cls, reference=false) {
+    function header(key, name, title, cls, group) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      const marker = reference ? X.glyph('left',X.T.left,'Reference for speedup') : '';
+      const marker = group ? X.glyph(group.role,X.T[key],group===left ? 'Reference for speedup' : '') : '';
       return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}">`
         + `<button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${marker}<span>${X.esc(name)}</span>${icon}</button>`
         + `${key==='phase' ? folds : ''}</th>`;
@@ -145,9 +147,9 @@
     for (const group of columns) {
       const label=Math.ceil(X.textWidth(group.name,12,500));
       widths.push(narrow ? Math.max(92,Math.min(label+48,144)) : Math.max(120,label+78));
-      if (left && group!==left) widths.push(92);
-      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group===left));
-      if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
+      if (group.comparison) widths.push(92);
+      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group));
+      if (group.comparison) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
     }
     function visit(parent) {
       for (const {col,id,depth,cells} of sortRows(children.get(parent) || [])) {
@@ -160,7 +162,7 @@
         for (const group of columns) {
           const {value,count,mark} = cells.get(group.key);
           tds.push(`<td class="num phase-group" title="${count} observations"><span class="phase-value">${format(value,S.mode)}${mark}</span></td>`);
-          if (left && group !== left) {
+          if (group.comparison) {
             const ratio = cells.get('ratio:'+group.key);
             const method = S.stat==='median' ? 'median of query medians' : 'mean of query means';
             tds.push(`<td class="num phase-ratio" title="Left / ${X.esc(group.name)} time · ${method} · ${X.comparison.basis(ratio)}">${X.comparison.speed(ratio)}</td>`);

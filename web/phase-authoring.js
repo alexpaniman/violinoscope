@@ -19,7 +19,8 @@
     }
     const cohort = X.comparison.selection();
     const sides = [0, 1].map((side) => querySamples(cohort.groups, side));
-    // An outline-only view still has recorded paths to explore and summarize.
+    // With no comparison, use all visible paths to discover candidates.
+    // Measured columns below still come only from the two assigned sides.
     const hasFill = sides.some(side=>side.length);
     const reference = hasFill
       ? sides

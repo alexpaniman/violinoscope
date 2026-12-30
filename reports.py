@@ -19,7 +19,8 @@ def tool_sha256():
     return hashlib.sha256(json.dumps([(str(p.relative_to(root)), sha256(p)) for p in files if p.is_file()]).encode()).hexdigest()
 
 
-VIEW_SIDES = ('left', 'right', 'markers', 'leftOutlines', 'rightOutlines')
+# Older reports called additional series outlines or markers.
+VIEW_SIDES = ('left', 'right', 'extra', 'markers', 'leftOutlines', 'rightOutlines')
 
 
 def validate_matching(config, datasets, unit):
@@ -178,7 +179,7 @@ def check_units(report, units):
             raise ValueError('No successful units in report dataset ' + identity)
     if report['paired']:
         for view in report['views']:
-            members = [m for side in VIEW_SIDES for m in view.get(side, [])]
+            members = [m for side in ('left', 'right') for m in view.get(side, [])]
             if len(members) < 2:
                 continue
             reference = cohorts[members[0]]

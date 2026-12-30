@@ -31,9 +31,8 @@ async def main():
             if (!TX.range.preparing || !save.disabled || !svg.querySelector('path') || !document.querySelector('#range-hi').value)
               return false;
             const colors=document.querySelector('#range-colors');
-            colors.click();
-            if (colors.checked || !TX.range.preparing || waiting.length!==1) return false;
-            for (const id of Object.keys(roles)) TX.S.side[id]='marker';
+            if (colors.offsetWidth || !TX.range.preparing || waiting.length!==1) return false;
+            for (const id of Object.keys(roles)) TX.S.side[id]='off';
             TX.render();
             if (TX.range.preparing || colors.offsetWidth || !svg.textContent.includes('Choose a dataset')) return false;
             waiting.shift()();
@@ -42,7 +41,6 @@ async def main():
             Object.assign(TX.S.side,roles);
             TX.render();
             if (!TX.range.preparing || colors.checked) return false;
-            colors.click();
             chip.click();
             waiting.shift()();
             await schedule();
@@ -64,6 +62,7 @@ async def main():
           TX.rangeData.breakdownSteps=function*(rc,limit){
             yield* breakdown(rc,limit);
             partsProbe.drawn=rc.panels[0].dom.parts;
+            partsProbe.plan=rc.order;
           };
         }''')
         await page.click('#range-chip')
@@ -92,7 +91,11 @@ async def main():
             while (k>=d.ids.length) k=parent[k];
             if (p.hue!==(TX.layout.familyOf(d.ids[k]) ?? null)) throw Error('Wrong branch color');
           }
-          if (new Set(colors).size!==colors.length) throw Error('Scattered phase colors');
+          const split=partsProbe.plan.grouped!==partsProbe.plan.relaxed;
+          if (!split && new Set(colors).size!==colors.length) throw Error('Scattered phase colors');
+          if (split===document.querySelector('#range-colors').parentElement.hidden) throw Error('Unexpected switch');
+          for (const [j,total] of Array.from({length:mean.length},(_,j)=>[j,drawn.reduce((a,p)=>a+mean.values(p.ks)[j],0)]))
+            if (Math.abs(total-1)>1e-8) throw Error('Lost time in displayed bands at '+j);
           window.costPart=drawn.findIndex(p=>!p.other&&underCost(p.node));
           return {nodes:d.labels.length,unique:new Set(ks).size,count:ks.length,
             maxError:Math.max(...d.rows.map(row=>Math.abs(Array.from(row.values()).reduce((a,b)=>a+b,0)-1))),
@@ -111,13 +114,11 @@ async def main():
             if args.shots:
                 Path(args.shots).mkdir(parents=True, exist_ok=True)
                 await page.screenshot(path=f'{args.shots}/cost.png')
-        other = page.locator('.band-label').filter(has_text='Other').last
-        if not await other.count():
-            other = page.locator('.band-label').last
+        other = page.locator('.band-label').last
         await other.hover()
         assert await page.locator('#tip').is_visible()
         tip = await page.locator('#tip').inner_text()
-        assert f"of {await page.evaluate('TX.UNIT')}" in tip and ('spans' in tip or 'compilations' in tip or 'No units' in tip)
+        assert f"of {await page.evaluate('TX.UNIT')}" in tip and ('span' in tip or 'compilation' in tip or 'No units' in tip), tip
         await other.click()
         assert await page.locator('#range-details').count() == 0
         assert await page.locator('.range-help').count() == 0

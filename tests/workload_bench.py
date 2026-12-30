@@ -265,13 +265,13 @@ async def exercise(page, args, after_edit=None):
         trigger = page.locator('#chart-options summary')
         assert await trigger.is_visible(), 'Display cycles need a comparison report'
         modes = await page.locator('[data-violin-mode]').evaluate_all('opts=>opts.map(o=>o.dataset.violinMode)')
-        assert await page.evaluate('TX.violinDisplay.mode') == modes[0] == 'mixed'
+        assert await page.evaluate('TX.violinDisplay.mode') == modes[0] == 'split'
         settle['switchDisplay'] = 'dots'
         for _ in range(args.display_cycles):
             for mode in modes[1:] + modes[:1]:
                 await trigger.click()
                 await click('switchDisplay', f'[data-violin-mode={mode}]')
-                assert await page.evaluate("TX.violins.G.p.display?.mode || 'mixed'") == mode
+                assert await page.evaluate("TX.violins.G.p.display.mode") == mode
 
     # A sampled process can be one very large thread. Measure a single
     # selection there, and still require switching units on multi-unit reports.

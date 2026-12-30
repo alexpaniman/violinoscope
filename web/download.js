@@ -8,6 +8,13 @@
   let btn, saving=false;
 
   function init() {
+    const dialog=$('preview-save'), image=$('preview-picture').querySelector('img');
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      if (image.src) URL.revokeObjectURL(image.src);
+      image.removeAttribute('src');
+      $('preview-layout').value='';
+    };
     btn = $('download');
     btn.addEventListener('click',()=>X.setup.whenReady(download,true));
     $('range-picture').onclick=e=>rangePicture(e.shiftKey).catch(()=>X.toast('Could not save the time chart'));
@@ -59,7 +66,7 @@
         X.toast('Preparing the offline report · '+Math.floor(100*done/total)+'%');
       });
       await save(report,fileName('html'));
-      X.toast('Offline report ready.');
+      $('toast').hidden=true;
     } catch (error) {
       X.toast('Could not download the report. '+error.message);
     } finally {
@@ -118,7 +125,11 @@
     const svg=$('range-svg'), rect=svg.getBoundingClientRect();
     if(!X.layout.ready || !rect.width || !rect.height)return;
     const canvas=document.createElement('canvas'), margin=12, scale=3;
-    const w=Math.ceil(rect.width)+2*margin, header=figureHeader(w,X.UNIT+' time');
+    // The histogram already identifies each visible series. Keep full
+    // names in the header only for pooled, shortened or omitted entries.
+    const shown=new Set(Array.from(svg.querySelectorAll('.range-series text:first-of-type'),el=>el.textContent));
+    const extraNames=X.report.groups().filter(g=>!shown.has(X.groupName(g.id)));
+    const w=Math.ceil(rect.width)+2*margin, header=figureHeader(w,X.UNIT+' time',[],extraNames);
     const h=Math.ceil(rect.height)+header.height+margin;
     canvas.width=w*scale;canvas.height=h*scale;
     const ctx=canvas.getContext('2d');
@@ -151,7 +162,7 @@
       img.src = url;
     });
   }
-  function figureHeader(width,title,details=[]) {
+  function figureHeader(width,title,details=[],groups=X.report.groups()) {
     const {S,T}=X, pad=14, items=[];
     let x=pad, y=18;
     function add(label,size,weight,color,role) {
@@ -163,9 +174,9 @@
       x+=w+18;
     }
     add(title,14,600,T.ink);
-    for (const {id} of X.report.groups()) {
+    for (const {id} of groups) {
       const role=S.side[id];
-      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.violinDisplay.colorKey(id)],role);
+      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.sideKey(id)],role);
     }
     if (S.range) details.push($('range-value').textContent);
     if (X.scenarioOn()) details.push('What-if');
@@ -175,13 +186,13 @@
       for (const {text,size,weight,color,role,x,y,icon} of items) {
         if (role) {
           ctx.beginPath();ctx.fillStyle=ctx.strokeStyle=color;ctx.lineWidth=1.5;
-          if (role==='marker') {
+          if (role==='extra') {
             ctx.moveTo(x+5,y-4.5);ctx.lineTo(x+9.5,y);ctx.lineTo(x+5,y+4.5);ctx.lineTo(x+.5,y);ctx.closePath();
           } else {
             const start=role.startsWith('left') ? Math.PI/2 : -Math.PI/2;
             ctx.arc(x+5,y,4.5,start,start+Math.PI);
           }
-          if (role==='left' || role==='right') ctx.fill();else ctx.stroke();
+          ctx.fill();
         }
         ctx.fillStyle=role ? T.ink : color;
         ctx.font=`${weight} ${size}px ${X.SANS}`;
@@ -199,6 +210,16 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    // Sandboxed previews can silently discard anchor downloads. Browsers
+    // expose neither the effective flags nor a download completion event.
+    if (!X.preview) return;
+    const picture=blob.type==='image/png', field=$('preview-layout');
+    $('preview-picture').hidden=!picture;
+    $('preview-text').hidden=picture;
+    if (picture) $('preview-picture').querySelector('img').src=URL.createObjectURL(blob);
+    else field.value=X.layoutFiles.stringify(X.layouts.current());
+    $('preview-save').showModal();
+    if (!picture) field.select();
   }
 
   X.copied=button=>{if(!button)return;const original=button.innerHTML,title=button.title;button.innerHTML='✓';button.title='Copied';setTimeout(()=>{button.innerHTML=original;button.title=title;},1400);};

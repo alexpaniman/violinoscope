@@ -2,9 +2,18 @@
 (function () {
   'use strict';
   const X = window.TX, config = X.meta.report;
-  const roles = {left:'Left fill', right:'Right fill', leftOutlines:'Left outline',
-    rightOutlines:'Right outline', marker:'Dots', off:'Disabled'};
-  const fields = {left:'left', right:'right', leftOutlines:'leftOutlines', rightOutlines:'rightOutlines', marker:'markers'};
+  const roles = {left:'Left', right:'Right', extra:'Extra', off:'Off'};
+  const fields = ['left','right','extra'];
+  // Normalize both embedded reports and browser presets at the boundary.
+  function migrate(view) {
+    if (!view || typeof view!=='object') return view;
+    const {leftOutlines,rightOutlines,markers,...result}=view;
+    for (const list of [leftOutlines,rightOutlines,markers]) if (list!==undefined) {
+      if (!Array.isArray(list) || !Array.isArray(result.extra ?? [])) return null;
+      result.extra=[...(result.extra || []),...list];
+    }
+    return result;
+  }
   // Use recording order everywhere a dataset has its own input. Derived
   // groups retain their stable size order, including for default roles.
   const inputs=config?.inputs || X.RUNS;
@@ -16,22 +25,22 @@
     JSON.stringify([location.pathname, X.UNIT, [...known].sort()]));
   let views = [], selected = null, menuUI, matchId = null;
   const selector = X.$('comparison-presets');
-  const sameRoles = (a, b) => Object.values(fields).every(key => {
+  const sameRoles = (a, b) => fields.every(key => {
       const first = new Set(a[key] || []), second = b[key] || [];
       return first.size === second.length && second.every(id => first.has(id));
     });
   function current() {
     const view = {flameMode:X.S.compareFlame ? 'compare' : 'merged'};
     for (const group of groups) {
-      const field = fields[X.S.side[group.id]];
-      if (field) (view[field] ||= []).push(group.id);
+      const field = X.S.side[group.id];
+      if (field!=='off') (view[field] ||= []).push(group.id);
     }
     return view;
   }
   function apply(view) {
     for (const group of groups) X.S.side[group.id] = 'off';
-    for (const [role, field] of Object.entries(fields))
-      for (const id of view[field] || []) if (known.has(id)) X.S.side[id] = role;
+    for (const role of fields)
+      for (const id of view[role] || []) if (known.has(id)) X.S.side[id] = role;
     X.S.compareFlame = view.flameMode === 'compare' ||
       (view.flameMode === undefined && X.S.tab === 'profile' && X.S.prof === 'compare' && !!view.left?.length && !!view.right?.length);
   }
@@ -43,6 +52,7 @@
     if (render) changed();
   }
   function setRole(id,role) {
+    if (!known.has(id) || !Object.hasOwn(roles,role)) throw Error('Unknown dataset or role');
     X.S.side[id]=role;
     const sides=Object.values(X.S.side);
     if (!sides.includes('left') || !sides.includes('right')) X.S.compareFlame=false;
@@ -60,7 +70,7 @@
   function valid(view) {
     if (!view || typeof view.id !== 'string' || !view.id || typeof view.name !== 'string' || !view.name.trim()) return false;
     const members = [];
-    for (const field of Object.values(fields)) {
+    for (const field of fields) {
       if (view[field] !== undefined && !Array.isArray(view[field])) return false;
       for (const id of view[field] || []) members.push(id);
     }
@@ -72,8 +82,7 @@
     return {views, selected, current:current()};
   }
   function persist() {
-    try { localStorage.setItem(libraryKey, JSON.stringify(exportState())); }
-    catch (_) { X.toast('Browser storage is unavailable. Download the page to keep the presets.'); }
+    X.storeLocal(libraryKey,exportState());
   }
   let prefix='';
   function shortName(id) {
@@ -112,14 +121,15 @@
   function init() {
     let saved = X.meta.datasetPresets;
     try { saved = JSON.parse(localStorage.getItem(libraryKey)) || saved; } catch (_) {}
-    if (saved && Array.isArray(saved.views) && saved.views.every(valid) &&
+    if (Array.isArray(saved?.views)) saved={...saved,views:saved.views.map(migrate),current:migrate(saved.current)};
+    if (saved?.current && Array.isArray(saved.views) && saved.views.every(valid) &&
         new Set(saved.views.map(v => v.id)).size === saved.views.length &&
         valid({...saved.current, id:'current', name:'Current'})) {
       views = structuredClone(saved.views);
       selected = views.some(v => v.id === saved.selected) ? saved.selected : null;
       apply(saved.current);
     } else {
-      views = structuredClone(config?.views || []);
+      views = structuredClone(config?.views || []).map(migrate);
       if (views.length) select(views[0].id, false);
     }
     menuUI=X.presetMenu({

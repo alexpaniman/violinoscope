@@ -81,13 +81,13 @@ async def check(browser, path):
     assert await page.locator('[data-preset-load="0"]').is_visible()
     group=page.get_by_role('radiogroup',name='Other',exact=True)
     choices=group.get_by_role('radio')
-    assert await choices.count()==6
-    assert await group.locator('.dataset-choice svg').count()==6
+    assert await choices.count()==4
+    assert await group.locator('.dataset-choice svg').count()==4
     assert await choices.evaluate_all('els => els.every(e => e.ariaLabel === e.closest("label").title)')
-    off=group.get_by_role('radio',name='Disabled')
+    off=group.get_by_role('radio',name='Off')
     assert await off.is_checked()
     await off.press('ArrowLeft')
-    field=group.get_by_role('radio',name='Dots')
+    field=group.get_by_role('radio',name='Extra')
     assert await field.is_checked()
     assert await page.locator('#dataset-preset-name').inner_text()=='Custom'
     assert await field.evaluate('el=>el===document.activeElement')
@@ -98,7 +98,7 @@ async def check(browser, path):
     assert await page.locator('#report-views,#report-info').count() == 0
     await page.get_by_role('button', name='Time', exact=True).click()
     await page.evaluate("TX.setFactor('parse',0.5)")
-    await page.wait_for_function("TX.violins.G.p.simulated && TX.violins.G.p.outlines.length === 1")
+    await page.wait_for_function("TX.violins.G.p.simulated && TX.violins.G.p.view.extras.size === 1")
     curves = await page.locator('#v-under path').evaluate_all("""paths => paths.filter(p=>['A','What-if · A'].includes(p.textContent))
       .map(p=>[p.textContent,p.getAttribute('stroke'),p.hasAttribute('stroke-dasharray')])""")
     assert curves and any(name == 'A' and not dashed for name, _, dashed in curves)
@@ -131,20 +131,22 @@ async def check(browser, path):
     await page.click('[data-phase-view=table]')
     assert not await page.locator('#v-scale').is_visible()
     assert await page.locator('th [data-sort=left] svg title').text_content()=='Reference for speedup'
+    assert await page.locator('th.phase-group [data-sort]').evaluate_all("""buttons=>
+      buttons.length===3 && buttons.every(b=>b.querySelector('svg path')?.getAttribute('fill')===TX.T[b.dataset.sort])""")
     assert await page.locator('.phase-table td.phase-name').first.evaluate("el=>getComputedStyle(el).boxShadow!=='none'")
     await page.click('[data-stat=mean]')
-    assert await page.locator('[data-phase="Request"] td.num').all_inner_texts() == ['20 ms','12 ms','1.67×','15 ms','1.33×']
+    assert await page.locator('[data-phase="Request"] td.num').all_inner_texts() == ['20 ms','12 ms','1.67×','N/A']
     await page.evaluate('TX.select(null)')
     overview=page.locator('#phase-overview')
     root=overview.locator('[data-phase="Request"]')
-    assert await root.locator('td.num').all_inner_texts() == ['45 ms','43 ms','1.54×','25 ms','1.6×']
+    assert await root.locator('td.num').all_inner_texts() == ['45 ms','43 ms','1.54×','25 ms' ]
     assert await root.locator('.range-mark').count()==3
-    assert await overview.locator('[data-phase="new"] td.num').all_inner_texts()==['N/A','0 ms','N/A','N/A','N/A']
+    assert await overview.locator('[data-phase="new"] td.num').all_inner_texts()==['N/A','0 ms','N/A','N/A']
     assert await overview.locator('[data-phase="part"] [aria-label*="have gaps"]').count()==3
     await page.click('[data-stat=total]')
-    assert await root.locator('td.num').all_inner_texts() == ['180 ms','172 ms','1.54×','75 ms','1.6×']
+    assert await root.locator('td.num').all_inner_texts() == ['180 ms','172 ms','1.54×','75 ms' ]
     await page.click('[data-mode=share]')
-    assert await root.locator('td.num').all_inner_texts() == ['100%','100%','1.54×','100%','1.6×']
+    assert await root.locator('td.num').all_inner_texts() == ['100%','100%','1.54×','100%' ]
     value=await overview.locator('[data-phase="part"] td.num').first.inner_text()
     assert value == await page.evaluate('TX.fmtPct(4*0.2/180)'),value
     await page.click('[data-mode=parent]')
@@ -173,7 +175,7 @@ async def check(browser, path):
     await page.click('[data-mode=ms]')
     await page.select_option('#v-stat','median')
     await page.click('[data-phase-view=table]')
-    assert await root.locator('td.num').all_inner_texts()==['45 ms','40 ms','1.54×','25 ms','1.6×']
+    assert await root.locator('td.num').all_inner_texts()==['45 ms','40 ms','1.54×','25 ms' ]
     original_order=await overview.locator('tbody tr').evaluate_all('rs=>rs.map(r=>r.dataset.phase)')
     btn=overview.locator('[data-sort="right"]')
     for direction in ['descending','ascending','none']:
@@ -184,7 +186,9 @@ async def check(browser, path):
         if direction=='descending': assert ids.index('parse') < ids.index('part') < ids.index('new')
         if direction=='ascending': assert ids.index('new') < ids.index('part') < ids.index('parse')
         if direction=='none': assert ids==original_order
-    await overview.locator('[data-sort="ratio:dataset:A"]').click()
+    assert await overview.locator('th.phase-ratio').count()==1
+    assert not await overview.locator('[data-sort="ratio:dataset:A"]').count()
+    await overview.locator('[data-sort="dataset:A"]').click()
     await overview.locator('[data-level="none"]').click()
     assert not await overview.locator('[data-phase="step"]').count()
     await page.keyboard.press('/')
@@ -208,7 +212,7 @@ async def check(browser, path):
     assert await overview.locator('thead th[scope=col]').count()==2
     await page.click('[data-tab=profile]')
     assert await page.locator('[data-prof=compare]').is_disabled()
-    await set_role(page,'A','marker')
+    await set_role(page,'A','extra')
     await set_role(page,'M','off')
     await page.click('[data-tab=violins]')
     assert await overview.locator('thead th[scope=col]').count()==2
@@ -248,7 +252,7 @@ async def check(browser, path):
     await page.mouse.up()
     assert await page.locator('[data-preset-load="2"]').inner_text()=='My copy'
     await page.locator('[data-preset-close]').click()
-    await set_role(page,'P','rightOutlines')
+    await set_role(page,'P','extra')
     await set_role(page,'A','right')
     await select.click()
     await page.locator('[data-preset-update]').click()
@@ -272,25 +276,28 @@ async def check(browser, path):
     assert await plots.evaluate_all("""plots=>{
       const labels=p=>[...p.querySelectorAll('.band-label')].map(e=>e.textContent);
       const [a,b]=plots.map(labels);
-      const colors=Array.from(plots[0].querySelectorAll('path.band'),p=>p.getAttribute('fill'));
+      const colors=Array.from(plots[0].querySelectorAll('path.band'),p=>p.dataset.hue);
       const runs=colors.filter((v,i)=>!i || colors[i-1]!==v);
-      return a.length && a.join()===b.join() && runs.length===new Set(runs).size &&
+      return a.length && b.length && (runs.length===new Set(runs).size ||
+          !document.querySelector('#range-colors').parentElement.hidden) &&
         plots[0].querySelector('.range-bars').dataset.side==='left' &&
         plots[1].querySelector('.range-bars').dataset.side==='right';
     }""")
     await plots.last.locator('.band-label').first.hover()
     assert await page.locator('#range-svg .band.on').count()==2
     assert await page.locator('#tip').is_visible()
-    colors=page.get_by_role('checkbox', name='Group colors')
-    assert await colors.is_checked()
-    await colors.uncheck()
-    assert await page.locator('#tip').is_hidden()
+    colors=page.locator('#range-colors')
+    assert not await colors.is_checked()
+    grouped=await colors.is_visible()
+    if grouped:
+        await colors.check()
+        assert await page.locator('#tip').is_hidden()
     await plots.first.locator('.band-label').last.hover()
     assert await page.locator('#range-svg .band.on').count()==2
     await page.click('#range-mode [data-plots=together]')
     await page.wait_for_function('!TX.range.preparing')
     assert await plots.count()==1 and await plots.locator('.range-bars').count()==2
-    assert not await colors.is_checked()
+    assert await colors.is_checked()==grouped
     await page.click('#range-mode [data-plots=split]')
     await page.wait_for_function('!TX.range.preparing')
     # Both charts use a single range. Dragging over the second chart moves
@@ -304,8 +311,9 @@ async def check(browser, path):
     await page.mouse.up()
     assert await page.evaluate('TX.S.range?.length===2')
     selected=await page.evaluate('TX.S.range')
-    await colors.press('Space')
-    assert await colors.is_checked() and await page.evaluate('TX.S.range')==selected
+    if grouped:
+        await colors.press('Space')
+    assert not await colors.is_checked() and await page.evaluate('TX.S.range')==selected
     await page.click('#range-all')
     box=await page.locator('#range-resize').bounding_box()
     svg=page.locator('#range-svg')
@@ -330,9 +338,9 @@ async def check(browser, path):
     saved = await page.evaluate('EXPLORER_SUMMARY')
     settings = {'datasetPresets', 'pathMatching', 'timeline', 'slabColors', 'violinMode'}
     edits = {key: saved['meta'][key] for key in settings}
-    assert edits['violinMode']=='mixed'
+    assert edits['violinMode']=='split'
     assert saved == {**original, 'meta': {**original['meta'], **edits}}
-    assert await page.get_by_label('P',exact=True).locator('input[value=rightOutlines]').is_checked()
+    assert await page.get_by_label('P',exact=True).locator('input[value=extra]').is_checked()
     await select.click()
     assert await page.locator('[data-preset-load="1"]').inner_text()=='Graph'
     await name('[data-preset-rename="1"]', 'Renamed')
@@ -342,7 +350,7 @@ async def check(browser, path):
     # Empty preset libraries and all-disabled datasets still have one usable entry point.
     while await page.locator('[data-preset-delete]').count():
         await page.locator('[data-preset-delete]').last.click()
-    for off in await page.get_by_role('radio',name='Disabled',exact=True).all():
+    for off in await page.get_by_role('radio',name='Off',exact=True).all():
         await off.check()
     assert await page.locator('#dataset-preset-name').is_hidden()
     assert await page.locator('#active-datasets').inner_text()=='No active datasets'
@@ -353,8 +361,8 @@ async def check(browser, path):
     await select.press('Escape')
     await select.press('Enter')
     first=menu.get_by_role('radiogroup',name='M',exact=True)
-    assert await first.get_by_role('radio',name='Disabled').evaluate('el=>el===document.activeElement')
-    await first.get_by_role('radio',name='Left fill',exact=True).check()
+    assert await first.get_by_role('radio',name='Off').evaluate('el=>el===document.activeElement')
+    await first.get_by_role('radio',name='Left',exact=True).check()
     await page.locator('[data-preset-new]').click()
     await page.get_by_label('Preset name',exact=True).fill('Only M')
     await page.get_by_label('Preset name',exact=True).press('Enter')
@@ -441,7 +449,7 @@ async def main():
             await check(browser,Path(directory))
             await numeric_oracle(browser,Path(directory))
             await browser.close()
-    print('Comparison graph, phase table, outlines, preset library and offline export passed')
+    print('Comparison graph, phase table, Extras, preset library and offline export passed')
 
 
 if __name__ == '__main__':

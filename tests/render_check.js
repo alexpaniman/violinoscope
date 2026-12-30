@@ -6,7 +6,8 @@ const X={chartContext:canvas=>canvas.getContext('2d'),
 for (const name of ['tasks','rows','flows','render','gl','flame-geometry'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window,cancelAnimationFrame(){}});
 const R=window.ExplorerRender;
-const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
+const prepare=spec=>X.tasks.finish(R.distributionSteps({...spec,series:[
+  {key:'left',units:spec.left},{key:'right',units:spec.right},...spec.extras||[]]}));
 {
   // One high-fanout caller must yield before traversal reaches child 1.
   // Equal weights and equal tie breakers preserve recorded order across runs.
@@ -88,21 +89,21 @@ const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
 }
 {
   const left=Array.from({length:50000},(_,i)=>i*2);
-  const right=[1,3,5], markers=[{units:[7,9],key:'mark'}];
+  const right=[1,3,5], extras=[{units:[7,9],key:'extra'}];
   const values=new Map([[0,0],[4,2],[8,1],[99998,1.5],[1,3],[5,4],[9,0]]);
-  const spec={columns:['root','sparse'],left,right,markers,value:i=>values.get(i)??NaN,scale:{fwd:x=>x,lo:0,hi:5}};
-  const model=prepare(spec), h=model.cols[1].halves.left;
+  const spec={columns:['root','sparse'],left,right,extras,value:i=>values.get(i)??NaN,scale:{fwd:x=>x,lo:0,hi:5}};
+  const model=prepare(spec), h=model.cols[1].series[0];
   assert.equal(h.count,4);
   assert.equal(h.median,1.25);
   assert.equal(h.u.length,4);
   assert.deepEqual([...h.samples],[0,4,8,99998]);
   assert.equal(h.v[0],0);
   assert.ok(Number.isNaN(h.v[1]));
-  const options={half:20,dot:3,diamond:10,bare:c=>!c,xOf:c=>50+50*c,yOfU:u=>200-40*u,bottom:200,
-    scale:spec.scale,rgb:{left:[10,20,30],right:[40,50,60],mark:[70,80,90]}};
-  const {pos,rgba,size,pts}=X.tasks.finish(R.dotSteps(model,options));
+  const display={mode:'split',series:[{mid:0,sign:-1,radius:.5},{mid:0,sign:1,radius:.5},{mid:.75,sign:0,radius:.25}]};
+  const options={display,half:20,dot:3,bare:c=>!c,xOf:c=>50+50*c,yOfU:u=>200-40*u,bottom:200,
+    scale:spec.scale,rgb:{left:[10,20,30],right:[40,50,60],extra:[70,80,90]}};
+  const {pos,rgba,pts}=X.tasks.finish(R.dotSteps(model,options));
   assert.equal(pos.length,2*2*7);
-  assert.equal(size.at(-1),-10);
   assert.equal(pts[0].indexOf(0),-1);
   assert.equal(rgba[3],0);
   assert.equal(rgba[7*4+3],230,'opacity counts observations, including measured zeros');
@@ -113,22 +114,22 @@ const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
   assert.equal(pts[1].y.at(-1),200);
   assert.equal(R.sameSamples(model,prepare(spec)),true);
   const unchanged=prepare({...spec,measured:model}).cols[0];
-  assert.equal(unchanged.halves.left,null);
-  assert.equal(unchanged.halves.right,null);
-  assert.equal(unchanged.series,undefined);
+  assert.equal(unchanged.series[0],null);
+  assert.equal(unchanged.series[1],null);
+  assert.equal(unchanged.series[2],null);
   values.delete(4); values.set(6,2);
   assert.equal(R.sameSamples(model,prepare(spec)),false);
-  const simulated=prepare({...spec,measured:model}).cols[0].halves;
-  assert.equal(simulated.left.median,h.median);
-  assert.equal(simulated.left.v,undefined);
-  assert.equal(simulated.right,null);
+  const simulated=prepare({...spec,measured:model}).cols[0].series;
+  assert.equal(simulated[0].median,h.median);
+  assert.equal(simulated[0].v,undefined);
+  assert.equal(simulated[1],null);
   const flat=prepare({...spec,left:[0,2,4,6],value:()=>1});
   const dots=X.tasks.finish(R.dotSteps(flat,options)).pts[1];
-  assert.equal(new Set(dots.x).size,8);
+  assert.equal(new Set(dots.x).size,9);
   assert.ok(dots.y.every(y=>y===160));
   assert.ok(dots.x.slice(0,4).every(x=>x<100 && x>=84));
   assert.ok(dots.x.slice(4,7).every(x=>x>100 && x<=116));
-  assert.deepEqual([...dots.x.slice(7)],[100,100]);
+  assert.ok(dots.x.slice(7).every(x=>x>110 && x<120));
 }
 {
   // Compare median, identity and every horizontal rank to a stable full
@@ -137,7 +138,7 @@ const prepare=spec=>X.tasks.finish(R.distributionSteps(spec));
     const left=Array.from({length:n},(_,i)=>i);
     const values=left.map(i=>i%101===99 ? NaN : i%3===0 ? i%19 : sign*((i*23)%541)*1.5**(i%8-4));
     const model=prepare({columns:['A'],left,right:[],scale:{fwd:x=>x},value:i=>values[i]});
-    const h=model.cols[0].halves.left;
+    const h=model.cols[0].series[0];
     const samples=left.filter(i=>Number.isFinite(values[i]));
     const sorted=samples.map((_,i)=>i).sort((a,b)=>values[samples[a]]-values[samples[b]]);
     assert.deepEqual([...h.samples],samples);
@@ -156,7 +157,7 @@ for (const values of [
 ]) {
   const g=R.kde(values);
   for (const half of [10,23.8,100]) {
-    const indices=R.outlineSamples(g.grid,[g.dens],half);
+    const indices=R.outlineSamples(g.grid,g.dens,half);
     assert.equal(indices[0],0);
     assert.equal(indices.at(-1),g.grid.length-1);
     for (let i=1;i<indices.length;i++) {
@@ -169,16 +170,15 @@ for (const values of [
   }
 }
 
-// The same indices have to keep two irregularly spaced boundaries in
-// order. One curve has a narrow spike that the other does not share.
+// A narrow peak on an irregular grid still needs its apex.
 {
   const x=[0,.0001,.01,.5,.50001,.50002,.9,1];
-  const a=[0,.1,.4,.4,1,.4,.3,0], b=[.4,.4,.5,.7,1,.7,.5,.3];
-  const samples=R.outlineSamples(x,[a,b],20);
+  const y=[0,.1,.4,.4,1,.4,.3,0];
+  const samples=R.outlineSamples(x,y,20);
   assert.ok(samples.includes(4));
   for (let i=1;i<samples.length;i++) {
     const lo=samples[i-1],hi=samples[i];
-    for (let j=lo+1;j<hi;j++) for (const y of [a,b]) {
+    for (let j=lo+1;j<hi;j++) {
       const line=y[lo]+(y[hi]-y[lo])*(x[j]-x[lo])/(x[hi]-x[lo]);
       assert.ok(Math.abs(y[j]-line)*20<=.060001);
     }
@@ -193,12 +193,11 @@ const ctx={
   putImageData(img,x,y){result={img,x,y};},
 };
 ctx.canvas={getContext:mode=>mode==='2d'?ctx:null,width:size,height:size};
-const points=X.Points(ctx.canvas), pos=new Float32Array(2*n), rgba=new Uint8Array(4*n), diameters=new Float32Array(n);
-pos.set([4.5,4.5,4.5,4.5, 6,4.5, 12.5,12.5, -100,6]);
+const points=X.Points(ctx.canvas), pos=new Float32Array(2*n), rgba=new Uint8Array(4*n);
+pos.set([4.5,4.5,4.5,4.5, 7.5,4.5, 12.5,12.5, -100,6]);
 rgba.set([255,0,0,128, 0,0,255,128, 0,255,0,255, 255,255,255,255, 0,255,0,255]);
-diameters.set([2,2, 1, -8, 2]);
 points.resize(size,size,{x:0,y:0,s:1,w:size,h:size},false);
-points.set(pos,rgba,diameters,{x:2,y:3,w:17,h:15},false);
+points.set(pos,rgba,2,{x:2,y:3,w:17,h:15},false);
 assert.deepEqual([result.x,result.y,result.img.width,result.img.height],[2,3,17,15]);
 function pixel(x,y) {
   const {img}=result, k=4*((y-result.y)*img.width+(x-result.x));
@@ -206,16 +205,15 @@ function pixel(x,y) {
 }
 assert.deepEqual(pixel(4,4),[85,0,170,192],'source-over mixing');
 assert.equal(pixel(6,4)[3],128,'half-covered pixel');
-assert.equal(pixel(12,12)[3],0,'hollow center of a diamond marker');
-assert.equal(pixel(15,12)[3],255,'diamond edge');
+assert.equal(pixel(12,12)[3],255,'solid dot');
 assert.equal(pixel(2,6)[3],0,'offscreen points are clipped');
-console.log('Outline accuracy, clipping, transparent dots and diamond markers passed');
+console.log('Outline accuracy, clipping, dot coverage and blending passed');
 
 // Two tile seams meet at this point. Compare every visible pixel against
 // a fresh raster of just the window at a fractional device scale.
 {
   const width=210, height=180, bytes=width*height*4, s=1.5;
-  const rgba=new Uint8Array(4*n), positions=new Float32Array(2*n), diameters=new Float32Array(n);
+  const rgba=new Uint8Array(4*n), positions=new Float32Array(2*n);
   const runs=[];
   for (let k=0;k<8;k++) {
     const start=k*n/8, end=start+n/8, x=344+88*k;
@@ -224,7 +222,6 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
       positions[2*i]=x+14*Math.sin(i);
       positions[2*i+1]=344+110*Math.cos(i*37);
       rgba.set([i%255,122,246,52],4*i);
-      diameters[i]=i%6 ? 2.8 : -8;
     }
   }
   let created=0;
@@ -249,10 +246,10 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
     const view={x:x/s,y:y/s,w:width/s,h:height/s,s,mark};
     const ref=surface(), begin=created;
     live.cloud.resize(width,height,view,!reset);
-    if (reset) live.cloud.set(positions,rgba,diameters,clip,false,runs);
+    if (reset) live.cloud.set(positions,rgba,2.8,clip,false,runs);
     const added=created-begin;
     ref.cloud.resize(width,height,view,false);
-    ref.cloud.set(positions,rgba,diameters,view,false);
+    ref.cloud.set(positions,rgba,2.8,view,false);
     assert.ok(live.pixels.some(v=>v>0));
     assert.deepEqual(live.pixels,ref.pixels);
     return added;
@@ -262,7 +259,7 @@ console.log('Outline accuracy, clipping, transparent dots and diamond markers pa
   assert.equal(check(930,450,1),2);
   assert.equal(check(414,420,1),0);
   assert.equal(check(414,420,.8),4);
-  const stage=()=>live.cloud.set(positions,rgba,diameters,clip,false,runs,true);
+  const stage=()=>live.cloud.set(positions,rgba,2.8,clip,false,runs,true);
   // Synchronous export drains the same pending work as the next frame.
   const full=live.pixels.slice(), pending=stage();
   assert.equal(pending.next().done,false);

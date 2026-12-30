@@ -17,21 +17,24 @@
     }
     return {queries, missing};
   }
+  // Selecting an Extra never filters either side of a comparison.
+  const selected=()=>S.sel!==null && X.data.units[S.sel] && S.side?.[X.data.units[S.sel].g]==='extra' ? null : S.sel;
   function align(left, right) {
-    const selectedKey = S.sel === null ? null : keys[S.sel];
+    const selection=selected();
+    const selectedKey = selection === null ? null : keys[selection];
     const groups = [], pairs = [];
     for (const q of new Set([...left.queries.keys(),...right.queries.keys()])) {
-      if (S.sel !== null && q !== selectedKey) continue;
+      if (selection !== null && q !== selectedKey) continue;
       const pair = [left.queries.get(q) || [],right.queries.get(q) || []];
       groups.push(pair);
       if (pair.every(units=>units.length)) pairs.push(pair);
     }
     // Without a query key a recording still contributes to its own side's average.
     for (const [side,data] of [left,right].entries()) for (const i of data.missing) {
-      if (S.sel!==null && S.sel!==i) continue;
+      if (selection!==null && selection!==i) continue;
       const pair=[[],[]];pair[side]=[i];groups.push(pair);
     }
-    const independent = !pairs.length && S.sel===null && groups.some(g=>g[0].length) && groups.some(g=>g[1].length);
+    const independent = !pairs.length && selection===null && groups.some(g=>g[0].length) && groups.some(g=>g[1].length);
     return {groups,pairs,independent};
   }
   function selection() {
@@ -241,6 +244,6 @@
     }
     return pathCache={nodes,roots:[...tracks.values()]};
   }
-  X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
+  X.comparison = {selection, selected, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
     phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
 })();

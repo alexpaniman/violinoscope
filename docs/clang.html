@@ -7,7 +7,7 @@
 :root {
   --bg: #ffffff; --surface: #ffffff; --raised: #f3f5f8; --ink: #171a20; --muted: #555c68; --faint: #98a0ac;
   --grid: #edf0f4; --band: #f7f8fa; --line: #cfd5de; --edge: #e2e6ec; --sel: #171a20;
-  --left: #2a78d6; --right: #eb6834; --m0: #1baf7a; --m1: #6250d6; --m2: #c98500; --m3: #e34948;
+  --left: #166cce; --right: #d65b22; --m0: #008667; --m1: #7d49ca; --m2: #ad7700; --m3: #ce3671;
   --tip-bg: #171a20; --tip-fg: #f4f6f9;
   --shadow: 0 1px 2px rgba(23, 30, 44, .06), 0 10px 28px rgba(23, 30, 44, .10);
   --flame-root: #a9b0ba; --scheme: light;
@@ -18,7 +18,7 @@
   :root:not([data-theme="light"]) {
     --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
     --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-    --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+    --left: #61acff; --right: #ff9155; --m0: #32c798; --m1: #b394ff; --m2: #f3c147; --m3: #ff7ca9;
     --tip-bg: #2b3039; --tip-fg: #f1f3f6;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
     --flame-root: #4a505a; --scheme: dark; color-scheme: dark;
@@ -27,7 +27,7 @@
 :root[data-theme="dark"] {
   --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
   --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-  --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+  --left: #61acff; --right: #ff9155; --m0: #32c798; --m1: #b394ff; --m2: #f3c147; --m3: #ff7ca9;
   --tip-bg: #2b3039; --tip-fg: #f1f3f6;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
   --flame-root: #4a505a; --scheme: dark; color-scheme: dark;
@@ -45,6 +45,7 @@ button { cursor: pointer; }
 /* Chips in the filter row: a scenario, the selected compilation. */
 .chip-group { display: inline-flex; align-items: center; min-width: 0; }
 .sel-chip .chip { display: inline-flex; align-items: center; gap: 6px; }
+.sel-chip input { width:110px; min-width:32px; border:0; color:var(--ink); background:var(--raised); }
 .sel-chip .chip b { font-weight: 600; overflow:hidden; text-overflow:ellipsis; }
 .sel-chip .chip svg,.sel-chip .chip span { flex:none; }
 .sel-chip .chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -144,7 +145,7 @@ canvas.layer { transform-origin:0 0; }
   /* Leave room for a selection. Picking a point should not move the chart. */
   .controls .chips { flex:1 1 382px; pointer-events:none; }
   .controls .chips > * { pointer-events:auto; }
-  .controls .sel-chip { container:selection / inline-size; flex:1 1 105px; justify-content:flex-end; pointer-events:none; }
+  .controls .sel-chip { container:selection / inline-size; flex:1 1 112px; justify-content:flex-end; pointer-events:none; }
   .controls .sel-chip > * { pointer-events:auto; }
 }
 /* Preserve the selected unit's name in a crowded toolbar. The tooltip
@@ -584,8 +585,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 }
 /* The disclosure and group marks occupy the gutter. Labels, shares and actions
    keep their columns when a name wraps or the member list scrolls. */
-.made { display: grid; grid-template-columns: 10px minmax(0,1fr) max-content; column-gap: 6px; margin-left: -16px; }
-.made.group { grid-template-columns: 10px minmax(0,1fr) max-content 26px 26px; }
+.made { display:grid; grid-template-columns:10px minmax(0,1fr) max-content 26px 26px; column-gap:6px; margin-left:-16px; }
 .made.open { max-height: 300px; overflow: auto; overscroll-behavior: contain; }
 .made-head, .members, .member { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .made-head { position: sticky; top: 0; z-index: 1; background: var(--surface); min-height: 30px; }
@@ -594,10 +594,11 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .made.open .made-toggle > svg { transform: rotate(90deg); }
 .made-toggle .n, .member-share { color: var(--muted); font-size: 11.5px; }
 .member-share, .member .pct { grid-column: 3; text-align: right; font-variant-numeric: tabular-nums; }
+.member .pct { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:2px 6px; max-width:110px; }
 .made-head [data-made-add] { grid-column: 5; }
 .made:not(.open) :is(.members, .member-share) { display: none; }
 .member { min-height: 30px; border-radius: 4px; font-size: 12px; }
-.made.group .member:is(:hover, :focus-within) { background: var(--raised); }
+.made .member:is(:hover, :focus-within) { background: var(--raised); }
 .member .input-label { grid-column: 2; padding: 4px 0; line-height: 1.35; font-size: inherit; text-align: left; overflow-wrap: anywhere; }
 .member button.input-label { justify-self: start; }
 .definition-icon { color: var(--muted); font-size: 11px; line-height: 1; }
@@ -630,6 +631,13 @@ dialog { box-sizing:border-box; border:1px solid var(--edge);
   border-radius:12px; padding:18px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow); }
 dialog::backdrop { background:rgb(10 15 24 / 35%); }
 dialog h2 { margin:0; font-size:15px; font-weight:600; }
+#preview-save { width:min(390px,94vw); line-height:1.45; }
+#preview-save:has(#preview-picture:not([hidden])) { width:min(840px,94vw); }
+#preview-picture img { width:100%; display:block; }
+#preview-save > div { display:flex; align-items:center; justify-content:space-between; }
+#preview-save p { margin:10px 0; }
+#preview-layout { box-sizing:border-box; width:100%; height:86px; border-radius:6px; border:1px solid var(--edge);
+  color:var(--muted); background:var(--bg); padding:6px 9px; font-size:11px; resize:vertical; }
 .quiet-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 .quiet-btn:hover:not(:disabled) { color: var(--ink); background: var(--raised); }
 .quiet-btn:disabled { opacity: .35; }
@@ -645,10 +653,13 @@ dialog h2 { margin:0; font-size:15px; font-weight:600; }
 /* The card scrolls rather than squeeze what is in it */
 .card-pop > * { flex-shrink: 0; }
 
-/* A violin's time summed over the units in view, per half */
-.totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.totals .k { color: var(--muted); }
-.totals span { display: inline-flex; align-items: center; gap: 5px; }
+/* The same ordering and colors as the plot. */
+.totals { border-spacing:0; width:100%; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.totals :is(th,td) { text-align:right; padding:2px 0 2px 5px; }
+.totals th { color:var(--muted); font-weight:500; font-size:11.5px; }
+.totals :is(th,td):first-child { text-align:left; padding-left:0; }
+.totals svg { vertical-align:-1px; margin-right:5px; }
+@container (max-width:290px) { .totals { font-size:11px; } .totals th { font-size:10.5px; } }
 /* A level taken out, in a card's path: muted, a click puts it back; making a merged violin its span */
 .crumbs button.skipped { color: var(--muted); font-style: normal; text-decoration-style: dotted; opacity: .8; }
 .crumbs button.skipped::before { content: '('; }
@@ -755,9 +766,8 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
 .order-menu button { border:0; border-radius:4px; padding:6px 12px; background:transparent; text-align:left; }
 .order-menu button:hover,.order-menu button[aria-pressed=true] { background:var(--raised); }
-.order-menu:has(#violin-display:not([hidden])) { box-sizing:border-box; width:100%; max-height:calc(100dvh - 130px); overflow:auto; }
-#violin-display { grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; }
-#violin-display-label { grid-column:1/-1; }
+.order-menu:has(#violin-display:not([hidden])) { box-sizing:border-box; min-width:146px; max-height:calc(100dvh - 130px); overflow:auto; }
+#violin-display { gap:2px; }
 #violin-display button { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; font-size:12.5px; }
 #violin-display button[aria-pressed=true]::after { content:''; width:4px; height:8px; flex:none;
   border:solid var(--left); border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
@@ -839,12 +849,53 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .picker-slab[aria-pressed=true] { box-shadow:inset 0 0 0 3px var(--surface); }
 .picker-slab[aria-disabled=false]:hover { outline:1px solid var(--ink); outline-offset:-1px; }
 
-@media (max-width:1380px) {
+/* Keep the preset menu at its natural width inside a shrinkable slot.
+   The menu itself always has full names and counts. */
+.controls .filters > .dataset-slot { min-width:0; max-width:100%; pointer-events:none; }
+.dataset-slot:has(> [hidden]) { display:none; }
+.dataset-trigger { pointer-events:auto; }
+@media (min-width:1200px) {
+  .dataset-slot { container:datasets / inline-size; flex:1 1 124px; }
+  .dataset-slot:has(#active-datasets > :nth-child(3)) { flex-grow:2; }
+  /* A span and its recording appear together on a Timeline click. Truncate
+     long labels before they can push the chart out from under the pointer. */
+  .controls .chips { min-width:0; flex-wrap:nowrap; }
+  .controls .chips:has(#name-chip:not([hidden])) { flex-grow:3; }
+  .controls .chips:has(:is(#setup-highlight,#setup-reset,#whatif-chip):not([hidden])) { flex-wrap:wrap; }
+  .controls .chips > .quiet-btn, .controls .sel-chip, #name-clear { flex-shrink:0; }
+  #name-text { min-width:0; }
+  #name-chip { min-width:80px; }
+  .controls .range-chip { min-width:0; flex-shrink:.5; }
+}
+@container datasets (max-width:520px) {
+  #active-datasets .repeated { display:none; }
+}
+@container datasets (max-width:385px) {
+  #active-datasets:has(> :nth-child(2)) .n { display:none; }
+  #active-datasets { gap:6px; }
+  .active-dataset { gap:2px; }
+}
+@container datasets (max-width:280px) {
+  .dataset-trigger:has(#active-datasets > :nth-child(3)) #dataset-preset-name { display:none; }
+  .dataset-trigger { gap:4px; padding-inline:2px; }
+  #dataset-preset-name { max-width:40%; }
+}
+@container datasets (max-width:210px) {
+  #active-datasets { gap:4px; }
+  #active-datasets .n { display:none; }
+  .dataset-trigger:has(#active-datasets > :nth-child(2)) #dataset-preset-name { display:none; }
+}
+@media (max-width:1480px) {
   .controls { column-gap:6px; }
   .controls .seg button { padding-inline:7px; }
   #find-open kbd { display:none; }
-  .controls .chips { flex-basis:360px; }
-  .controls .sel-chip { flex-basis:96px; }
+  .controls .chips { flex-basis:366px; }
+}
+@media (min-width:1200px) and (max-width:1280px) {
+  .controls .seg button { padding-inline:5px; }
+  .controls .chips { flex-basis:352px; }
+  .range-chip { gap:4px; padding-inline:5px; }
+  .range-chip > svg:last-child { display:none; }
 }
 @media (max-width:620px) {
   .controls :is(.chips,.sel-chip) { flex-basis:auto; }
@@ -1146,9 +1197,11 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
         </div>
       </div>
       <div class="filters">
-        <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
-          <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
-        </button>
+        <div class="dataset-slot">
+          <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
+            <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
+          </button>
+        </div>
         <div class="chips">
           <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
@@ -1177,7 +1230,7 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
         <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
-        <p id="dataset-scope" hidden>Only left and right fills are compared.</p>
+        <p id="dataset-scope" hidden>Only Left and Right are compared.</p>
         <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
       </section>
       <button type="button" class="quiet-btn dataset-close" data-preset-close aria-label="Close datasets and presets" title="Close"><i data-icon="x"></i></button>
@@ -1200,8 +1253,8 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
         </span>
         <button class="text-btn small" id="range-all" type="button" title="Every duration (double-click the histogram)">All</button>
         <span class="spacer"></span>
-        <label class="range-colors" title="Keep bands of the same color together. Uncheck for the original band order." hidden>
-          <input type="checkbox" id="range-colors" checked> Group colors
+        <label class="range-colors" title="Keep each color together even when some labels need more room." hidden>
+          <input type="checkbox" id="range-colors"> Group colors
         </label>
         <div class="seg" id="range-mode" role="group" aria-label="Compare phase breakdowns" hidden>
           <button type="button" data-plots="split">Separate</button>
@@ -1217,6 +1270,22 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     <div class="card-pop" id="card-pop" role="dialog" aria-label="Part" hidden></div>
     <div class="tip" id="tip" role="tooltip" hidden></div>
   </main>
+
+  <dialog id="preview-save" aria-labelledby="preview-title">
+    <div>
+      <h2 id="preview-title">Saving from a preview</h2>
+      <button type="button" class="quiet-btn" aria-label="Close" title="Close (Esc)"><i data-icon="x"></i></button>
+    </div>
+    <section id="preview-text">
+      <p>If the download didn’t start, use the preview’s download button to save the original HTML.</p>
+      <p>Copy the selected layout and paste it into the page after opening the saved file in your browser. Make Setup and dataset edits in that local file.</p>
+      <textarea id="preview-layout" readonly spellcheck="false" aria-label="Current layout" autofocus></textarea>
+    </section>
+    <section id="preview-picture" hidden>
+      <p>If the download didn’t start, use the image menu to copy or save this picture.</p>
+      <img alt="Exported chart">
+    </section>
+  </dialog>
 
   <dialog id="keys" aria-labelledby="keys-title">
     <header>
@@ -1300,15 +1369,11 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       const k = Math.floor(x), f = x - k;
       return dens[k] * (1 - f) + dens[k + 1] * f;
     };
-    // Relative height before peak normalization. A shared area scale is
-    // essential when subtracting or stacking two different distributions.
-    return {grid,dens,width,magnitude:peak/(n*bw)};
+    return {grid,dens,width};
   }
 
-  // Skip redundant SVG segments while bounding horizontal error at each
-  // knot. Adjacent bands must use the same samples so their edges agree,
-  // even where two datasets have very different bandwidths.
-  function outlineSamples(grid,curves,pixels) {
+  // Skip SVG segments with at most .06 plot pixels of horizontal error.
+  function outlineSamples(grid,density,pixels) {
     const out=[0], ends=[grid.length-1], tolerance=.06/pixels;
     let a=0;
     while (ends.length) {
@@ -1316,10 +1381,8 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
       let error=tolerance, split=-1;
       for (let j=a+1;j<b;j++) {
         const t=span ? (grid[j]-grid[a])/span : (j-a)/(b-a);
-        for (const d of curves) {
-          const delta=Math.abs(d[j]-d[a]-(d[b]-d[a])*t);
-          if (delta>error) {error=delta;split=j;}
-        }
+        const delta=Math.abs(density[j]-density[a]-(density[b]-density[a])*t);
+        if (delta>error) {error=delta;split=j;}
       }
       if (split>=0) ends.push(split);
       else {out.push(b);a=ends.pop();}
@@ -1364,7 +1427,7 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
 
   // Keep the measurements aligned for what-if comparisons. Only observations
   // participate in the distribution and draw buffers. A measured zero counts.
-  function distribution(spec, c, key, side, units=spec[key], measured=spec.measured?.cols[c].halves[key]) {
+  function distribution(spec,c,{key,units},measured) {
     const v=new Float64Array(units.length), scaled=[], indices=[];
     let changed=!measured;
     for (let i=0; i<units.length; i++) {
@@ -1383,9 +1446,9 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     const order=sampleOrder(v,indices);
     const mid=count>>1, at=i=>v[indices[order[i]]];
     const median=!count ? NaN : count%2 ? at(mid) : (at(mid-1)+at(mid))/2;
-    if (measured) return {median,density,side};
-    const h={units,v,count,median,density,side,key};
-    if (spec.intervals && count) {
+    if (measured) return {median,density};
+    const h={units,v,count,median,density,key};
+    if (count) {
       const sorted={length:count,at};
       h.interval=[.1,.25,.75,.9].map(p=>quantile(sorted,p));
     }
@@ -1407,23 +1470,11 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
 
   function* distributionSteps(spec) {
     const model={cols:[]};
-    const markers=spec.measured ? [] : spec.markers || [];
     for (let c=0; c<spec.columns.length; c++) {
       const key=spec.cache && spec.colKey ? spec.colKey(c) : null;
       if (key!==null && spec.cache.has(key)) { model.cols.push(spec.cache.get(key)); continue; }
-      const left=distribution(spec,c,'left',-1), right=distribution(spec,c,'right',1);
-      const col={halves:{left,right}};
-      if (!spec.measured) col.series=[left,right];
-      for (const {units,key} of markers) {
-        const samples=[], u=[];
-        for (const unit of units) {
-          const value=spec.value(unit,c);
-          if (!Number.isFinite(value)) continue;
-          samples.push(unit);
-          u.push(spec.scale.fwd(value));
-        }
-        col.series.push({key,side:0,samples,u,count:samples.length});
-      }
+      const prior=spec.measured?.cols[c].series;
+      const col={series:spec.series.map((g,i)=>distribution(spec,c,g,prior?.[i]))};
       model.cols.push(col);
       if (key!==null) {
         if (spec.cache.size>=160) spec.cache.delete(spec.cache.keys().next().value);
@@ -1447,7 +1498,7 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     });
   }
 
-  // Each side and marker set arrives in unit order. Search those contiguous
+  // Each series arrives in unit order. Search those contiguous
   // runs instead of allocating a reverse table for every unit in every phase.
   function hitTargets(count) {
     const unit=new Uint32Array(count), ends=[];
@@ -1469,54 +1520,61 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     };
   }
 
-  function* dotSteps(model,{half,dot,diamond,bare,xOf,yOfU,bottom,scale,rgb}) {
+  function* dotSteps(model,{display,half,dot,bare,xOf,yOfU,bottom,scale,rgb}) {
     // Limit coverage to about half of the violin. Missing values must not
     // make rare events harder to see.
-    function opacity(h) {
+    function opacity(h,width) {
       const g=h.density;
-      if (!h.side) return 255;
       if (!g) return 230;
       let area=0;
       for (let i=0; i+1<g.grid.length; i++)
-        area+=(g.dens[i]+g.dens[i+1])*.5*half*Math.abs(yOfU(g.grid[i+1])-yOfU(g.grid[i]));
+        area+=(g.dens[i]+g.dens[i+1])*.5*width*Math.abs(yOfU(g.grid[i+1])-yOfU(g.grid[i]));
       const cover=h.count*Math.PI*(dot/2)**2/Math.max(1,area);
       return Math.round(255*Math.min(.9,Math.max(.02,.7/cover)));
     }
     const counts=model.cols.map(col=>col.series.reduce((n,h)=>n+h.count,0));
     const total=counts.reduce((sum,n)=>sum+n,0);
-    const pos=new Float32Array(2*total), rgba=new Uint8Array(4*total), size=new Float32Array(total), pts=[], runs=[];
+    const pos=new Float32Array(2*total), rgba=new Uint8Array(4*total), pts=[], runs=[];
     let k=0;
     for (let c=0; c<model.cols.length; c++) {
       const start=k, center=xOf(c), hidden=bare(c), hits=hitTargets(hidden ? 0 : counts[c]);
       let j=0;
       // Keep slots for the hidden 100% column so a scale transition can
       // retain dot identity. Hidden slots never participate in hit testing.
-      for (const h of model.cols[c].series) {
+      const {mode,series}=display;
+      for (let lane=0;lane<series.length;lane++) {
+        const h=model.cols[c].series[lane];
         if (!h.count) continue;
-        const base=rgb[h.key], alpha=hidden ? 0 : Math.round(opacity(h)*(h.opacity ?? 1));
-        // Constant values have a median tick and no density curve. Spread
-        // them in recording order along that tick, on their own side.
-        // Never jitter the measured value or move a centered marker.
-        const spacing=Math.min(dot,.8*half/(h.count+1));
+        const {mid,radius,sign,colorOf}=series[lane], origin=center+mid*half, width=radius*half;
+        const base=rgb[h.key], rain=mode==='rain', interval=mode==='ranges';
+        const alpha=hidden ? 0 : Math.round(opacity(h,sign || rain ? width : width*2)*(interval ? .2 : 1));
+        // Never jitter a measured ordinate. Flat samples spread along the
+        // median tick, and a single observation stays at its center.
+        const spacing=Math.min(dot,.8*width/(h.count+1));
         for (let i=0; i<h.count; i++) {
-          const room=h.density ? h.w[i]*half : 0;
-          const offset=!h.density ? (i+1)*spacing : room>dot ? dot/2+h.q[i]*(room-dot) : room/2;
-          const x=center+(h.offset ? h.offset(i)*half : h.side*offset);
+          const q=h.q ? h.q[i] : (i+1)/(h.count+1);
+          const room=h.density ? h.w[i]*width : .8*width;
+          let dx;
+          if (rain) dx=(.12+.82*q)*width;
+          else if (interval) dx=(2*q-1)*width;
+          else if (sign) dx=sign*(!h.density ? (i+1)*spacing : room>dot ? dot/2+q*(room-dot) : room/2);
+          else dx=(2*q-1)*Math.max(0,room-dot/2);
+          const x=origin+dx;
           const y=hidden ? bottom : yOfU(Math.min(scale.hi,Math.max(scale.lo,h.u[i])));
-          const color=h.colorOf ? rgb[h.colorOf(h.samples[i])] : base;
+          const color=colorOf ? rgb[colorOf(h.samples[i])] : base;
           pos[2*k]=x; pos[2*k+1]=y;
           rgba[4*k]=color[0]; rgba[4*k+1]=color[1]; rgba[4*k+2]=color[2]; rgba[4*k+3]=alpha;
-          size[k++]=h.side ? dot : -diamond;
+          k++;
           if (!hidden) { hits.x[j]=x; hits.y[j]=y; hits.unit[j++]=h.samples[i]; }
         }
         if (!hidden) hits.ends.push(j);
       }
       if (k>start && !hidden)
-        runs.push({start,end:k,left:center-half,right:center+half,radius:Math.max(dot,diamond)/2});
+        runs.push({start,end:k,left:center-half,right:center+half,radius:dot/2});
       pts.push(hits);
       yield;
     }
-    return {pos,rgba,size,pts,runs};
+    return {pos,rgba,pts,runs};
   }
 
   function subtreeEnd(columns) {
@@ -1529,7 +1587,7 @@ button.setup-cell:hover { background:color-mix(in srgb,var(--chip) 10%,transpare
     return end;
   }
 
-  window.ExplorerRender = { HALF, BINS, kde, quantile, distribution, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
+  window.ExplorerRender = { HALF, BINS, kde, quantile, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
 })();
 </script>
 <script data-v="model">
@@ -1657,6 +1715,20 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const data = M.load(window.EXPLORER_SUMMARY);
   const meta = data.meta;
   const X = window.TX = { R, M, data, meta };
+
+  // An opaque HTTP origin is typical of a sandboxed preview. Local HTML
+  // can also have a null origin and must retain normal file downloads.
+  X.preview=window.origin==='null' && /^https?:$/.test(location.protocol);
+  let storageWarning=false;
+  X.storeLocal=(key,value,quiet=false)=>{
+    try { localStorage.setItem(key,JSON.stringify(value)); }
+    catch (_) {
+      if (quiet || storageWarning) return;
+      storageWarning=true;
+      X.toast(X.preview ? 'Edits last only in this preview. Open the original HTML locally to save changes.' :
+        'Browser storage unavailable. Download the HTML to keep your changes.');
+    }
+  };
 
   // Coalesce paint requests from scroll and resize observers in every view.
   const scheduled = new Set();
@@ -1787,7 +1859,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       if (largest) left.add(largest.id);
     }
     for (const g of data.groups) {
-      const side = left.has(g.id) ? 'left' : !right.size || right.has(g.id) ? 'right' : g.units.length <= 5 ? 'marker' : 'off';
+      const side = left.has(g.id) ? 'left' : !right.size || right.has(g.id) ? 'right' : g.units.length <= 5 ? 'extra' : 'off';
       S.side[g.id] = side;
     }
   }
@@ -1804,7 +1876,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const range=withRange && S.range, key=range ? X.viewKey() : JSON.stringify(S.side);
     const previous=range ? visible : unfiltered;
     if (previous?.key===key) return previous;
-    const units=[], left=[], right=[], markers=new Map(), outlines=new Map();
+    const units=[], left=[], right=[], extras=new Map();
+    for (const {id} of X.report.groups()) if (S.side[id]==='extra') extras.set(id,[]);
     const groups=new Set(), counts=new Map();
     let totalMs=0;
     data.units.forEach((u, i) => {
@@ -1817,23 +1890,41 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       totalMs+=u.ms;
       if (side === 'left') left.push(i);
       else if (side === 'right') right.push(i);
-      else if (side === 'leftOutlines' || side === 'rightOutlines') {
-        if (!outlines.has(u.g)) outlines.set(u.g, []);
-        outlines.get(u.g).push(i);
-      } else if (side === 'marker') { if (!markers.has(u.g)) markers.set(u.g, []); markers.get(u.g).push(i); }
+      else extras.get(u.g).push(i);
     });
-    const result={key,units,left,right,markers,outlines,groups,counts,totalMs};
+    // A view that can only draw a single aggregate must not blend unrelated
+    // recordings into the comparison. A lone Extra can stand on its own.
+    const hasSides=Object.values(S.side).some(r=>r==='left' || r==='right');
+    const primary=extras.size && (hasSides || extras.size>1) ? units.filter(i=>S.side[data.units[i].g]!=='extra') : units;
+    const profile=primary===units ? {key,units,groups,totalMs} : {
+      key,units:primary,groups:new Set([...groups].filter(id=>!extras.has(id))),
+      totalMs:primary.reduce((sum,i)=>sum+data.units[i].ms,0)
+    };
+    const result={key,units,left,right,extras,profile,groups,counts,totalMs};
     if (range) visible=result; else unfiltered=result;
     return result;
   };
   X.allInView = () => X.unitsInView(true).units;
+  // A selected Extra opens its own profile. In particular Spans must
+  // include calls unique to that recording, even with no main sides.
+  let extraProfile;
+  X.profileScope = () => {
+    const view=X.unitsInView(true), id=data.units[S.sel]?.g;
+    const units=view.extras.get(id);
+    if (!units || units===view.profile.units) return view.profile;
+    if (extraProfile?.units!==units) {
+      extraProfile={key:JSON.stringify([view.key,id]),units,groups:new Set([id]),
+        totalMs:units.reduce((sum,i)=>sum+data.units[i].ms,0)};
+    }
+    return extraProfile;
+  };
 
   // ---------------------------------------------------------------------------------------------------------
   // Colours.
 
   const phasePalette = {
-    light: {teal:'#268277',violet:'#8063ac',gold:'#ae7e22',rose:'#b45074',olive:'#6e8738',cyan:'#307f9d',mauve:'#986698',coral:'#bf6954'},
-    dark: {teal:'#59ada2',violet:'#a08bd9',gold:'#c6a04c',rose:'#d380a3',olive:'#9cb564',cyan:'#72b4ce',mauve:'#b88fbd',coral:'#da9281'}
+    light: {teal:'#009482',violet:'#7158d6',gold:'#bf8500',rose:'#d84277',olive:'#789621',cyan:'#1579c3',mauve:'#af49ba',coral:'#de602a'},
+    dark: {teal:'#35c6a6',violet:'#a091ff',gold:'#f8c451',rose:'#f575a1',olive:'#aace56',cyan:'#60b8ff',mauve:'#d77add',coral:'#ff9260'}
   };
   X.T = null;
   let tokenColumns;
@@ -2649,12 +2740,18 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const values = stat === 'median' ? [] : null;
     let sum = 0, duration = 0, count = 0;
     for (const i of units) {
-      if (available && !available[i]) continue;
-      const ms = time(i), total = denominator ? denominator(i) : 0;
+      // Total divides the attributed time by the entire visible clock.
+      // A missing phase still contributes its unit (or parent's) duration,
+      // but never supplies a zero sample for the mean, median or dots.
+      const observed=!available || available[i];
+      if (!observed && !(stat==='total' && denominator)) continue;
+      const total = denominator ? denominator(i) : 0;
       if (denominator && !(total>0)) continue;
+      duration += total;
+      if (!observed) continue;
+      const ms = time(i);
       const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
       sum += value;
-      duration += total;
       count++;
       if (values) values.push(value);
     }
@@ -2665,19 +2762,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   function format(value, mode) {
     return Number.isFinite(value) ? mode !== 'ms' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
   }
-  // Fill roles pool their datasets. Outlines and markers each keep
-  // their own observations, names and colors, even without a fill.
+  // One pooled cohort per comparison side and one per Extra. Preserve
+  // recording order, including empty lanes after a time filter.
   function groups() {
     const view=X.unitsInView(true), result=[];
     for (const key of ['left','right']) {
       const name=X.sideNames(key);
       if (name) result.push({key,role:key,name,units:view[key]});
     }
-    for (const {id} of X.report.groups()) {
-      const role=S.side[id];
-      if (['marker','leftOutlines','rightOutlines'].includes(role))
-        result.push({key:'dataset:'+id,role,name:X.groupName(id),units:view.outlines.get(id) || view.markers.get(id) || []});
-    }
+    for (const [id,units] of view.extras)
+      result.push({key:'dataset:'+id,role:'extra',name:X.groupName(id),units});
     return result;
   }
   X.phaseStats = {samples, summarize, format, groups};
@@ -2708,11 +2802,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     return changed;
   };
 
-  const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
+  const prepared = new Map(), colCache = new Map();
   // Only a scenario edit preserves the measured series while preparing
   // a different distribution. The view can keep its factor input active.
   function signature(mode,linear) {
-    const vk=X.viewKey(), scenarioKey=X.scenarioKey(), display=X.violinDisplay?.mode || 'mixed';
+    const vk=X.viewKey(), scenarioKey=X.scenarioKey(), display=X.violinDisplay.mode;
     const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk,display]);
     return {mode,linear,vk,display,measuredKey,scenarioKey,key:measuredKey+'|'+scenarioKey};
   }
@@ -2724,7 +2818,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const value = X.valueFn(cols, mode, true);
     const scenario = proj ? X.valueFn(cols, mode, false) : null;
     const scale=yield* axisSteps(cols,view.units,mode,linear,value,scenario);
-    const markers = [...view.markers].map(([g, units]) => ({ units, key: `dataset:${g}` }));
+    const plan=X.violinDisplay.plan(display,groups(),view);
     // Measured columns can survive edits. What-if curves depend on the
     // whole layout and already live in the prepared plot. Putting them
     // in the column cache too would evict the points they overlay.
@@ -2732,36 +2826,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const id=col.parent;
       return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
     }) : [];
-    const colKey=c=>JSON.stringify([cols[c].root ? null : X.layout.sig(cols[c].id),parentKeys[c],mode,linear,vk,scale.lo,scale.hi]);
-    const spec={columns:cols,scale,left:view.left,right:view.right};
-    const model=yield* R.distributionSteps({...spec,value,markers,cache:colCache,colKey});
+    const colKey=c=>JSON.stringify([cols[c].root ? null : X.layout.sig(cols[c].id),parentKeys[c],mode,linear,vk,plan.pooled,scale.lo,scale.hi]);
+    const spec={columns:cols,scale,series:plan.series};
+    const model=yield* R.distributionSteps({...spec,value,cache:colCache,colKey});
     const simulated=scenario ? yield* R.distributionSteps({...spec,value:scenario,measured:model}) : null;
-    const outlines = [];
-    for (const [id, units] of view.outlines) {
-      const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
-      const columns = [];
-      for (let c=0;c<cols.length;c++) {
-        const key=JSON.stringify([id,colKey(c)]);
-        function series(read,baseline) {
-          const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
-          if (baseline && baseline.values.length===values.length && values.every((v,i)=>v===baseline.values[i])) return null;
-          const curve={side:sign,density:R.kde(values.map(scale.fwd)),median:R.quantile(values,0.5)};
-          if (!baseline) curve.values=values;
-          return curve;
-        }
-        if (!outlineCache.has(key)) {
-          if (outlineCache.size >= 1000) outlineCache.clear();
-          outlineCache.set(key,series(value));
-        }
-        const measured=outlineCache.get(key);
-        columns.push({measured,simulated:scenario && series(scenario,measured)});
-        yield;
-      }
-      outlines.push({id, columns});
-    }
-    const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
-    if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
-    P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
+    const P={key,measuredKey,cols,scale,model,simulated,view,vk,mode,display:plan,stripGroups:plan.strips};
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));
     P.strips=cols.map(col=>strip(col,stripKey));
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
@@ -2784,7 +2853,6 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       measuredLayout = X.layout;
       colCache.clear();
       occCache.clear();
-      outlineCache.clear();
     }
   };
 
@@ -2793,239 +2861,99 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 })();
 </script>
 <script data-v="violin-display">
-// Comparison views for the live plot. They only change how
-// filled datasets are drawn. Reference outlines and dots keep their roles.
+// A display changes only the presentation. Every comparison uses the
+// assigned Left and Right cohorts, regardless of the visible shapes.
 (function () {
   'use strict';
-  const X=window.TX, {R,S,data,n1}=X;
+  const X=window.TX, {R,S,data,n1,esc}=X;
   const choices=data.groups.length<2 || X.meta.report?.mixedViolinsOnly ? [] : [
-    ['mixed','Mixed','Fill, outline and dot roles from Datasets'],
-    ['pooled','Pooled','One distribution of all filled observations'],
-    ['split','Split','One density per side, dots colored by dataset'],
-    ['layers','Half layers','Each dataset on its assigned side'],
-    ['overlay','Overlay','Overlapping full densities'],
-    ['outline','Outlines','Each dataset drawn as a contour'],
-    ['stacked','Stacked','Density contributed by each dataset, weighted by sample count'],
-    ['dots','Dots','Individual observations inside a pooled silhouette'],
-    ['rain','Raincloud','Pooled density and a strip of observations per dataset'],
-    ['ranges','Intervals','10th to 90th percentiles, quartiles and median'],
-    ['parallel','Parallel','One narrow violin per dataset'],
-    ['delta','Difference','Overlap in gray, excess density on the corresponding side']
+    ['split','Split','Left and Right share a violin'],
+    ['pooled','Pooled','One density for both sides, with dots colored by side'],
+    ['ranges','Intervals','Median, quartiles and the 10th to 90th percentiles'],
+    ['parallel','Parallel','One violin for each side'],
+    ['rain','Raincloud','Density beside individual observations']
   ];
-  let mode=choices.find(([id])=>id===X.meta.violinMode)?.[0] ?? 'mixed';
+  let mode=choices.find(([id])=>id===X.meta.violinMode)?.[0] ?? 'split';
   function select(value) {
     if (value===mode || !choices.some(([key])=>key===value)) return;
     mode=value;
-    X.forgetPrepared();
     X.render();
   }
-  function colorKey(id) {
-    if (S.view!=='violins' || mode==='mixed' || mode==='delta') return X.sideKey(id);
-    return 'dataset:'+id;
+
+  // Positions are fractions of a column's half width. Dot placement, curve
+  // painting and the occupancy strips share the same boundaries.
+  function plan(mode,groups,view) {
+    const sides=groups.filter(g=>g.role!=='extra'), extra=groups.length-sides.length;
+    const pooled=mode==='pooled' && sides.length===2;
+    if (pooled) {
+      const units=extra ? view.profile.units : view.units;
+      groups=[{key:'muted',name:'Pooled',units,colorOf:i=>S.side[data.units[i].g]},...groups.slice(2)];
+    }
+    const split=mode==='split' && sides.length>0;
+    const lanes=split ? 1+extra : groups.length;
+    const series=groups.map((group,i)=>{
+      const part=split && group.role!=='extra';
+      const lane=part ? 0 : split ? i-sides.length+1 : i;
+      const mid=(2*lane+1)/lanes-1, radius=(lanes>1 ? .9 : 1)/lanes;
+      const sign=part ? group.role==='left' ? -1 : 1 : 0;
+      return {...group,mid,radius,sign};
+    });
+    const strips=[];
+    for (const {key,units,mid,sign} of series) {
+      const left=mid-(sign===1 ? 0 : 1/lanes), right=mid+(sign===-1 ? 0 : 1/lanes);
+      if (pooled && key==='muted') strips.push({...sides[0],left,right:mid},{...sides[1],left:mid,right});
+      else strips.push({key,units,left,right});
+    }
+    return {mode,series,lanes,pooled,strips,dividers:lanes>1 || !!extra};
   }
 
-  // A uniform grid over the entire range can miss a narrow distribution
-  // completely. Keep samples from each outline, including its peak and
-  // zero just beyond either edge, so gaps between datasets stay empty.
-  function commonGrid(curves) {
-    const points=new Set(), stride=Math.ceil(curves.length/3);
-    for (const {density:{grid,dens}} of curves) {
-      const step=grid[1]-grid[0];
-      points.add(grid[0]-step).add(grid.at(-1)).add(grid.at(-1)+step);
-      for (let j=0;j<grid.length;j+=stride) points.add(grid[j]);
-      points.add(grid[dens.indexOf(1)]);
-    }
-    return Float64Array.from(points).sort();
-  }
-  // Stack and difference use densities with equal integrals before
-  // weighting each stacked dataset by its sample count.
-  function combine(series,stack) {
-    const curves=series.filter(h=>h.density);
-    if (!curves.length) return null;
-    const grid=commonGrid(curves), n=grid.length;
-    const total=new Float64Array(n), bands=[];
-    let peak=0;
-    for (const h of series) {
-      const g=h.density;
-      const inner=stack ? total.slice() : null, outer=new Float64Array(n);
-      for (let i=0;i<n;i++) {
-        const u=grid[i], value=g && u>=g.grid[0] && u<=g.grid.at(-1) ? g.width(u)*g.magnitude : 0;
-        outer[i]=stack ? (total[i]+=h.count*value) : value;
-        peak=Math.max(peak,outer[i]);
-      }
-      bands.push({inner,outer});
-    }
-    if (!peak) return null;
-    if (!stack) {
-      for (let i=0;i<n;i++) total[i]=Math.min(bands[0].outer[i],bands[1].outer[i]);
-      for (const b of bands) b.inner=total;
-    }
-    return {bands,grid,peak};
-  }
-
-  function lane(i,n,mode) {
-    const start=mode==='rain' ? .06 : -1;
-    const width=(1-start)/n;
-    return {mid:start+(i+.5)*width, radius:width*.42};
-  }
-  // The actual sample IDs and ordinates are shared by drawing, inspection
-  // and selection. Only the horizontal spread changes between previews.
-  function scatter(h,i,n,mode,combined) {
-    const {mid,radius}=lane(i,n,mode);
-    const q=j=>h.q ? h.q[j] : (j+1)/(h.count+1);
-    const width=j=>h.w ? h.w[j] : .8;
-    const spread=j=>(2*q(j)-1)*width(j);
-    const colorOf=u=>'dataset:'+data.units[u].g;
-    if (mode==='delta') return {...h,opacity:.18};
-    if (mode==='split') return {...h,colorOf};
-    if (mode==='layers') return {...h,opacity:.5};
-    if (mode==='rain') return {...h,offset:j=>mid+(2*q(j)-1)*radius};
-    if (mode==='parallel') return {...h,offset:j=>mid+spread(j)*radius};
-    if (mode==='ranges') return {...h,offset:j=>mid+(2*q(j)-1)*radius,opacity:.18};
-    if (mode==='stacked' && combined && h.density) {
-      const {bands,grid,peak}=combined, {inner,outer}=bands[i];
-      const offset=j=>{
-        const u=h.u[j], t=2*q(j)-1;
-        let lo=0, hi=grid.length-1;
-        while (hi-lo>1) {
-          const mid=(lo+hi)>>1;
-          if (grid[mid]<=u) lo=mid; else hi=mid;
-        }
-        const f=(u-grid[lo])/(grid[hi]-grid[lo]);
-        const at=k=>inner[k]+Math.abs(t)*(outer[k]-inner[k]);
-        return (t<0 ? -1 : 1)*((1-f)*at(lo)+f*at(hi))/peak;
-      };
-      return {...h,offset,opacity:.27};
-    }
-    if (mode==='pooled' || mode==='dots') return {...h,colorOf,offset:spread};
-    return {...h,offset:spread,opacity:mode==='outline' ? .14 : .45};
-  }
-
-  function* prepareSteps(p,mode,value,scenario) {
-    const {scale,view}=p;
-    const separate=mode!=='split' && mode!=='delta';
-    const sources=[];
-    if (separate) for (const {id,units} of X.report.groups()) {
-      const side=S.side[id];
-      if (side!=='left' && side!=='right') continue;
-      const selected=S.range ? units.filter(i=>X.unitVisible(data.units[i])) : units;
-      sources.push({name:X.groupName(id),key:'dataset:'+id,side,units:selected});
-    }
-    const sides=['left','right'].map(key=>({key,side:key,name:X.sideNames(key),units:view[key]}));
-    const pool=['pooled','dots','rain'].includes(mode);
-    const all=pool && {key:'ink',name:'Pooled',units:view.units.filter(i=>['left','right'].includes(S.side[data.units[i].g]))};
-    const groups=!separate ? sides : pool && mode!=='rain' ? [all] : sources;
-    const cols=[];
-    for (let c=0;c<p.cols.length;c++) {
-      const base=p.model.cols[c], sim=p.simulated?.cols[c];
-      const measure=g=>{
-        const {key,side,name,units}=g, sign=side==='left' ? -1 : 1;
-        const reuse=side && (side===key || units.length===view[side].length && mode!=='ranges');
-        const h=reuse ? base.halves[side] : R.distribution({value,scale,intervals:mode==='ranges'},c,key,sign,units);
-        const projected=reuse ? sim?.halves[side] : scenario && R.distribution({scale,value:scenario},c,key,sign,units,h);
-        return {...h,key,name,projected};
-      };
-      const filled=groups.map(measure);
-      const pooled=mode==='rain' ? measure(all) : null;
-      const combined=mode==='delta' || mode==='stacked' ? combine(filled,mode==='stacked') : null;
-      const series=filled.map((h,i)=>scatter(h,i,filled.length,mode,combined));
-      series.push(...base.series.slice(2));
-      // Leave space for the plot on reports with many datasets. The hover
-      // still lists individual medians, as do the phase cards.
-      const stats=filled.length>4 ? sides.map(measure) : filled;
-      cols.push({series,filled,combined,pooled,stats});
-      yield;
-    }
-    return {mode,cols,statRows:cols[0]?.stats.length || 2,stripGroups:separate ? sources : sides};
-  }
-
-  // Geometry is in fractions of the column's half width. SVG stays
-  // proportional under zoom, including the offline picture export.
   function draw(chart,c) {
-    const {p,xOf,half,yOfU,theme:T}=chart, {mode}=p.display;
-    const {filled,pooled,combined}=p.display.cols[c], scale=p.scale;
-    const x=t=>n1(xOf(c)+t*half), y=v=>n1(yOfU(scale.fwd(v)));
-    let shapes='',ticks='';
-    function tick(h,mid,r,color=T.ink) {
-      if (!Number.isFinite(h.median)) return;
-      ticks+='<path d="M'+x(mid-r)+' '+y(h.median)+'H'+x(mid+r)+'" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round"/>';
-    }
-    function ribbon(grid,samples,a,b,color,alpha,stroke='none',dash='') {
-      let d='';
-      for (const j of samples) d+=(j?'L':'M')+x(a(j))+' '+n1(yOfU(grid[j]));
-      for (let i=samples.length-1;i>=0;i--) {
-        const j=samples[i];
-        d+='L'+x(b(j))+' '+n1(yOfU(grid[j]));
+    const {p,xOf,half,yOfU,theme:T,V}=chart, {mode,series}=p.display;
+    const x=t=>n1(xOf(c)+t*half), y=v=>n1(yOfU(p.scale.fwd(v)));
+    const shapes=[],ticks=[];
+    for (let i=0;i<series.length;i++) {
+      const {mid,radius:r,sign,key,name}=series[i], color=T[key];
+      const h=p.model.cols[c].series[i], projected=p.simulated?.cols[c].series[i];
+      const direction=mode==='rain' ? -1 : sign;
+      const a=direction===1 ? 0 : -r, b=direction===-1 ? 0 : r;
+      function tick(row,dashed) {
+        const yy=X.clamp(y(row.median),V.y0,V.y1);
+        const stroke=dashed ? color : T.ink;
+        ticks.push(`<path d="M${x(mid+a*.92)} ${yy}H${x(mid+b*.92)}" stroke="${stroke}" stroke-width="1.8" stroke-linecap="round"${dashed ? ' stroke-dasharray="3 3"' : ''}/>`);
       }
-      shapes+='<path d="'+d+'Z" fill="'+color+'" fill-opacity="'+alpha+'" stroke="'+stroke+'" stroke-linejoin="round" stroke-width="1.2"'+
-        (dash ? ' stroke-dasharray="'+dash+'"' : '')+'/>';
-    }
-    function density(h,mid,r,sign,color,opacity,dash='') {
-      const curve=(d,projected)=>{
-        if (!d || !Number.isFinite(d.median)) return;
-        const g=d.density;
-        if (!g) {
-          if (projected) shapes+='<path d="M'+x(mid-(sign===1?0:r*.8))+' '+y(d.median)+'H'+x(mid+(sign===-1?0:r*.8))+'" stroke="'+color+'" stroke-dasharray="3 2"/>';
+      function curve(row,dashed) {
+        if (!row || !Number.isFinite(row.median)) return;
+        const g=row.density;
+        if (mode==='ranges') {
+          if (dashed) {tick(row,true);return;}
+          const [p10,p25,p75,p90]=row.interval;
+          const segment=(lo,hi,w)=>`<path d="M${x(mid)} ${y(lo)}V${y(hi)}" stroke="${color}" stroke-width="${n1(w)}"/>`;
+          shapes.push(segment(p10,p90,1.4),segment(p25,p75,Math.min(11,half*r*1.35)));
           return;
         }
-        const samples=R.outlineSamples(g.grid,[g.dens],r*half);
-        ribbon(g.grid,samples,j=>mid-(sign===1 ? 0 : r*g.dens[j]),j=>mid+(sign===-1 ? 0 : r*g.dens[j]),
-          color,projected ? 0 : opacity,color,projected ? '3 3' : dash);
-      };
+        // Only stroke the outside. The two halves meet without a seam.
+        let path,area;
+        if (g) {
+          const samples=R.outlineSamples(g.grid,g.dens,r*half);
+          const edge=(width,j)=>x(mid+width*g.dens[j])+' '+n1(yOfU(g.grid[j]));
+          const front=samples.map(j=>edge(a || b,j)).join('L');
+          if (direction) {
+            path='M'+front;
+            area='M'+edge(0,0)+'L'+front+'L'+edge(0,g.grid.length-1)+'Z';
+          } else {
+            path=area='M'+front+'L'+samples.reverse().map(j=>edge(b,j)).join('L')+'Z';
+          }
+        } else path=`M${x(mid+a*.8)} ${y(row.median)}H${x(mid+b*.8)}`;
+        if (area && !dashed) shapes.push(`<path d="${area}" fill="${color}" fill-opacity=".12"/>`);
+        shapes.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"${dashed ? ' stroke-dasharray="3 3"' : ''}><title>${dashed?'What-if · ':''}${esc(name)}</title></path>`);
+      }
       curve(h,false);
-      curve(h.projected,true);
+      curve(projected,true);
+      if (Number.isFinite(h.median)) tick(h,false);
     }
-    if (combined) {
-      const {bands,grid,peak}=combined;
-      const edges=[bands[0].inner,...bands.map(b=>b.outer)];
-      const samples=R.outlineSamples(grid,edges,half/peak);
-      if (mode==='delta') {
-        const common=j=>bands[0].inner[j]/peak;
-        ribbon(grid,samples,j=>-common(j),common,T.muted,.25);
-      }
-      bands.forEach(({inner,outer},i)=>{
-        const h=filled[i];
-        if (!h.density) return;
-        const both=filled.every(s=>s.density);
-        const color=mode==='delta' && !both ? T.muted : T[h.key];
-        for (const sign of mode==='delta' ? [h.side] : [-1,1])
-          ribbon(grid,samples,j=>sign*inner[j]/peak,j=>sign*outer[j]/peak,color,.75);
-      });
-    }
-    if (pooled) {
-      density(pooled,0,1,-1,T.muted,.3);
-      tick(pooled,-.48,.41);
-    }
-    filled.forEach((h,i)=>{
-      if (!h.count) return;
-      const n=filled.length, color=T[h.key], {mid,radius}=lane(i,n,mode);
-      if (mode==='split' || mode==='delta' || mode==='layers') {
-        if (mode!=='delta') density(h,0,1,h.side,color,mode==='layers' ? .28 : .13);
-        else if (h.projected) density(h.projected,0,1,h.side,color,0,'3 3');
-        tick(h,h.side*.46,mode==='layers' ? .26 : .46,mode==='layers' ? color : T.ink);
-      } else if (mode==='dots' || mode==='pooled') {
-        if (mode==='pooled') density(h,0,1,0,T.muted,.18);
-        else if (h.projected) density(h.projected,0,1,0,T.muted,0,'3 3');
-        tick(h,0,.68);
-      } else if (mode==='parallel' || mode==='rain' || mode==='ranges') {
-        if (mode==='parallel') density(h,mid,radius,0,color,.52);
-        else if (h.projected) tick(h.projected,mid,radius*.7,color);
-        if (mode==='ranges' && h.interval) {
-          const [p10,p25,p75,p90]=h.interval;
-          const segment=(lo,hi,w)=>'<path d="M'+x(mid)+' '+y(lo)+'V'+y(hi)+'" stroke="'+color+'" stroke-width="'+n1(w)+'"/>';
-          shapes+=segment(p10,p90,1.4)+segment(p25,p75,Math.max(1.7,Math.min(11,half*radius*1.35)));
-        }
-        tick(h,mid,radius*.85);
-      } else {
-        const dash=mode==='outline' ? ['','5 2','2 2','7 2 2 2'][i%4] : '';
-        if (mode!=='stacked') density(h,0,1,0,color,mode==='outline' ? 0 : .2,dash);
-        else if (h.projected) density(h.projected,0,1,0,color,0,'3 3');
-        tick(h,mid,radius*.85,color);
-      }
-    });
-    return {shapes,ticks};
+    return {shapes:shapes.join(''),ticks:ticks.join('')};
   }
-  X.violinDisplay={get mode(){return mode;},choices,select,colorKey,prepareSteps,draw};
+  X.violinDisplay={get mode(){return mode;},choices,select,plan,draw};
 })();
 </script>
 <script data-v="rows">
@@ -3931,8 +3859,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       await X.tasks.prepare(update(),check);
       progress?.('Updating phase measurements…');
       await next.commit(()=>{active=fresh;},check);
-      try {localStorage.setItem(key,JSON.stringify({base:initial,rules:config}));}
-      catch (_) {X.toast('Download the report to keep these matches.');}
+      X.storeLocal(key,{base:initial,rules:config});
     } finally {applying=false;}
   }
   X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>X.tasks.prepare(active.prepare(k,c)),
@@ -6530,7 +6457,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     }
     const cohort = X.comparison.selection();
     const sides = [0, 1].map((side) => querySamples(cohort.groups, side));
-    // An outline-only view still has recorded paths to explore and summarize.
+    // With no comparison, use all visible paths to discover candidates.
+    // Measured columns below still come only from the two assigned sides.
     const hasFill = sides.some(side=>side.length);
     const reference = hasFill
       ? sides
@@ -8273,9 +8201,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const saved = () => window.EXPLORER_LAYOUT || null,
     storeKey = () => `violinoscope.tree.${rootKey()}`;
   function save() {
-    try {
-      localStorage.setItem(storeKey(), JSON.stringify({ base: saved()?.saved || null, layout: tree.state }));
-    } catch (_) {}
+    X.storeLocal(storeKey(),{base:saved()?.saved || null,layout:tree.state},true);
   }
   function replace(next) {
     tree = next;
@@ -8705,8 +8631,8 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 })();
 </script>
 <script data-v="gl">
-// Dots on the GPU: each point has a position to glide from and one to glide to, a colour and a size; a negative
-// size draws a hollow diamond, for a group of a single compilation. Drawn at the screen's pixel density, so they stay sharp at any zoom. Falls back to a 2D canvas.
+// All dots share one screen-space diameter. Send just the positions
+// and colors per point, also used by the tiled canvas fallback.
 (function () {
   'use strict';
   const X = window.TX;
@@ -8715,21 +8641,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     attribute vec2 a_from;
     attribute vec2 a_to;
     attribute vec4 a_color;
-    attribute float a_size;
     uniform vec2 u_res;
     uniform vec2 u_off;
     uniform float u_t;
-    uniform float u_dpr;
+    uniform float u_diameter;
     varying vec4 v_color;
     varying float v_px;
-    varying float v_ring;
-    varying float v_ringw;
     void main() {
       vec2 p = mix(a_from, a_to, u_t) - u_off;
-      v_ringw = 1.6 * u_dpr;
       gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
-      v_ring = a_size < 0.0 ? 1.0 : 0.0;
-      v_px = abs(a_size) * u_dpr + 1.0;
+      v_px = u_diameter + 1.0;
       gl_PointSize = v_px;
       v_color = a_color;
     }`;
@@ -8737,20 +8658,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     precision mediump float;
     varying vec4 v_color;
     varying float v_px;
-    varying float v_ring;
-    varying float v_ringw;
     void main() {
       vec2 q = abs(gl_PointCoord - 0.5) * v_px;
       float r = v_px * 0.5 - 0.5;
-      float a;
-      if (v_ring > 0.5) {
-        // How far inside the diamond's edge, square to it.
-        float e = (r - q.x - q.y) * 0.7071;
-        a = clamp(e + 0.5, 0.0, 1.0) * clamp(v_ringw - e + 0.5, 0.0, 1.0);
-      } else {
-        a = clamp(r - length(q) + 0.5, 0.0, 1.0);
-      }
-      a *= v_color.a;
+      float a = clamp(r - length(q) + 0.5, 0.0, 1.0) * v_color.a;
       if (a <= 0.003) discard;
       gl_FragColor = vec4(v_color.rgb * a, a);
     }`;
@@ -8765,7 +8676,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // Match the shader's coverage and source-over blending. The horizontal
   // bounds of each column skip whole runs of points outside this tile.
-  function* tile(ctx,state,colors,sizes,left,top,w,h) {
+  function* tile(ctx,state,colors,diameter,left,top,w,h) {
     const {view:v,to}=state, scale=v.s, dotScale=scale*(v.mark || 1);
     const image=ctx.createImageData(w,h), data=image.data;
     const clamp=a=>Math.min(1,Math.max(0,a));
@@ -8793,7 +8704,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const k=4*i;
         if (!colors[k+3]) continue;
         const x=to[2*i]*scale-left-.5, y=to[2*i+1]*scale-top-.5;
-        const r=Math.abs(sizes[i])*dotScale/2, R=r+.5;
+        const r=diameter*dotScale/2, R=r+.5;
         if (x+R<0 || y+R<0 || x-R>=w || y-R>=h) continue;
         const x0=Math.max(0,Math.ceil(x-R)), x1=Math.min(w-1,Math.floor(x+R));
         const y0=Math.max(0,Math.ceil(y-R)), y1=Math.min(h-1,Math.floor(y+R));
@@ -8801,11 +8712,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           const dy=py-y;
           for (let px=x0; px<=x1; px++) {
             const dx=px-x;
-            let coverage;
-            if (sizes[i]<0) {
-              const edge=(r-Math.abs(dx)-Math.abs(dy))*Math.SQRT1_2;
-              coverage=clamp(edge+.5)*clamp(1.6*dotScale-edge+.5);
-            } else coverage=clamp(R-Math.sqrt(dx*dx+dy*dy));
+            const coverage=clamp(R-Math.sqrt(dx*dx+dy*dy));
             const alpha=colors[k+3]*coverage;
             if (alpha<=.765) continue;
             const j=4*(py*w+px), behind=data[j+3]*(1-alpha/255), sum=alpha+behind;
@@ -8825,7 +8732,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   // tiles. Keep at most 32 MiB for one cloud at one scale, independently
   // of the size of the full chart. Clip to the actual plot at the edges.
   const TILE=512;
-  function* raster(ctx,state,colors,sizes) {
+  function* raster(ctx,state,colors,diameter) {
     const {view:v,clip}=state, s=v.s;
     const x0=Math.round(v.x*s), y0=Math.round(v.y*s);
     const x1=Math.floor(clip.x*s), x2=Math.ceil((clip.x+clip.w)*s);
@@ -8841,7 +8748,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       let image=images.get(key);
       if (image) images.delete(key);
       else {
-        image=yield* tile(ctx,state,colors,sizes,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
+        image=yield* tile(ctx,state,colors,diameter,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
         if (!image) return;
         yield;
         if (state.view!==v || state.cache?.images!==images) return;
@@ -8855,7 +8762,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   X.Points = function (canvas) {
     const state = { n: 0, from: null, to: null, t: 1, view: { x: 0, y: 0, w: 1, h: 1, s: 1 }, clip: null, anim: 0 };
     let triedGPU=false;
-    let gl, ctx, prog, loc, bufFrom, bufTo, bufColor, bufSize, colors, sizes;
+    let gl, ctx, prog, loc, bufFrom, bufTo, bufColor, colors, diameter;
     function replaceCanvas() {
       // A canvas keeps the first context type it gave out.
       const copy=canvas.cloneNode(false);
@@ -8887,11 +8794,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
         loc = {
           from: gl.getAttribLocation(prog, 'a_from'), to: gl.getAttribLocation(prog, 'a_to'),
-          color: gl.getAttribLocation(prog, 'a_color'), size: gl.getAttribLocation(prog, 'a_size'),
+          color: gl.getAttribLocation(prog, 'a_color'),
           res: gl.getUniformLocation(prog, 'u_res'), off: gl.getUniformLocation(prog, 'u_off'), t: gl.getUniformLocation(prog, 'u_t'),
-          dpr: gl.getUniformLocation(prog, 'u_dpr'),
+          diameter: gl.getUniformLocation(prog, 'u_diameter'),
         };
-        bufFrom = gl.createBuffer(); bufTo = gl.createBuffer(); bufColor = gl.createBuffer(); bufSize = gl.createBuffer();
+        bufFrom = gl.createBuffer(); bufTo = gl.createBuffer(); bufColor = gl.createBuffer();
         canvas.addEventListener('webglcontextlost',()=>{
           cancelAnimationFrame(state.anim);
           fallback(); state.t=1; draw();
@@ -8924,11 +8831,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         attrib(state.from===state.to ? bufTo : bufFrom, loc.from, 2, gl.FLOAT, false);
         attrib(bufTo, loc.to, 2, gl.FLOAT, false);
         attrib(bufColor, loc.color, 4, gl.UNSIGNED_BYTE, true);
-        attrib(bufSize, loc.size, 1, gl.FLOAT, false);
         gl.uniform2f(loc.res, v.w, v.h);
         gl.uniform2f(loc.off, v.x, v.y);
         gl.uniform1f(loc.t, state.t);
-        gl.uniform1f(loc.dpr, dpr * (v.mark || 1));
+        gl.uniform1f(loc.diameter, diameter * dpr * (v.mark || 1));
         gl.drawArrays(gl.POINTS, 0, n);
         return;
       }
@@ -8937,7 +8843,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       ctx.clearRect(v.x, v.y, v.w, v.h);
       if (!n) return;
       if (n>=16384 && state.t===1 && clip && dpr*(v.mark || 1)<=3) {
-        const steps=raster(ctx,state,colors,sizes);
+        const steps=raster(ctx,state,colors,diameter);
         if (staged) return steps;
         X.tasks.finish(steps);
         return;
@@ -8948,7 +8854,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       let previous = -1, alpha = -1;
       for (let i = 0; i < n; i++) {
         const x = f[2 * i] + (to[2 * i] - f[2 * i]) * t, y = f[2 * i + 1] + (to[2 * i + 1] - f[2 * i + 1]) * t;
-        const s=sizes[i], r=Math.abs(s)*(v.mark || 1)/2, k=4*i;
+        const r=diameter*(v.mark || 1)/2, k=4*i;
         if (!colors[k+3] || x+r<v.x || x-r>v.x+v.w || y+r<v.y || y-r>v.y+v.h) continue;
         if (alpha!==colors[k+3]) { alpha=colors[k+3]; ctx.globalAlpha=alpha/255; }
         const rgb=(colors[k]<<16) | (colors[k+1]<<8) | colors[k+2];
@@ -8957,11 +8863,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           previous=rgb;
         }
         ctx.beginPath();
-        if (s < 0) {
-          const d = r - 1.1*(v.mark || 1);
-          ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath();
-          ctx.lineWidth = 1.6*(v.mark || 1); ctx.lineJoin = 'round'; ctx.stroke();
-        } else { ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+        ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -8988,10 +8890,10 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         state.from = from; state.to = positions; state.clip = clip;
         state.runs=runs || [{start:0,end:state.n,left:-Infinity,right:Infinity,radius:0}];
         state.cache=null;
-        colors = rgba; sizes = size;
+        colors = rgba; diameter = size;
         if (gl) {
           if (from!==positions) upload(bufFrom,from);
-          upload(bufTo,positions); upload(bufColor,rgba); upload(bufSize,size);
+          upload(bufTo,positions); upload(bufColor,rgba);
         }
         if (from === positions) { state.t = 1; return draw(staged); }
         const start = performance.now(), D = 240;
@@ -9074,52 +8976,24 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const starts = hue && hue !== data.columns[X.parentIdx[col.base]]?.family;
       const x = xOf(c)-colW/2+2, w = ((starts ? ends[c] : c)-c+1)*colW-4;
       const box = [x,V.y0-8,w,TR.y0+labelY-V.y0+8,6];
-      if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
+      if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".105"/>`);
       return [x,box[1],colW-4,box[3],box[4]];
     });
     for (const t of ticks) {
       const y = yOfU(sc.fwd(t.v));
       if (t.v !== 0 && y >= V.y0 - 1 && y <= V.y1 + 1) u.push(`<path d="M${AX} ${n1(y)}H${n1(END)}" stroke="${T.grid}"/>`);
     }
-    // A half's outline, and its area: the area closes along the middle, where the halves meet by colour alone.
-    const outline = (c, h) => {
-      const g = h.density;
-      let d = '';
-      for (const i of R.outlineSamples(g.grid,[g.dens],half)) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
-      return d;
-    };
-    const area = (c, h, path) => {
-      const g = h.density;
-      return `M${n1(xOf(c))} ${n1(yOfU(g.grid[0]))}${path.replace('M', 'L')}L${n1(xOf(c))} ${n1(yOfU(g.grid[g.grid.length - 1]))}Z`;
-    };
-    u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0 - 6)}" width="${n1(END - AX)}" height="${n1(vH + 6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
-    const curves=[];
-    let previewTicks='';
-    for (let c = 0; c < n; c++) {
-      const shapes=[];
-      function curve(h, color, dashed, name, fill=false) {
-        if (!h || !Number.isFinite(h.median) || bare(c)) return;
-        // Constant values and small samples have no density. Draw their median tick.
-        const y = n1(yOfU(sc.fwd(h.median)));
-        const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * half * 0.8)}`;
-        if (fill && h.density) shapes.push(`<path d="${area(c,h,path)}" fill="${color}" fill-opacity="0.12"/>`);
-        shapes.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
-      }
-      if (p.display && !bare(c)) {
-        const preview=X.violinDisplay.draw(chart,c);
-        shapes.push(preview.shapes);
-        previewTicks+=preview.ticks;
-      } else for (const side of ['left', 'right']) {
-        const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
-        curve(measured,T[side],false,X.sideNames(side),true);
-        curve(projected,T[side],true,'What-if · '+X.sideNames(side));
-      }
-      for (const series of p.outlines) {
-        const color = T[X.sideKey(series.id)], name = X.groupName(series.id);
-        curve(series.columns[c].measured,color,false,name);
-        curve(series.columns[c].simulated,color,true,'What-if · '+name);
-      }
-      curves.push(shapes.join(''));
+    if (p.display.dividers) {
+      let d='';
+      for (let c=1;c<n;c++) d+='M'+n1((xOf(c-1)+xOf(c))/2)+' '+n1(V.y0)+'V'+n1(V.y1);
+      if (d) u.push(`<path class="phase-dividers" d="${d}" stroke="${T.grid}"/>`);
+    }
+    u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0-6)}" width="${n1(END-AX)}" height="${n1(vH+6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
+    const curves=[],medians=[];
+    for (let c=0;c<n;c++) {
+      const violin=bare(c) ? null : X.violinDisplay.draw(chart,c);
+      curves.push(violin?.shapes || '');
+      medians.push(violin?.ticks || '');
     }
     u.push('</g>');
 
@@ -9159,20 +9033,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         `<g transform="translate(${c.w-13} -5.5)" style="color:${T.muted}">${X.icon('chevron-down',11)}</g></g>`);
     }
     o.push(`<path d="M${AX} ${n1(V.y1)}H${n1(END)}" stroke="${T.line}"/>`);
-    let med = '';
-    if (!p.display) for (let c = 0; c < n; c++) {
-      for (const hk of ['left', 'right']) {
-        const h = p.model.cols[c].halves[hk];
-        if (!Number.isFinite(h.median) || bare(c)) continue;
-        const y = clamp(yOfU(sc.fwd(h.median)), V.y0, V.y1);
-        med += `M${n1(xOf(c))} ${n1(y)}H${n1(xOf(c) + h.side * half * 0.92)}`;
-      }
-    }
-    o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
-    if (previewTicks) o.push('<g clip-path="url(#vclip)">'+previewTicks+'</g>');
-    const details=Array(n).fill('');
+    const details=medians.map(ticks=>ticks ? '<g clip-path="url(#vclip)">'+ticks+'</g>' : '');
     for (let c = 0; c < n; c++) {
-      const rows=p.display?.cols[c].stats || p.model.cols[c].series.slice(0,2);
+      const rows=p.model.cols[c].series;
       rows.forEach((h,j)=>{
         if (!h.units.length) return;
         const summaries = h.summaries ??= new Map([['median',{value:h.median,count:h.count}]]);
@@ -9181,7 +9044,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const label = X.phaseStats.format(value,S.mode);
         const room = colW-3, width = X.textWidth(label,11.5,500);
         const fit = width > room ? ` textLength="${n1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
-        details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
+        details[c]+=`<g><title>${esc(p.display.series[j].name)} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
     let lines = '';
@@ -9270,7 +9133,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   'use strict';
   const X = window.TX, S = X.S, R = X.R, data = X.data;
   const { $, esc, clamp, txt } = X;
-  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 48, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 48, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8;
   const DOT_R = DOT / 2;  // as the GPU draws it
   const COUNT = 10.5;  // the size of a merged violin's count of spans
 
@@ -9433,14 +9296,15 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const glide=G && G.layoutVersion===X.layout.version && (G.p.mode!==p.mode || G.linear!==S.linear) &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.vk===p.vk &&
       G.p.cols.length===p.cols.length && G.p.cols.every((c,i)=>c.id===p.cols[i].id) &&
-      G.p.display?.mode===p.display?.mode && R.sameSamples(G.p.display || G.p.model,p.display || p.model);
+      G.p.display.mode===p.display.mode && R.sameSamples(G.p.model,p.model);
     lastKey = key;
 
     // Columns keep their width until there are more than fit, so opening one moves only the columns after it and no
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const minimum=Math.max(MIN_COL,p.display.lanes*26);
+    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), minimum, Math.max(minimum,MAX_COL));
     const END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + SIDE + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
@@ -9479,7 +9343,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const longest = lens.reduce((max, len, c) => Math.max(max, len + groupMark(c)), 0);
     const treeH = labelY + longest * sin + SIZE * cos + 8;
 
-    const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
+    const MED=4+14*Math.max(2,p.display.series.length), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
     const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
@@ -9496,14 +9360,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       const changed=yield* X.prepareStrips(p);
       if (changed && placed) drawHeat();
       const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
-      if (p.display) for (const {id} of X.report.groups()) rgb['dataset:'+id]=X.rgb(T['dataset:'+id]);
-      for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
-      const {pos,rgba,size,pts,runs}=yield* R.dotSteps(p.display || p.model,{
-        half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
+      for (const {key} of p.display.series) rgb[key]=X.rgb(T[key]);
+      const {pos,rgba,pts,runs}=yield* R.dotSteps(p.model,{
+        display:p.display,half,dot:DOT,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
       });
       dotView=view(W,H);
       points.resize(W,H,dotView,false);
-      const paint=points.set(pos,rgba,size,G.pad,glide,runs,true);
+      const paint=points.set(pos,rgba,DOT,G.pad,glide,runs,true);
       if (paint) yield* paint;
       // Only a fully painted cloud may participate in hit testing.
       G.pts=pts;
@@ -9515,7 +9378,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     // Column identity already includes samples, units, scale and measure.
     const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
       G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
-      G.layoutVersion===X.layout.version && p.display===G.p.display && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
+      G.layoutVersion===X.layout.version && p.display.mode===G.p.display.mode && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
     const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     const chart={W,H,header,p,theme:T,linear:S.linear,n,two,colW,xOf,nodeY,depth,V,TR,TL,MD,
       yOfU,half,labelY,lens,END,layoutVersion:X.layout.version,pts:reuse ? G.pts : [],
@@ -9583,9 +9446,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     for (let c=first;c<end;c++) {
       if (p.cols[c].root) continue;
       const occ = p.strips[c].values;
-      const width=2*half/Math.max(1,p.stripGroups.length);
       for (let i=0;i<p.stripGroups.length;i++) {
-        const o=occ?.[i], x0=xOf(c)-half+i*width;
+        const {left,right}=p.stripGroups[i];
+        const o=occ?.[i], x0=xOf(c)+left*half, width=(right-left)*half;
         if (!o) continue;
         ctx.fillStyle=T[p.stripGroups[i].key];
         for (let b = 0; b < B; b++) {
@@ -9650,7 +9513,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         if (i>=0) at.push([points.x[i],points.y[i]]);
       }
       if (!at.length) continue;
-      const color = T[X.violinDisplay.colorKey(data.units[unit].g)] || T.ink;
+      const color = T[X.sideKey(data.units[unit].g)] || T.ink;
       const m = mark();
       for (const [x, y] of at) {
         ctx.beginPath(); ctx.arc(x, y, 4.6 * m, 0, Math.PI * 2); ctx.fillStyle = T.bg; ctx.fill();
@@ -9659,14 +9522,15 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         ctx.beginPath(); ctx.arc(x, y, (strong ? 6.2 : 5.6) * m, 0, Math.PI * 2); ctx.strokeStyle = T.ink; ctx.lineWidth = (strong ? 1.6 : 1) * m; ctx.stroke();
       }
       // Its own time in each column's strip.
-      const h = G.TL.y1 - G.TL.y0, hw = G.half * 0.5;
+      const h=G.TL.y1-G.TL.y0, strip=G.p.stripGroups.find(s=>s.key===X.sideKey(data.units[unit].g));
+      if (!strip) continue;
       ctx.fillStyle = T.ink;
       ctx.globalAlpha = strong ? 0.75 : 0.85;
       for (let c=first;c<end;c++) {
         const col=G.p.cols[c];
         if (col.root) continue;
         X.M.visitFrames(data,col.base,unit,(a,b)=>{
-          ctx.fillRect(G.xOf(c)-hw,G.TL.y0+a*h,2*hw,Math.max(1,(b-a)*h));
+          ctx.fillRect(G.xOf(c)+G.half*strip.left,G.TL.y0+a*h,G.half*(strip.right-strip.left),Math.max(1,(b-a)*h));
         });
       }
       ctx.globalAlpha = 1;
@@ -9700,11 +9564,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
 
   // Two lines: the compilation, its group and compile time; the part, with what the axis shows first.
   function dotTip(hit) {
-    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.violinDisplay.colorKey(u.g), T = X.T;
+    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.sideKey(u.g), T = X.T;
     const ms = X.colMs(hit.unit, col, true), total = X.totalMs(hit.unit, true), share = X.fmtPct(ms / total);
     const main=S.mode==='parent' ? X.phaseStats.format(ms/X.denominator(col,'parent')(hit.unit),'parent') : S.mode==='share' ? share : X.fmtMs(ms);
     const aside=S.mode==='ms' ? share : X.fmtMs(ms);
-    return `<div class="tt">${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${X.esc(u.l)}</b>`
+    return `<div class="tt">${X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side])}<b>${X.esc(u.l)}</b>`
       + `<span>${X.esc(X.groupName(u.g))} · ${X.fmtMs(total)}${X.proj() ? `, what-if ${X.fmtMs(X.totalMs(hit.unit, false))}` : ''}</span></div>`
       + `<div class="tt"><span class="part">${X.esc(col.label)}</span><b>${main}</b><span>${aside}</span></div>`;
   }
@@ -9784,13 +9648,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const value = Number.isFinite(measured.median) ? fmt(measured.median) : 'N/A';
         lines.push(name+' · median '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
       };
-      if (G.p.display) for (const h of G.p.display.cols[lit].filled) {
-        if (h.units.length) median(h.name,h,h.projected);
-      } else for (const side of ['left','right']) {
-        const h = G.p.model.cols[lit].halves[side];
-        if (h.units.length) median(X.sideNames(side),h,G.p.simulated?.cols[lit].halves[side]);
-      }
-      for (const series of G.p.outlines) median(X.groupName(series.id),series.columns[lit].measured,series.columns[lit].simulated);
+      G.p.model.cols[lit].series.forEach((h,i)=>{
+        if (h.units.length) median(G.p.display.series[i].name,h,G.p.simulated?.cols[lit].series[i]);
+      });
       const delta = X.comparison.phaseTip(G.p.cols[lit]);
       if (delta) lines.push(delta);
       phaseTip(G.p.cols[lit],lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);
@@ -10704,14 +10564,41 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     if (!labelInk.has(fill)) labelInk.set(fill,X.inkOn(fill));
     return labelInk.get(fill);
   }
-  // A label can cross two fills with very different luminance.
-  function barText(ctx,text,x,y,base) {
-    ctx.strokeStyle=base;
-    ctx.lineWidth=2;
-    ctx.lineJoin='round';
-    ctx.strokeText(text,x,y);
-    ctx.fillStyle=ink(base);
-    ctx.fillText(text,x,y);
+  // Paint text once, changing ink exactly at a background boundary. Most
+  // labels need one color, even when several phases run beneath them.
+  function labelPaint(ctx,left,right) {
+    if (right-left<=26) return null;
+    let last,gradient;
+    return {
+      band(x,color) {
+        const next=ink(color);
+        if (next===last || x>=right) return;
+        if (last && x>left) {
+          gradient ||= ctx.createLinearGradient(left,0,right,0);
+          const edge=(x-left)/(right-left);
+          gradient.addColorStop(edge,last);
+          gradient.addColorStop(edge,next);
+        }
+        last=next;
+      },
+      draw(text,x,y,fallback) {
+        ctx.fillStyle=gradient || last || ink(fallback);
+        ctx.fillText(text,x,y);
+      }
+    };
+  }
+  // Stroke inside the painted rectangle, including a clipped end. A
+  // narrow selection occupies exactly its visible pixels.
+  function outline(ctx,left,right,y,h,color,width=1.5) {
+    if (right<=left || h<=0) return;
+    if (right-left<=width || h<=width) {
+      ctx.fillStyle=color;
+      ctx.fillRect(left,y,right-left,h);
+    } else {
+      ctx.strokeStyle=color;
+      ctx.lineWidth=width;
+      ctx.strokeRect(left+width/2,y+width/2,right-left-width,h-width);
+    }
   }
 
   function axisLine(ctx,xL,xR,top,T) {
@@ -10854,24 +10741,29 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         const hollow = node.async && bw >= 4, fill = hollow ? shade(T,color) : color;
         ctx.globalAlpha = dimmed(node,style) ? 0.3 : 1;
         edges.add(depth,x0,x1,y,rowHeight-1);
+        const left=Math.max(xL,edges.css(x0)), right=Math.min(xR,edges.css(Math.max(x0+1,x1)));
+        if (right<=left) {ctx.globalAlpha=1;continue;}
+        const text=strip ? labelPaint(ctx,left,right) : null;
         if (strip) {
           const start=Math.max(rc.x0,d0), end=Math.min(rc.x1,d1);
           visitStrip(strip,start,end,(a,b,part)=>{
             const tint=T.cols[part] ?? T.unowned;
-            ctx.fillStyle=hollow ? shade(T,tint) : tint;
+            const paint=hollow ? shade(T,tint) : tint;
+            ctx.fillStyle=paint;
             const left=edges.snap(X_(a)), right=edges.snap(X_(b));
-            if (right>left) ctx.fillRect(left,y,right-left,rowHeight-1);
+            if (right>left) {
+              text?.band(left,paint);
+              ctx.fillRect(left,y,right-left,rowHeight-1);
+            }
             else if (x1===x0) ctx.fillRect(left,y,1/edges.density,rowHeight-1);
           });
         } else {
           ctx.fillStyle = fill;
-          ctx.fillRect(edges.css(x0),y,Math.max(1,x1-x0)/edges.density,rowHeight-1);
+          ctx.fillRect(left,y,right-left,rowHeight-1);
         }
-        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), rowHeight - 2.2); }
-        if ((rc===style.found || node.name===style.selected) && bw>=3) {
-          ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
-          ctx.strokeRect(sx+.75,y+.75,bw-1.5,rowHeight-2.5);
-        }
+        if (hollow) outline(ctx,left,right,y,rowHeight-1,color,1.2);
+        if ((rc===style.found || node.name===style.selected) && bw>=3)
+          outline(ctx,left,right,y,rowHeight-1,T.ink);
         // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
         // for its name has it after the bar.
         const label=style.label ? style.label(node) : node.name;
@@ -10881,7 +10773,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
           ctx.fillText(label, Math.max(ex, xL) + 6, y + rowHeight / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t && strip) barText(ctx,t,tx,y+rowHeight/2,fill);
+          if (t && text) text.draw(t,tx,y+rowHeight/2,fill);
           else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+rowHeight/2); }
         }
         ctx.globalAlpha = 1;
@@ -10891,7 +10783,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     edges.draw(T.bg);
   }
 
-  X.flamePaint={rows,phaseColor,frameEdges,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
+  X.flamePaint={rows,phaseColor,frameEdges,mini,axisLine,durationTicks,labelPaint,outline,shade,rowHeight:ROWH,axisHeight:AXIS};
 })();
 </script>
 <script data-v="picker-flame">
@@ -12052,6 +11944,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   let btn, saving=false;
 
   function init() {
+    const dialog=$('preview-save'), image=$('preview-picture').querySelector('img');
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      if (image.src) URL.revokeObjectURL(image.src);
+      image.removeAttribute('src');
+      $('preview-layout').value='';
+    };
     btn = $('download');
     btn.addEventListener('click',()=>X.setup.whenReady(download,true));
     $('range-picture').onclick=e=>rangePicture(e.shiftKey).catch(()=>X.toast('Could not save the time chart'));
@@ -12103,7 +12002,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
         X.toast('Preparing the offline report · '+Math.floor(100*done/total)+'%');
       });
       await save(report,fileName('html'));
-      X.toast('Offline report ready.');
+      $('toast').hidden=true;
     } catch (error) {
       X.toast('Could not download the report. '+error.message);
     } finally {
@@ -12162,7 +12061,11 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     const svg=$('range-svg'), rect=svg.getBoundingClientRect();
     if(!X.layout.ready || !rect.width || !rect.height)return;
     const canvas=document.createElement('canvas'), margin=12, scale=3;
-    const w=Math.ceil(rect.width)+2*margin, header=figureHeader(w,X.UNIT+' time');
+    // The histogram already identifies each visible series. Keep full
+    // names in the header only for pooled, shortened or omitted entries.
+    const shown=new Set(Array.from(svg.querySelectorAll('.range-series text:first-of-type'),el=>el.textContent));
+    const extraNames=X.report.groups().filter(g=>!shown.has(X.groupName(g.id)));
+    const w=Math.ceil(rect.width)+2*margin, header=figureHeader(w,X.UNIT+' time',[],extraNames);
     const h=Math.ceil(rect.height)+header.height+margin;
     canvas.width=w*scale;canvas.height=h*scale;
     const ctx=canvas.getContext('2d');
@@ -12195,7 +12098,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       img.src = url;
     });
   }
-  function figureHeader(width,title,details=[]) {
+  function figureHeader(width,title,details=[],groups=X.report.groups()) {
     const {S,T}=X, pad=14, items=[];
     let x=pad, y=18;
     function add(label,size,weight,color,role) {
@@ -12207,9 +12110,9 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       x+=w+18;
     }
     add(title,14,600,T.ink);
-    for (const {id} of X.report.groups()) {
+    for (const {id} of groups) {
       const role=S.side[id];
-      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.violinDisplay.colorKey(id)],role);
+      if (role && role!=='off') add(X.groupName(id),12.5,400,T[X.sideKey(id)],role);
     }
     if (S.range) details.push($('range-value').textContent);
     if (X.scenarioOn()) details.push('What-if');
@@ -12219,13 +12122,13 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       for (const {text,size,weight,color,role,x,y,icon} of items) {
         if (role) {
           ctx.beginPath();ctx.fillStyle=ctx.strokeStyle=color;ctx.lineWidth=1.5;
-          if (role==='marker') {
+          if (role==='extra') {
             ctx.moveTo(x+5,y-4.5);ctx.lineTo(x+9.5,y);ctx.lineTo(x+5,y+4.5);ctx.lineTo(x+.5,y);ctx.closePath();
           } else {
             const start=role.startsWith('left') ? Math.PI/2 : -Math.PI/2;
             ctx.arc(x+5,y,4.5,start,start+Math.PI);
           }
-          if (role==='left' || role==='right') ctx.fill();else ctx.stroke();
+          ctx.fill();
         }
         ctx.fillStyle=role ? T.ink : color;
         ctx.font=`${weight} ${size}px ${X.SANS}`;
@@ -12243,6 +12146,16 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    // Sandboxed previews can silently discard anchor downloads. Browsers
+    // expose neither the effective flags nor a download completion event.
+    if (!X.preview) return;
+    const picture=blob.type==='image/png', field=$('preview-layout');
+    $('preview-picture').hidden=!picture;
+    $('preview-text').hidden=picture;
+    if (picture) $('preview-picture').querySelector('img').src=URL.createObjectURL(blob);
+    else field.value=X.layoutFiles.stringify(X.layouts.current());
+    $('preview-save').showModal();
+    if (!picture) field.select();
   }
 
   X.copied=button=>{if(!button)return;const original=button.innerHTML,title=button.title;button.innerHTML='✓';button.title='Copied';setTimeout(()=>{button.innerHTML=original;button.title=title;},1400);};
@@ -12580,8 +12493,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const newId=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const selected=()=>library.find(d=>d.id===active);
   const current=()=>({unit:X.UNIT,name:selected()?.name || 'Layout',layout:X.layout.state(),view:X.readView()});
-  const store=()=>{try{localStorage.setItem(key(),JSON.stringify({library,active}));}catch(_){X.toast('Browser storage is unavailable; copy a layout to keep it');}};
-  function saveCurrent() {
+  const store=quiet=>X.storeLocal(key(),{library,active},quiet);
+  function saveCurrent(quiet=false) {
     const doc=selected();
     if (!doc || applying) return;
     const layout=X.layout.state(), view=X.readView();
@@ -12594,7 +12507,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       library.splice(library.indexOf(doc)+1,0,copy); active=copy.id;
       X.toast('Editing '+name);
     } else {doc.layout=layout;doc.view=view;}
-    store();
+    store(quiet);
   }
   function saveView() {
     const doc = selected();
@@ -12727,6 +12640,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();importFile(e.dataTransfer.files[0]);}});
     const ready=()=>{
       if(!X.layout.ready)return;
+      const initial=!initialized;
       if(!initialized){
         initialized=true;
         readLibrary();
@@ -12772,7 +12686,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           X.applyView({mode:'ms'});
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
-      saveCurrent();render();
+      saveCurrent(initial);render();
     };
     X.on('layout',ready);ready();
   }
@@ -13343,13 +13257,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       return {score,pieces:top===0 ? [best,rest] : [rest,best],silent};
     }
 
-    function* detailSteps(part) {
+    function* detailSteps(part,expand) {
       const details=[];
       for (const node of part.nodes || [part.node]) {
         details.push(node);
         if (!(details.length & 8191)) yield;
-        if (part.kind==='whole' || node!==part.node) for (let k=child[node];k;k=next[k]) {
-          details.push(child[k] ? under(k) : k);
+        if (part.kind!=='whole' && node===part.node) continue;
+        // A detail is either own time or a complete subtree. Open only
+        // branches that cross a requested boundary, reusing preorder slices.
+        for (let i=start[node]+1;i<end[node];) {
+          const k=order[i], whole=child[k] && !expand?.[k];
+          details.push(whole ? under(k) : k);
+          i=whole ? end[k] : i+1;
           if (!(details.length & 8191)) yield;
         }
       }
@@ -13364,7 +13283,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       else unused.push({ks:under(k),silent:true});
     }
     const first=live.length ? yield* group(null,live,scores) : null;
-    return function* cut(limit) {
+    return function* cut(limit,expand) {
       const silent=unused.slice(), bands=first ? [first] : [];
       while (bands.length < limit) {
         let index = -1, best = null;
@@ -13379,19 +13298,116 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         yield;
       }
       const result=[];
-      for (const part of bands) result.push({...part,details:yield* detailSteps(part)});
+      for (const part of bands) result.push({...part,details:yield* detailSteps(part,expand)});
       return result.concat(silent);
     };
   }
   const cuts = new WeakMap();
-  X.partitionSteps = function* (mean, branches, tops, none, limit=14) {
+  X.partitionSteps = function* (mean, branches, tops, none, limit=14, expand) {
     let entry = cuts.get(mean);
     if (!entry || entry.branches !== branches || entry.tops !== tops || entry.none !== none) {
       entry = {branches,tops,none,cut:yield* partitions(mean,branches,tops,none)};
       cuts.set(mean,entry);
     }
-    return yield* entry.cut(limit);
+    return yield* entry.cut(limit,expand);
   };
+})();
+</script>
+<script data-v="range-layout">
+// Stack the same bands on both plots. Only the right edge is involved in
+// label placement, so trying a different stack never resamples a curve.
+(function () {
+  'use strict';
+  const GAP=14, REACH=14;
+  function targets(order,{visible,curves},height) {
+    const rows=[];
+    let y=0;
+    for (let k=0;k<order.length;k++) {
+      const part=order[k];
+      if (!visible.has(part)) continue;
+      const h=curves.get(part).at(-1)*height;
+      if (part.kind==='whole') rows.push({k,y:y+h/2});
+      y+=h;
+    }
+    return rows;
+  }
+
+  // Subtract the minimum row spacing, fit nondecreasing positions by
+  // pooling adjacent inversions, then restore the spacing. This minimizes
+  // squared connector lengths without crossings or clipping.
+  function fit(rows,height) {
+    const blocks=[];
+    for (let i=0;i<rows.length;i++) {
+      let sum=rows[i].y-i*GAP, n=1;
+      while (blocks.length && blocks.at(-1).mean>sum/n) {
+        const last=blocks.pop();
+        sum+=last.sum;
+        n+=last.n;
+      }
+      blocks.push({mean:sum/n,sum,n});
+    }
+    const last=height-(rows.length-.5)*GAP;
+    let i=0, cost=0;
+    for (const block of blocks) {
+      const base=Math.max(GAP/2,Math.min(last,block.mean));
+      for (let j=0;j<block.n;j++,i++) {
+        const row=rows[i];
+        row.ly=base+i*GAP;
+        row.offset=Math.abs(row.ly-row.y);
+        cost+=row.offset**2+4*Math.max(0,row.offset-REACH)**2;
+      }
+    }
+    return cost;
+  }
+
+  // Even the best stack may end in many hairlines. Drop the least
+  // prominent label in a crowded run, keeping its band and hover details.
+  function callouts(order,bands,height) {
+    const rows=targets(order,bands,height);
+    while (rows.length) {
+      fit(rows,height);
+      let at=-1;
+      for (let i=0;i<rows.length;i++)
+        if (rows[i].offset>REACH && (at<0 || rows[i].offset>rows[at].offset)) at=i;
+      if (at<0) break;
+      const target=rows[at].y;
+      let priority=Infinity;
+      for (const [i,row] of rows.entries()) {
+        if (Math.abs(row.y-target)>GAP) continue;
+        const peak=Math.max(...bands.curves.get(order[row.k]));
+        if (peak<priority) {priority=peak;at=i;}
+      }
+      rows.splice(at,1);
+    }
+    return rows;
+  }
+
+  // Start with contiguous colors. Try a bounded number of single-band
+  // moves, charging each new color break the cost of a long connector.
+  function plan(panels,height) {
+    const initial=panels[0].bands.byColor;
+    const cost=order=>panels.reduce((s,p)=>s+fit(targets(order,p.bands,height),height),0);
+    const runs=order=>order.reduce((n,p,i)=>n+(!i || p.hue!==order[i-1].hue),0);
+    const minRuns=runs(initial);
+    let grouped=initial, relaxed=initial, groupedCost=cost(initial), best=groupedCost;
+    const n=initial.length;
+    if (n<=36) for (let pass=0;pass<3 && best>REACH**2;pass++) {
+      const start=relaxed;
+      for (let i=0;i<n;i++) for (let j=0;j<n;j++) {
+        if (i===j) continue;
+        const move=start.slice();
+        move.splice(j,0,...move.splice(i,1));
+        const breaks=runs(move)-minRuns, distance=cost(move);
+        if (!breaks && distance<groupedCost) {grouped=move;groupedCost=distance;}
+        const score=distance+breaks*REACH**2;
+        if (score<best) {best=score;relaxed=move;}
+      }
+      if (start===relaxed) break;
+    }
+    if (groupedCost-best<REACH**2/2) relaxed=grouped;
+    return {height,grouped,relaxed};
+  }
+  window.TX.rangeLayout={plan,callouts,GAP};
 })();
 </script>
 <script data-v="range-data">
@@ -13420,9 +13436,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const NB=64, bin=l=>clamp(Math.floor((l-lo)/(hi-lo)*NB),0,NB-1);
     const sides=['left','right'].filter(key=>all[key].length);
     const groups=sides.map(side=>({side,units:all[side]}));
-    const refs=[];
-    for (const [g,list] of all.outlines) refs.push({g,units:list});
-    for (const [g,list] of all.markers) refs.push({g,units:list,marker:true});
+    const refs=Array.from(all.extras,([g,units])=>({g,units}));
     for (const group of [...groups,...refs]) {
       const counts=new Uint32Array(NB);
       for (const i of group.units) counts[bin(log(data.units[i].ms))]++;
@@ -13480,9 +13494,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return cells;
   }
 
-  // Close a group once it has enough units. Attach sparse trailing
-  // observations to the last group before computing means and slopes.
-  const FEW=5;
+  // Pool small adjacent samples, but never mix an isolated tail with a
+  // faster population across two or more empty duration bins.
+  const FEW=5, MAX_STEP=2;
   function* bucketShares(rc,breakdown,sides,buffer) {
     const P=breakdown.labels.length, NB=rc.NB, at=rc.bin;
     const groups=[];
@@ -13491,6 +13505,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       for (const side of sides) {
         const c=side.cells[b];
         if (!c.n) continue;
+        if (cur && b-cur.b1>MAX_STEP) {groups.push(cur);cur=null;}
         cur ||= {b0:b,b1:b,n:0,logs:0,lo:Infinity,hi:0,cells:[]};
         cur.cells.push(c);
         cur.b1=b;cur.n+=c.n;cur.logs+=c.logs;
@@ -13498,7 +13513,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       }
       if (cur && cur.n>=FEW) {groups.push(cur);cur=null;}
     }
-    if (cur && groups.length) {
+    if (cur && groups.length && cur.b0-groups.at(-1).b1<=MAX_STEP) {
       const g=groups.at(-1);
       g.cells.push(...cur.cells);
       g.b1=cur.b1;g.n+=cur.n;g.logs+=cur.logs;
@@ -13527,7 +13542,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       const x = rc.lo + (rc.hi - rc.lo) * j / (G - 1), g = groups[groupOf[at(x)]];
       grid[j] = x;
       const edge = x < xs[0] ? groups[0] : x > xs[xs.length - 1] ? groups[groups.length - 1] : null;
-      wide[j]=g ? +(g.b1>g.b0) : edge ? 2 : 1;
+      wide[j]=g ? +(g.b1>g.b0 || g.n<FEW) : edge ? 2 : 1;
       support.push(g ? {lo:g.lo, hi:g.hi, n:g.n} : edge ? {lo:edge.lo, hi:edge.hi, n:edge.n, edge:true} : null);
     }
     yield;
@@ -13535,12 +13550,81 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     yield;
     return { grid, mean, wide, support, breakdown, value:rc.value };
   }
+  // Colors can change only at configured nodes. All implicit recorded
+  // descendants inherit that color, however deep or wide the trace is.
+  function families({ids,branches}) {
+    const owner=new Int32Array(ids.length).fill(-1), mixed=new Uint8Array(ids.length);
+    const hues=new Map();
+    for (let k=1;k<ids.length;k++) {
+      const hue=X.layout.familyOf(ids[k]), p=owner[branches.parent[k]];
+      if (hue) {
+        owner[k]=hues.get(p)===hue ? p : k;
+        hues.set(owner[k],hue);
+      }
+    }
+    for (let k=ids.length-1;k>0;k--) {
+      const p=branches.parent[k];
+      if (p>=0 && (mixed[k] || owner[k]!==owner[p])) mixed[p]=1;
+    }
+    function family(k) {
+      while (k>=ids.length) k=branches.parent[k];
+      return owner[k] ?? -1;
+    }
+    return {family,mixed,hues};
+  }
+
+  // A cut can cross configured colors. Keep complete named steps, then
+  // pool residuals once per colored branch. Disjoint hover contributions
+  // use the same path IDs as the plotted time.
+  function* displayParts(shown,{labels,branches,none},{family,mixed,hues}) {
+    const parts=[], rest=new Map();
+    function residual(f) {
+      if (!rest.has(f)) {
+        const part={node:Math.max(f,0),family:f,kind:'remainder',other:f<0,details:[],size:0};
+        parts.push(part);
+        rest.set(f,part);
+      }
+      return rest.get(f);
+    }
+    let work=0;
+    for (const p of shown) {
+      if (p.silent) continue;
+      if (p.kind==='whole' && p.node!==0 && p.node!==none && !mixed[p.node]) {
+        parts.push({...p,family:family(p.node)});
+        continue;
+      }
+      const base=p.node!==null && !mixed[p.node] ? family(p.node) : null;
+      for (const item of p.details) {
+        if (!(++work&16383)) yield;
+        const leaf=typeof item==='number';
+        const part=residual(base ?? family(leaf ? item : item[0]));
+        part.size+=leaf ? 1 : item.length;
+        part.details.push(item);
+      }
+    }
+    for (const part of parts) {
+      if (part.kind==='remainder') {
+        const ks=part.ks=new Uint32Array(part.size);
+        let at=0;
+        for (const item of part.details) {
+          if (typeof item==='number') ks[at++]=item;
+          else {ks.set(item,at);at+=item.length;}
+          if (!(++work&65535)) yield;
+        }
+      }
+      part.hue=hues.get(part.family) ?? null;
+      part.path=[];
+      for (let k=part.node;k>=0 && part.path.length<4;k=branches.parent[k]) part.path.unshift(labels[k]);
+    }
+    return parts;
+  }
+
   // Rank a branch by its strongest showing on either side. Use one cut
   // and a stable order for both plots, including paths unique to one side.
   function* breakdownSteps(rc,limit) {
     const {panels}=rc;
     const breakdown=yield* X.layout.breakdownSteps();
-    const {labels,ids,branches,tops,none}=breakdown;
+    const {labels,branches,tops,none}=breakdown;
     let buffer,read;
     for (const panel of panels) if (!panel.source) {
       buffer ||= accumulator(labels.length);
@@ -13555,50 +13639,58 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     // its cut for a different label budget.
     rc.ranking ||= measures.length===1 ? measures[0] :
       {score:ks=>Math.max(measures[0].score(ks),measures[1].score(ks))};
-    const nameOf=p=>p.other ? 'Other' : p.kind==='remainder' ? 'Other of '+labels[p.node]
-      : p.kind==='own' ? labels[p.node]+': own time' : labels[p.node];
-    const shown=yield* X.partitionSteps(rc.ranking,branches,tops,none,limit);
-    const parts=[];
-    for (const part of shown) {
-      if (part.silent) continue;
-      // The breakdown can split a configured violin into recorded steps.
-      // Those steps still belong to the same colored branch as their owner.
-      let owner=part.node ?? -1;
-      while (owner>=ids.length) owner=branches.parent[owner];
-      const hue=owner<0 ? null : X.layout.familyOf(ids[owner]) ?? null;
-      const path=[];
-      if (!part.other) for (let k=part.node;k>=0 && path.length<4;k=branches.parent[k]) path.unshift(labels[k]);
-      parts.push({...part,label:nameOf(part),path,hue});
+    const colors=families(breakdown);
+    const shown=yield* X.partitionSteps(rc.ranking,branches,tops,none,limit,colors.mixed);
+    const parts=yield* displayParts(shown,breakdown,colors);
+    // Resolve ties and shade indices in layout order. A band keeps its
+    // shade if it moves to make room for a label.
+    const familiesByHue=new Map();
+    for (const p of parts.sort((a,b)=>a.node-b.node)) {
+      if (!familiesByHue.has(p.hue)) familiesByHue.set(p.hue,[]);
+      const family=familiesByHue.get(p.hue);
+      p.shade=family.length;
+      family.push(p);
     }
-    // Keep the original partition order. The alternate order places
-    // families by their first appearance in the layout on either side.
-    const byColor=parts.slice().sort((a,b)=>(a.node ?? Infinity)-(b.node ?? Infinity));
-    const order=new Map();
-    for (const {hue} of byColor) if (!order.has(hue)) order.set(hue,order.size);
-    byColor.sort((a,b)=>order.get(a.hue)-order.get(b.hue));
+    const byColor=Array.from(familiesByHue.values()).flat();
     for (const panel of panels) {
-      const curves=new Map(parts.map(p=>[p,panel.source.mean.values(p.ks)]));
-      panel.bands={parts,byColor,curves};
+      const curves=new Map(), visible=new Set(), names=new Map(), named=new Set();
+      for (const p of parts) {
+        const values=panel.source.mean.values(p.ks);
+        curves.set(p,values);
+        if (values.some(v=>v>0)) {
+          visible.add(p);
+          if (p.kind==='whole') named.add(p.family);
+        }
+      }
+      for (const p of parts) {
+        // A sibling may only exist on the other side of a comparison.
+        const split=p.kind==='remainder' && (p.other ? visible.size>1 : named.has(p.family));
+        names.set(p,(split ? 'Rest of ' : '')+labels[p.node]);
+      }
+      panel.bands={byColor,curves,visible,names};
     }
+    rc.order=null;
     orderBands(rc,rc.groupColors);
   }
 
-  // Reorder only the displayed curves. Neither the cut nor the sampled
-  // shares depend on the way bands are stacked.
-  function orderBands(rc,groupColors=true) {
+  // A resize or reorder reuses the measured curves, even across panels.
+  function orderBands(rc,groupColors=false) {
     rc.groupColors=groupColors;
-    for (const panel of rc.panels) {
-      if (!panel.bands) continue;
-      const dom=panel.source;
-      const parts=groupColors ? panel.bands.byColor : panel.bands.parts;
-      const series=parts.map(part=>panel.bands.curves.get(part));
+    const {panels,DOMH}=rc;
+    if (rc.order?.height!==DOMH) rc.order=X.rangeLayout.plan(panels,DOMH);
+    const order=groupColors ? rc.order.grouped : rc.order.relaxed;
+    for (const panel of panels) {
+      const dom=panel.source, {curves,names,visible}=panel.bands;
+      const parts=order.map(p=>({...p,label:names.get(p),visible:visible.has(p)}));
+      const series=order.map(part=>curves.get(part));
       const mean=Array.from(dom.grid,(_,j)=>Float64Array.from(series,values=>values[j]));
       const cum=mean.map(row=>{
         const values=[0];
         for (const v of row) values.push(values.at(-1)+v);
         return values;
       });
-      panel.dom={...dom,mean,sourceMean:dom.mean,parts,cum};
+      const callouts=X.rangeLayout.callouts(order,panel.bands,DOMH);
+      panel.dom={...dom,mean,sourceMean:dom.mean,parts,cum,callouts};
     }
   }
   X.rangeData={distribution,breakdownSteps,orderBands};
@@ -13623,6 +13715,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       RC.split=split;
       RC.limit=null;
       RC.ranking=null;
+      RC.order=null;
       RC.panels=split ? RC.groups.map(group=>({groups:[group]})) : [{groups:RC.groups}];
     }
     return RC;
@@ -13687,7 +13780,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // Use the same frequency scale and bin boundaries on every panel.
   // Narrow views combine adjacent bins rather than drawing hairline bars.
   function histogram(rc,layout) {
-    const {w,xOfL,HIST,END,onlyTimes}=layout, T=X.T;
+    const {w,xOfL,HIST,END}=layout, T=X.T;
     const groups=rc.groups, stride=w<220 ? 4 : w<470 || !rc.split && groups.length>1 ? 2 : 1;
     rc.stride=stride;
     const nb=rc.NB/stride, width=w/nb;
@@ -13709,7 +13802,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       series.set(group,row);
     }
     let peak=0;
-    for (const g of series.keys()) if (!g.marker) {
+    for (const g of series.keys()) {
       const row=series.get(g);
       peak=Math.max(peak,...row.measured,...(row.projected || []));
     }
@@ -13725,7 +13818,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       const y=panel.y+HIST-2, count=panel.groups.length;
       const gap=clamp(width*.18,1,3), bw=(width-gap)/Math.max(count,1);
       const side=panel.groups[0]?.side;
-      const refs=rc.refs.filter(g=>g.marker || !rc.split || S.side[g.g]===side+'Outlines');
+      const refs=rc.refs;
       out.push(`<path d="M${x(0)} ${n1(y)}H${END}" stroke="${T.line}"/>`);
       panel.groups.forEach((g,i)=>{
         const row=series.get(g), color=T[g.side];
@@ -13738,7 +13831,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         out.push(`<path class="range-bars" data-side="${g.side}" d="${path}" fill="${color}" opacity=".79"/>`);
         if (row.projected) out.push(outline(y,row.projected,count===1 ? T.m3 : color,true));
       });
-      const legend=onlyTimes ? panel.groups.concat(refs) : panel.groups;
+      const legend=panel.groups.concat(refs);
       const slots=Math.max(2,Math.floor((HIST-4)/16));
       const rows=Math.min(legend.length,slots);
       for (let i=0;i<rows;i++) {
@@ -13752,25 +13845,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         const available=layout.W-END-32, room=available-8-X.textWidth(n,11,400);
         const name=room<60 ? (g.side ? X.sideNames(g.side,X.report.shortName) : X.report.shortName(g.g)) : label;
         const showCount=room>=60 || X.textWidth(name,11.5,600)<=room;
-        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
+        out.push(`<g class="range-series"><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
         if (g.side) out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
         else out.push(`<g transform="translate(${END+12} ${n1(ly-6)})">${X.glyph(S.side[g.g],color)}</g>`);
         out.push(X.txt(END+27,ly,X.fitText(name,11.5,600,showCount ? room : available),{base:'central',fill:T.ink,size:11.5,weight:600}));
         if (showCount) out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
         out.push('</g>');
       }
-      // Reference datasets stay references. Never fold an outline or a
-      // dot into the denominator of either side's phase breakdown.
-      for (const g of refs) {
-        const color=T[X.sideKey(g.g)];
-        if (g.marker) {
-          const ticks=new Set();
-          for (const i of g.units) ticks.add(Math.round(xOfL(rc.log(data.units[i].ms))*3)/3);
-          for (const px of ticks) out.push(`<circle cx="${n1(px)}" cy="${n1(y)}" r="2.6" fill="${T.surface}" stroke="${color}" stroke-width="1.4"/>`);
-        } else {
-          out.push(outline(y,series.get(g).measured,color,false));
-        }
-      }
+      // Extras share the horizontal clock but never supply phase time.
+      for (const g of refs) out.push(outline(y,series.get(g).measured,T[X.sideKey(g.g)],false));
       if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===side || refs.some(g=>g.g===data.units[S.sel].g))) {
         const px=n1(xOfL(rc.log(data.units[S.sel].ms)));
         out.push(`<path d="M${px} ${panel.y}V${n1(y)}" stroke="${T.sel}" stroke-width="2"/>`);
@@ -13809,6 +13892,29 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return out.join('');
   }
 
+  // Part of the chart SVG so the key is identical in an exported picture.
+  function phaseLegend(rc,width) {
+    const families=new Map(), out=[];
+    const parts=rc.panels[0].bands?.byColor || [];
+    for (const p of parts) {
+      if (!p.hue || !rc.panels.some(panel=>panel.bands.visible.has(p))) continue;
+      if (!families.has(p.hue)) families.set(p.hue,new Set());
+      families.get(p.hue).add(rc.panels[0].source.breakdown.labels[p.family]);
+    }
+    let x=7, y=14;
+    for (const [hue,names] of families) {
+      const name=Array.from(names).join(' · ');
+      const label=X.fitText(name,11,500,Math.min(width-32,232));
+      const w=X.textWidth(label,11,500)+14;
+      if (x>7 && x+w>width-7) {x=7;y+=18;}
+      out.push(`<g transform="translate(${n1(x)} ${y})"><title>${esc(name)}</title>`,
+        `<rect y="-4" width="9" height="9" rx="2" fill="${X.T.phasePalette[hue]}"/>`,
+        X.txt(14,0,label,{base:'central',fill:X.T.ink,size:11,weight:500}),'</g>');
+      x+=w+18;
+    }
+    return {height:out.length ? y+9 : 0, svg:out.join('')};
+  }
+
   function renderCard() {
     const rc=rangeDomain(), card=$('rangecard'), svg=$('range-svg'), T=X.T;
     const picture=$('range-picture');
@@ -13817,24 +13923,33 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     for (const b of $('range-mode').children)
       b.setAttribute('aria-pressed',(b.dataset.plots==='split')===rc.split);
     const colors=$('range-colors');
-    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
-    colors.parentElement.hidden=onlyTimes || !rc.groups.length;
-    if (rc.groupColors!==colors.checked) X.rangeData.orderBands(rc,colors.checked);
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.length>0;
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
     const labels=clamp(W*.36,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
     const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
-    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
-    const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
+    const minHist=Math.max(43,Math.min(5,rc.panels[0].groups.length+rc.refs.length)*16+5);
+    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : minHist;
+    // Reserve room for the key without coupling the partition budget to
+    // how many names happened to fit on the previous render.
+    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,(room-42)/N-HIST-5));
+    const limit=clamp(Math.floor(Math.min(DOMH/X.rangeLayout.GAP,W/34)),2,28);
     const empty=!rc.groups.length, waiting=X.scenarioOn() && !X.proj();
-    if (!onlyTimes && !empty && !waiting) prepare(rc,limit);
+    const reorder=rc.DOMH!==DOMH || rc.groupColors!==colors.checked;
+    rc.DOMH=DOMH;
+    rc.groupColors=colors.checked;
+    if (!onlyTimes && !empty && !waiting) {
+      if (reorder && rc.limit===limit) X.rangeData.orderBands(rc,colors.checked);
+      prepare(rc,limit);
+    }
+    colors.parentElement.hidden=!!rc.pending || rc.order?.grouped===rc.order?.relaxed;
     picture.disabled=waiting || !!rc.pending || !!rc.error;
     svg.setAttribute('aria-busy',String(waiting || !!rc.pending));
-    const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19;
-    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST,onlyTimes});
+    const legend=phaseLegend(rc,W);
+    const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19+legend.height;
+    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST});
     for (const [i,panel] of rc.panels.entries()) {
       panel.y=i*(H+GAP);
       panel.top=panel.y+HIST+5;
@@ -13850,6 +13965,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       out.push('</g>');
     }
     out.push(ticks(rc,xOfL,w,bottom+15));
+    if (legend.svg) out.push(`<g class="phase-legend" transform="translate(0 ${n1(bottom+19)})">${legend.svg}</g>`);
     for (let i=0;i<2;i++) {
       out.push(`<rect class="range-mask" height="${n1(bottom)}" fill="${T.surface}" fill-opacity=".68"/>`);
       out.push(`<g class="range-handle"><path d="M0 1V${HIST}" stroke="${T.ink}" stroke-width="1.25"/>`);
@@ -13858,7 +13974,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     svg.setAttribute('viewBox',`0 0 ${W} ${Ht}`);
     svg.setAttribute('height',Ht);
     svg.innerHTML=out.join('');
-    Object.assign(rc,{W,PAD,w,xOfL,DOMH,HIST});
+    Object.assign(rc,{W,PAD,w,xOfL,bottom,HIST});
     updateHandles(rc);
   }
 
@@ -13886,13 +14002,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // the bands are lightly veiled.
   function dominanceSvg(dom,xOfL,y0,h,W,id) {
     const out=[], T=X.T, G=dom.grid.length, cum=dom.cum;
-    const parts=dom.parts.map(({hue,label,other})=>{
-      const stroke=T.phasePalette[hue] || T.unowned;
-      return {label,stroke,fill:X.mix(stroke,T.surface,other ? .6 : .22)};
+    const parts=dom.parts.map(({hue,label,kind,visible,shade})=>{
+      const stroke=T.phasePalette[hue] || X.mix(T.unowned,T.ink,.36);
+      const fade=kind==='remainder' ? (hue ? .42 : .67) : [.07,.32,.19][shade%3];
+      return {label,hue,visible,stroke,fill:X.mix(stroke,T.surface,fade)};
     });
-    // Keep the shared phase keys so hover works across plots. A phase
-    // absent on this side has no band to label or outline here.
-    const visible=parts.map((_,k)=>k).filter(k=>dom.mean.some(row=>row[k]>0));
+    const visible=parts.map((_,k)=>k).filter(k=>parts[k].visible);
     if (!visible.length) return out;
     const yOf = (v) => y0 + v * h, xa = xOfL(dom.grid[0]), xb = xOfL(dom.grid[G - 1]);
     out.push(`<defs><clipPath id="dom-clip-${id}"><rect x="${n1(xa)}" y="${n1(y0)}" width="${n1(xb - xa)}" height="${n1(h)}" rx="6"/></clipPath></defs><g clip-path="url(#dom-clip-${id})">`);
@@ -13900,31 +14015,32 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       let top = '', bottom = '';
       for (let j = 0; j < G; j++) top += `${top ? 'L' : 'M'}${n1(xOfL(dom.grid[j]))} ${n1(yOf(cum[j][k]))}`;
       for (let j = G - 1; j >= 0; j--) bottom += `L${n1(xOfL(dom.grid[j]))} ${n1(yOf(cum[j][k + 1]))}`;
-      out.push(`<path class="band" data-k="${k}" d="${top}${bottom}Z" fill="${parts[k].fill}" stroke="${T.surface}" stroke-width="1.2" stroke-linejoin="round"/>`);
+      out.push(`<path class="band" data-k="${k}" data-hue="${parts[k].hue || ''}" d="${top}${bottom}Z" fill="${parts[k].fill}" stroke="${T.surface}" stroke-width="1.2" stroke-linejoin="round"/>`);
     }
     // Few compilations: veiled.
     for (let j = 0; j < G;) {
       if (!dom.wide[j]) { j++; continue; }
       const a = j;
-      while (j<G && dom.wide[j]===dom.wide[a]) j++;
+      while (j<G && dom.wide[j]===dom.wide[a] && !!dom.support[j]===!!dom.support[a]) j++;
       // From halfway to the grid point before to halfway to the one after.
       const mid = (q) => (xOfL(dom.grid[clamp(q, 0, G - 1)]) + xOfL(dom.grid[clamp(q + 1, 0, G - 1)])) / 2;
       const x0 = mid(a - 1), x1 = mid(j - 1);
-      out.push(`<rect class="sparse" x="${n1(x0)}" y="${n1(y0)}" width="${n1(Math.max(1, x1 - x0))}" height="${n1(h)}" fill="${T.surface}" fill-opacity="${dom.wide[a]===2 ? .82 : .2}"/>`);
+      const shade=dom.wide[a]===2 ? .78 : dom.support[a] ? .13 : j-a>G/20 ? .66 : .36;
+      out.push(`<rect class="sparse" x="${n1(x0)}" y="${n1(y0)}" width="${n1(Math.max(1, x1 - x0))}" height="${n1(h)}" fill="${T.surface}" fill-opacity="${shade}"/>`);
     }
     out.push('</g>');
-    // Names at the right, each level with its band's end, spread apart where bands are thin.
-    const GAP = 12.5, at = visible.map(k => ({ k, y: yOf((cum[G - 1][k] + cum[G - 1][k + 1]) / 2), ly: 0 }));
-    // Pushed down to clear the one above, then back up from the bottom to stay inside the chart.
-    at[0].ly = Math.max(at[0].y, y0 + GAP / 2);
-    for (let q = 1; q < at.length; q++) at[q].ly = Math.max(at[q].y, at[q - 1].ly + GAP);
-    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - GAP / 2);
-    for (let q = at.length - 2; q >= 0; q--) at[q].ly = Math.min(at[q].ly, at[q + 1].ly - GAP);
-    for (const { k, y, ly } of at) {
-      out.push(`<path d="M${n1(xb + 2)} ${n1(y)}C${n1(xb + 8)} ${n1(y)} ${n1(xb + 6)} ${n1(ly)} ${n1(xb + 12)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
+    const {GAP}=X.rangeLayout;
+    for (const row of dom.callouts) {
+      const k=row.k, y=y0+row.y, ly=y0+row.ly;
+      out.push(`<path class="band-leader" d="M${n1(xb+1)} ${n1(y)}C${n1(xb+9)} ${n1(y)} ${n1(xb+13)} ${n1(ly)} ${n1(xb+21)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
       // The swatch and its label form one continuous hover target.
-      const label=X.fitText(parts[k].label,11,400,W-xb-30);
-      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+14)} ${n1(ly)})">`);
+      let name=parts[k].label;
+      if (dom.callouts.some(r=>r.k!==k && parts[r.k].label===name)) {
+        const parent=dom.parts[k].path.at(-2);
+        if (parent) name=parent+' › '+name;
+      }
+      const label=X.fitText(name,11,400,W-xb-39);
+      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+23)} ${n1(ly)})">`);
       out.push(`<rect x="0" y="-${GAP/2}" width="${n1(16+X.textWidth(label,11,400))}" height="${GAP}" fill="transparent"/>`);
       out.push(`<rect y="-4" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
       out.push(X.txt(12,0,label,{base:'central',fill:T.ink,size:11}),'</g>');
@@ -13971,9 +14087,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       details.splice(at,0,{label,value});
       if (details.length>limit) details.pop();
     }
-    const explanation = part.kind === 'own' ? 'Time not covered by child steps or dependency groups in this breakdown.'
-      : part.kind === 'remainder' && !part.other ? 'Remaining contributions within this phase.'
-      : part.other ? 'Small contributions from across the tree.' : 'Includes these recorded steps and own time.';
+    const explanation=part.other ? 'Time outside the named bands.'
+      : part.kind==='remainder' ? 'Contributions within this phase.' : 'Recorded steps and own time.';
     const rows = details.map((d) => `<div class="part-detail"><span>${esc(d.label)}</span><b>${esc(X.fmtPct(d.value))}</b></div>`);
     if (count > limit) rows.push(`<div class="part-detail k"><span>${count - limit} smaller contributions</span><b>${esc(X.fmtPct(Math.max(0, sum-details.reduce((a, d) => a + d.value, 0))))}</b></div>`);
     return `<div class="t1">${esc(part.label)} · ${esc(X.fmtPct(dom.mean[j][k]))} of ${esc(X.UNIT)} time</div>`
@@ -14071,7 +14186,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     svg.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary || e.button!==0) return;
       const at = cardPointer(e);
-      if (!at) return;
+      if (!at || at.y>RC.bottom+19) return;
       const r=S.range || RC.bounds;
       const left=Math.abs(at.x-RC.xa), right=Math.abs(at.x-RC.xb), near=Math.min(left,right)<=9;
       if (!near && (at.x<RC.PAD || at.x>RC.PAD+RC.w)) return;
@@ -14090,7 +14205,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       e.stopPropagation();
       const at = cardPointer(e);
       if (!at) return;
-      svg.style.cursor = at.x >= RC.PAD && at.x <= RC.PAD + RC.w ? 'ew-resize' : 'default';
+      svg.style.cursor = at.y<=RC.bottom+19 && at.x >= RC.PAD && at.x <= RC.PAD + RC.w ? 'ew-resize' : 'default';
       if (!drag) return hover(RC,at,e);
       drag.moved = true;
       const v=RC.value(at.l);
@@ -14110,7 +14225,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (drag?.id===e.pointerId) {drag=null;renderCard();}
     };
     svg.addEventListener('pointerleave', () => { cross.hidden = true; hoverBand(-1); if (!drag) X.hideTip(); });
-    svg.addEventListener('dblclick', e => { const at=cardPointer(e); if(at && at.x>=RC.PAD && at.x<=RC.PAD+RC.w)setRange(null); });
+    svg.addEventListener('dblclick', e => { const at=cardPointer(e); if(at && at.y<=RC.bottom+19 && at.x>=RC.PAD && at.x<=RC.PAD+RC.w)setRange(null); });
     for (const [id, k] of [['range-lo', 0], ['range-hi', 1]]) {
       $(id).addEventListener('change', () => {
         const text = $(id).value.trim().replace(',', '.');
@@ -14319,7 +14434,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       else remaining.push(i);
     }
     const loaded=remaining.length+nested.length;
-    if (nested.length===units.length && units===X.allInView()) {
+    if (nested.length===units.length && units===X.profileScope().units) {
       const t=yield* totals(units);
       let seen=0;
       for (const id of t.ids) {
@@ -14376,21 +14491,21 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // Keep the full view and at most one selection. Opening a selected unit
   // should never require merging every recording first.
   function* treeSteps(unit=null) {
-    const key=JSON.stringify([X.layout.version,X.chunksLoaded(),unit===null ? X.viewKey() : unit]);
+    const key=JSON.stringify([X.layout.version,X.chunksLoaded(),unit===null ? X.profileScope().key : unit]);
     if (unit!==null) {
       if (selection?.key!==key) selection={key,...(yield* build([unit]))};
       return selection;
     }
-    if (overview?.key!==key) overview={key,...(yield* build(X.allInView()))};
+    if (overview?.key!==key) overview={key,...(yield* build(X.profileScope().units))};
     return overview;
   }
 
   // Aggregate names only when the flat profile is requested.
   let flat;
   function* nameSteps() {
-    const key=JSON.stringify([X.layout.version,X.viewKey()]);
+    const key=JSON.stringify([X.layout.version,X.profileScope().key]);
     if (flat?.key===key) return flat.rows;
-    const units=X.allInView();
+    const units=X.profileScope().units;
     const {byPath,size}=yield* X.layout.nameIndex();
     const t=yield* totals(units);
     const entries=new Array(size), rows=[];
@@ -14503,13 +14618,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // origin links, and start independent callee graphs; their overlapping durations never divide a parent's width.
   let focusCache = null;
   function* focusSteps(name, unit=null) {
-    const key=JSON.stringify([name,unit,X.viewKey(),X.layout.version,X.chunksLoaded()]);
+    const key=JSON.stringify([name,unit,X.profileScope().key,X.layout.version,X.chunksLoaded()]);
     if (focusCache?.key === key) return focusCache.value;
     const count = (n, dur, self, async, derived) => { n.dur += dur; n.self += self; if (!derived) n.n++; if (async && !derived) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
     const up=direction(name), down=direction(name);
     const callers=up.head, callees=down.head;
     const flows = new Map(), origins = new Set();
-    const units=unit===null ? X.allInView() : [unit], all=units.length;
+    const units=unit===null ? X.profileScope().units : [unit], all=units.length;
     const nested=[], other=[];
     for (const i of units) if (X.hasSpans(i)) {
       if (X.layout.ready && X.layout.pathsOf(i).nestedFlow) nested.push(i);
@@ -14639,7 +14754,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     },
     pan(d0, d1, fraction) { const d = fraction * (d1 - d0); return [d0 + d, d1 + d]; },
   };
-  const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade,barText}=P;
+  const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade}=P;
   const LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
   const INDEX_ROWS=2048, WIDE_ROWS=262144;
 
@@ -14910,7 +15025,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     hot = { bars: [], strips: [], ticks: [], profiles: [] };
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, top, W, H - top);
+    ctx.rect(x0, top, Math.max(0,x1-x0), H - top);
     ctx.clip();
     ctx.font = `500 11px ${X.SANS}`;
     ctx.textBaseline = 'middle';
@@ -15120,8 +15235,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     ctx.globalAlpha=1;
     const marks=strip.outlines;
     if (marks) {
-      ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;
-      for (let j=0;j<marks.length;j+=3) ctx.strokeRect(marks[j],marks[j+1],marks[j+2],ROWH-2.5);
+      for (let j=0;j<marks.length;j+=3)
+        P.outline(ctx,Math.max(LEFT,marks[j]),Math.min(W-RIGHT,marks[j+1]),marks[j+2],ROWH-1,T.ink);
     }
   }
   function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
@@ -15161,8 +15276,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       const name=sp.names[flat[r*5]];
       const match=q ? name.toLowerCase().includes(q) : S.name!==null && name===S.name;
       if (match) {
-        (strip.outlines ||= []).push((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
-          Math.max(1,bw/density-1.5));
+        (strip.outlines ||= []).push((left-offset)/density,(right-offset)/density,strip.y0+(d-first)*ROWH);
       }
       const opacity=(!q && S.name===null) || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
@@ -15291,7 +15405,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
             const part=through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
             const match=dim && matches(names[f[r*5]]);
             if (match || (activeUnit===i && activeRow===r))
-              (strip.outlines ||= []).push(css(x)+.75,l.y0+flow.depth[r]*ROWH+.75,1);
+              (strip.outlines ||= []).push(css(x),css(x+1),l.y0+flow.depth[r]*ROWH);
             strip.pixels[pos]=(dim && !match ? -1 : 1)*(part<0 ? NEUTRAL_FILL : FIRST_PHASE+part);
             strip.units[pos]=i; strip.rows[pos]=r;
             continue;
@@ -15316,6 +15430,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           const x0=pixel(sx), x1=pixel(ex);
           edges.add(row-1,x0,x1,y,h);
           const start=Math.max(css(x0),xL), stop=Math.min(css(x1),xR);
+          const text=through && h>=11 ? P.labelPaint(ctx,start,stop) : null;
           if (!through && bw>=1 && stop>start) {
             ctx.fillStyle=fill; ctx.fillRect(start,y,stop-start,h);
           } else if (bw>=1 && stop>start) {
@@ -15325,7 +15440,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
             const extend=(end,color)=>{
               if (end<=until) return;
               if (color!==paint) {
-                if (until>from) { ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h); }
+                if (until>from) { text?.band(from,paint);ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h); }
                 from=until; paint=color;
               }
               until=end;
@@ -15335,11 +15450,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
               extend(Math.min(stop,snap(a+hi*scale/1000)),hollow ? shade(T,T.cols[part]) : T.cols[part]);
             },sp,us=>pixel(a+us*scale/1000));
             extend(stop,fill);
-            if (until>from) {ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
+            if (until>from) {text?.band(from,paint);ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
           } else if (bw<1) {
             ctx.fillStyle=fill;ctx.fillRect(sx,y,Math.max(1/density,bw),h);
           }
-          if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), h - 1.2); }
+          if (hollow) P.outline(ctx,start,stop,y,h,color,1.2);
           if (Math.min(ex,xR)-Math.max(sx,xL)>26 && h>=11) {
             let tx = Math.max(sx, xL) + 4;
             const label = s.depth === 0 ? `${data.units[i].l} · ${X.fmtMs(s.dur)}` : s.name;
@@ -15351,12 +15466,12 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) barText(ctx,t,tx,y+h/2,fill);
+            if (t && text) text.draw(t,tx,y+h/2,fill);
+            else if (t) {ctx.fillStyle=X.inkOn(fill);ctx.fillText(t,tx,y+h/2);}
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if (match || (activeUnit===i && activeRow===r)) {
-            ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
-            ctx.strokeRect(sx + 0.75, y + 0.75, Math.max(1, bw - 1.5), h - 1.5);
+            P.outline(ctx,start,stop,y,h,T.ink);
           }
           hot.bars.push({ i, x0: sx, x1: ex, y0: y, y1: y + Math.max(h, 3), r });
         }
@@ -15371,7 +15486,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         hot.bars.push({ i, x0: a, x1: b, y0: l.y0, y1: l.y0 + ROWS * ROWH, r: -1 });
         ctx.globalAlpha = 1;
       }
-      if (sel) { ctx.strokeStyle = T.sel; ctx.lineWidth = 2; ctx.strokeRect(a - 1, l.y0 - 1, w + 2, ROWH + 1); }
+      if (sel) P.outline(ctx,Math.max(xL,snap(a)),Math.min(xR,snap(b)),l.y0,ROWH-1,T.sel,2);
     }
     flushTicks();
     if (strip) paintStrip(strip,T,root);
@@ -15379,8 +15494,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
 
   function paintHeavy(top, T) {
-    if (profile.comparison && !profile.units) {
-      ctx.fillStyle=T.muted;ctx.fillText('No matching queries in this selection.',LEFT,top+18);return;
+    if (!profile.all) {
+      const message=profile.comparison ? 'No matching queries in this selection.' :
+        X.allInView().length ? 'Select a dot or assign a dataset to Left or Right.' : 'No spans in view';
+      ctx.fillStyle=T.muted;ctx.fillText(message,LEFT,top+18);return;
     }
     heavyBlock(profile.sync, profile.tracks, top + 8 - scrollY, T);
   }
@@ -15422,7 +15539,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   // Pointer and keys.
 
   function barAt(px, py) {
-    if (!hot) return null;
+    if (!hot || px<LEFT || px>=W-RIGHT) return null;
     for (const {chart,y0,xL,unit,start} of hot.profiles) {
       const line=chart.levels[Math.floor((py-y0)/ROWH)];
       const heavy=X.flameGeometry.frameAt(line,start+(px-xL)*unit,unit*.5);
@@ -15948,7 +16065,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const tree=S.tableTree ? yield* X.profile.treeSteps() : null;
     const mine=yield* ownTimes(S.sel,tree);
     const sortKey=(S.sel===null && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
-    const table=yield* tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
+    const table=yield* tableData(tree,`${X.profileScope().key}|${X.layout.version}`,q,sortKey,mine);
     let maxOneSelf=1e-9,maxOneTotal=1e-9,work=0;
     if (mine) for (const [k,v] of mine) {
       if (!(++work&8191)) yield;
@@ -15972,7 +16089,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     lastKey = key;
     const scrollTop = root.scrollTop;
-    const one = S.sel !== null, {groups,totalMs} = X.unitsInView(true), T = X.T;
+    const one = S.sel !== null, {groups,totalMs} = X.profileScope(), T = X.T;
 
     const marks = !tree && groups.size > 1;
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${sortKey === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${sortKey === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
@@ -15982,7 +16099,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const inView = data.groups.map((_, k) => k).filter((k) => groups.has(data.groups[k].id));
     const glyphs = (r) => (marks && r.groups.size < inView.length ? `<span class="marks" title="${esc(`Only in ${inView.filter((k) => r.groups.has(k)).map((k) => X.groupName(data.groups[k].id)).join(', ')}`)}">${inView.filter((k) => r.groups.has(k)).map((k) => {
       const g = data.groups[k].id, side = X.sideKey(g);
-      return X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side], X.groupName(g));
+      return X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side], X.groupName(g));
     }).join('')}</span>` : '');
     const u1 = one ? data.units[S.sel] : null;
     const oneTime = (v, max) => (v === null ? '<td class="num time mine"><span class="v">–</span><span class="meter"></span></td>'
@@ -16016,7 +16133,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         + (tree ? '' : `<td class="num count">${X.fmtInt(r.callers)}</td><td class="num count">${X.fmtInt(r.callees)}</td>`)
         + `${one ? oneTime(value?.self ?? null, maxOneSelf) + oneTime(value?.total ?? null, maxOneTotal) : ''}<td class="table-fill" aria-hidden="true"></td></tr>`;
     };
-    body.innerHTML = table + (q && !rows.length ? '<p class="spans-none">No matching spans</p>' : '');
+    const empty=groups.size ? 'No matching spans' : X.allInView().length ?
+      'Select a dot or assign a dataset to Left or Right to inspect its spans.' : 'No spans in view';
+    body.innerHTML = table + (!rows.length ? `<p class="spans-none">${empty}</p>` : '');
     root.scrollTop = scrollTop;
     const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?6:8)+(one?2:0)-(compact?1:0);
     const header=body.querySelector('thead').offsetHeight;
@@ -16738,7 +16857,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     let label;
     if (r === 0) {
       const side = X.sideKey(u.g);
-      label = `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
+      label = `${X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
     } else label = `<i style="background:${color}"></i><span class="nm">${X.highlightMatch(name,X.find.term)}</span>`;
     // With a compilation selected the others recede, so it stands out wherever it is.
     const found=X.find.current;
@@ -16812,7 +16931,20 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (e.target.closest('[data-clear]')) { X.select(null); return; }
       const copy = e.target.closest('[data-copy]');
       if (copy) {
-        const manual = () => window.prompt('Copy the trace ID',copy.dataset.copy);
+        const manual = () => {
+          if (!copy.isConnected) return;
+          const field=document.createElement('input');
+          field.readOnly=true;
+          field.value=copy.dataset.copy;
+          field.setAttribute('aria-label','Trace ID');
+          field.onblur=()=>field.replaceWith(copy);
+          field.oncopy=()=>setTimeout(()=>field.blur(),0);
+          field.onkeydown=e=>{ if (e.key==='Escape') { e.stopPropagation(); field.blur(); copy.focus(); } };
+          copy.replaceWith(field);
+          field.focus();
+          field.select();
+          X.toast('Copy the selected trace ID');
+        };
         if (!navigator.clipboard?.writeText) { manual(); return; }
         navigator.clipboard.writeText(copy.dataset.copy).then(()=>X.copied(copy), manual);
       }
@@ -16909,7 +17041,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (chipHtml) { chip.hidden = true; chip.innerHTML = chipHtml = ''; }
       return;
     }
-    const i = S.sel, u = data.units[i], T = X.T, side = X.violinDisplay.colorKey(u.g);
+    const i = S.sel, u = data.units[i], T = X.T, side = X.sideKey(u.g);
     const times = [`${X.fmtMs(u.ms)}`, u.cpu !== null && u.cpu !== undefined ? `${X.fmtMs(u.cpu)} CPU` : '', X.proj() ? `${X.fmtMs(X.totalMs(i, false))} if the scenario held` : '']
       .filter(Boolean).join(' · ');
     chip.hidden = false;
@@ -17008,6 +17140,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
+      if (!col.merged && name && name!==col.label) html+=`<p class="runs-line">Recorded as ${esc(name)}</p>`;
       if (name && X.layout.hasName(name)) {
         html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
           `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} across all recordings">Find in Setup</button></div>`;
@@ -17015,7 +17148,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
-      html += shareScatter(k, groups) + runsOf(k, groups, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id));
+      html+=shareScatter(k,groups);
+      if (X.layout.isRest(col.id)) html+='<p class="runs-line">Time left after subtracting all children, including hidden ones.</p>';
+      else if (col.merged) html+=madeOf(col.id,groups);
+      else html+=callsOf(k,groups,col);
     }
     card.innerHTML = html;
     cardKey=keyOfCard();
@@ -17034,66 +17170,65 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   function totals(col,groups) {
     if (!groups.length) return '<p class="runs-line">No units in view.</p>';
-    const parts = groups.map(({key,name,role,units}) => {
+    const counts=col.root ? null : data.measuredColumns[col.base].count;
+    const derived=col.root ? null : X.layout.derivedTest(col.id);
+    // Groups and remainders have attributed time but no invocation of their own.
+    const hasCalls=col.root || !(col.merged || X.layout.isRest(col.id));
+    const rows=groups.map(({key,name,role,units})=>{
       const {value,count}=X.phaseStats.samples(col,units,'ms','total');
       const share=col.root ? null : X.phaseStats.samples(col,units,'share','total').value;
-      const what=col.root ? `${X.fmtInt(count)} · ${X.fmtTotal(value)}` :
-        count ? `${X.fmtTotal(value)} · ${X.phaseStats.format(share,'share')}` : 'N/A';
+      const calls=hasCalls ? counts ? units.reduce((s,i)=>s+counts[i],0) : count : 0;
+      const each=calls && !derived?.(units) ? X.fmtUs(value/calls) : '–';
       const tip=`${name} · ${X.fmtInt(count)} of ${X.fmtInt(units.length)} observed`;
-      return `<span title="${esc(tip)}">${X.glyph(role,X.T[key])}${what}</span>`;
+      return `<tr title="${esc(tip)}"><td>${X.glyph(role,X.T[key],name)}${count ? X.fmtTotal(value) : 'N/A'}</td>`+
+        (col.root ? '' : `<td>${X.fmtPct(share)}</td>`)+
+        (hasCalls ? `<td>${count ? X.fmtInt(calls) : '–'}</td><td>${each}</td>` :
+          `<td>${X.fmtInt(count)} / ${X.fmtInt(units.length)}</td>`)+'</tr>';
     });
-    const tip = col.root ? 'Visible units and their total duration' : 'Total time and share of unit time where this phase was observed';
-    return `<div class="totals" title="${tip}"><span class="k">Total</span>${parts.join('')}</div>`;
+    return '<table class="totals"><thead><tr><th class="k" title="Total measured time">Time</th>'+
+      (col.root ? '' : `<th title="Share of all visible ${esc(X.UNIT)} time">Share</th>`)+
+      (hasCalls ? '<th title="Recorded calls">Calls</th><th title="Total attributed time divided by recorded calls">Time / call</th>' :
+        '<th title="Units with a measurement">Observed</th>')+
+      '</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
   }
 
-  // Summarize a typical count only when it represents a majority and
-  // no other count occurs in 5% of observations. Otherwise show the spread.
-  function runsOf(k, groups, col) {
+  function callsOf(k,groups,col) {
     const derived=X.layout.derivedTest(col.id);
     if (derived && groups.some(({units})=>derived(units)))
-      return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
-    const counts = new Map();
+      return '<p class="runs-line">Setup inferred time from child spans. Only recorded calls are counted.</p>';
     const calls=data.measuredColumns[k].count;
+    let repeated=0;
     for (const {units} of groups) for (const i of units) {
-      const n=calls[i];
-      if (n>0) counts.set(n,(counts.get(n)||0)+1);
+      if (!calls[i]) continue;
+      if (repeated && calls[i]!==repeated) return callsScatter(k,groups);
+      repeated=calls[i];
     }
-    const present = [...counts.values()].reduce((a, b) => a + b, 0);
-    if (!present) return '';
-    const label=col.merged ? 'Spans' : 'Runs';
-    const [n,m]=[...counts].reduce((best,row)=>row[1]>best[1] ? row : best);
-    if (m<=present*.5 || [...counts].some(([v,c])=>v!==n && c>=present*.05)) {
-      const chart=runsScatter(k,groups,label);
-      if (chart) return chart;
-    }
-    const units=n>1 && X.allInView().filter(i=>calls[i]===n);
-    const each = units ? ` · ${X.fmtUs(X.median(units.map(i=>X.partMs(i,k,true)/n)))} each` : '';
-    const how = m === present ? 'per observed unit' : `in ${X.fmtPct(m / present)} of observed units`;
-    return `<p class="runs-line"><b>${label}</b> ${X.fmtInt(n)} ${how}${each}</p>`;
+    return repeated>1 ? `<p class="runs-line">${X.fmtInt(repeated)} calls per observed unit</p>` : '';
   }
 
   const typeIcon = () => '<span class="definition-icon" title="Group">⊞</span>';
   let madeOpen = true;
 
-  function madeOf(id) {
-    const group = X.layout.isMerged(id), members = X.layout.members(id);
+  function madeOf(id,groups) {
+    const members=X.layout.members(id);
     const rows = members.map(member => {
-      const key = esc(member), label = esc(group ? X.layout.label(member) : X.layout.spanName(id));
+      const key = esc(member), label = esc(X.layout.label(member));
       const col={id:member,times:X.layout.msOf(member)};
-      const share=X.phaseStats.samples(col,X.allInView(),'share','mean').value;
-      const hidden = group && X.layout.isHidden(member);
-      const name = group
-        ? `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
-        : `<span class="input-label">${label}</span>`;
-      return `<div class="member${hidden ? ' member-hidden' : ''}">${group && X.layout.isMerged(member) ? typeIcon() : ''}${name}`
-        + `<span class="pct">${X.phaseStats.format(share,'share')}</span>`
-        + (group ? `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
-          + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button>` : '') + '</div>';
+      const shares=groups.map(({key,name,units})=>{
+        const {value}=X.phaseStats.samples(col,units,'share','total');
+        return `<span title="${esc(name)}" style="color:${X.T[key]}">${X.phaseStats.format(value,'share')}</span>`;
+      });
+      const hidden=X.layout.isHidden(member);
+      return `<div class="member${hidden ? ' member-hidden' : ''}">${X.layout.isMerged(member) ? typeIcon() : ''}`
+        + `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
+        + `<span class="pct">${shares.join('')}</span>`
+        + `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
+        + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button></div>`;
     });
-    return `<section class="made${group ? ' group' : ''}${madeOpen ? ' open' : ''}"><div class="made-head">`
-      + `<button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}" aria-controls="card-members">${X.icon('chevron-right',10)}<span class="section-title">Made of</span>${group ? `<span class="n">${members.length}</span>` : ''}</button>`
-      + `<span class="member-share" title="Mean share of ${esc(X.UNIT)} time">Share</span>`
-      + (group ? `<button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">${X.icon('plus',14)}</button>` : '')
+    return `<section class="made${madeOpen ? ' open' : ''}"><div class="made-head">`
+      + `<button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}" aria-controls="card-members">${X.icon('chevron-right',10)}<span class="section-title">Made of</span><span class="n">${members.length}</span></button>`
+      + `<span class="member-share" title="Share of all visible ${esc(X.UNIT)} time">Share</span>`
+      + `<button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">${X.icon('plus',14)}</button>`
       + `</div><div class="members" id="card-members">${rows.join('')}</div></section>`;
   }
 
@@ -17146,7 +17281,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return out.join('');
   }
 
-  function runsScatter(k, groups, label) {
+  function callsScatter(k, groups) {
     const T = X.T, W = 320, H = 140, L = 46, Rt = 8, Tp = 6, B = 28;
     const pts = [];
     let xmax = 1, ymin = Infinity, ymax = -Infinity;
@@ -17162,7 +17297,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (ymin===ymax) { ymin-=.5; ymax+=.5; }
     const x1 = Math.max(1, Math.ceil(xmax * 4) / 4);
     const Xp = (x) => L + x / x1 * (W - L - Rt), Yp = (y) => Tp + (ymax - y) / (ymax - ymin) * (H - Tp - B);
-    const out = [`<section class="card-chart"><p class="section-title">${label} against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label} against time for each ${esc(X.UNIT)} span">`,
+    const out = [`<section class="card-chart"><p class="section-title">Time by call count</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Time by call count for each ${esc(X.UNIT)} span">`,
       `<defs><clipPath id="sc"><rect x="${L}" y="${Tp}" width="${W - L - Rt}" height="${H - Tp - B}"/></clipPath></defs>`];
     const stride=Math.ceil((ymax-ymin)/6);
     for (let e = Math.ceil(ymin); e <= ymax; e+=stride) {
@@ -17171,9 +17306,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     for (let e = 0; e <= x1; e++) {
       out.push(`<path d="M${n1(Xp(e))} ${Tp}V${H - B}" stroke="${T.grid}"/>`);
-      out.push(X.txt(Xp(e), H - B + 13, X.fmtInt(10 ** e), { anchor: 'middle', fill: T.muted, size: 10.5, tabular: true }));
+      out.push(X.txt(Xp(e), H - B + 13, X.fmtInt(10 ** e), { anchor: e===x1 ? 'end' : 'middle', fill: T.muted, size: 10.5, tabular: true }));
     }
-    out.push(X.txt((L + W - Rt) / 2, H - 2, `${label.toLowerCase()} per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
+    out.push(X.txt((L + W - Rt) / 2, H - 2, `Calls per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
     out.push('<g clip-path="url(#sc)">');
     const labels = [];
     for (let e = -4; e <= 2; e++) {
@@ -17182,7 +17317,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       out.push(`<path d="M${n1(Xp(0))} ${n1(Yp(ya))}L${n1(Xp(x1))} ${n1(Yp(yb))}" stroke="${T.line}" stroke-dasharray="3 3"/>`);
       const xs = Math.max(0, ymin - ya), ys = ya + xs;
       if (xs > x1 - 0.8 || ys > ymax - 0.3) continue;
-      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${X.decade(c)} per ${label==='Spans' ? 'span' : 'run'}</text>`);
+      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${X.decade(c)} per call</text>`);
     }
     out.push(scatterMarks(pts,Xp,Yp,H));
     out.push('</g>', ...labels, '</svg></section>');
@@ -17213,21 +17348,24 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     return {queries, missing};
   }
+  // Selecting an Extra never filters either side of a comparison.
+  const selected=()=>S.sel!==null && X.data.units[S.sel] && S.side?.[X.data.units[S.sel].g]==='extra' ? null : S.sel;
   function align(left, right) {
-    const selectedKey = S.sel === null ? null : keys[S.sel];
+    const selection=selected();
+    const selectedKey = selection === null ? null : keys[selection];
     const groups = [], pairs = [];
     for (const q of new Set([...left.queries.keys(),...right.queries.keys()])) {
-      if (S.sel !== null && q !== selectedKey) continue;
+      if (selection !== null && q !== selectedKey) continue;
       const pair = [left.queries.get(q) || [],right.queries.get(q) || []];
       groups.push(pair);
       if (pair.every(units=>units.length)) pairs.push(pair);
     }
     // Without a query key a recording still contributes to its own side's average.
     for (const [side,data] of [left,right].entries()) for (const i of data.missing) {
-      if (S.sel!==null && S.sel!==i) continue;
+      if (selection!==null && selection!==i) continue;
       const pair=[[],[]];pair[side]=[i];groups.push(pair);
     }
-    const independent = !pairs.length && S.sel===null && groups.some(g=>g[0].length) && groups.some(g=>g[1].length);
+    const independent = !pairs.length && selection===null && groups.some(g=>g[0].length) && groups.some(g=>g[1].length);
     return {groups,pairs,independent};
   }
   function selection() {
@@ -17437,7 +17575,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     return pathCache={nodes,roots:[...tracks.values()]};
   }
-  X.comparison = {selection, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
+  X.comparison = {selection, selected, pathSteps, paths:()=>X.tasks.finish(pathSteps()),
     phase, basis, phaseTip, format, speed, byQuery, align, queryKey:i => keys[i]};
 })();
 </script>
@@ -17449,15 +17587,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   const {samples,format}=X.phaseStats;
   function groups() {
     const out=X.phaseStats.groups();
-    const match=S.sel===null ? null : X.comparison.queryKey(S.sel);
-    if (S.sel!==null) for (const group of out)
-      group.units=group.units.filter(i=>match===null ? i===S.sel : X.comparison.queryKey(i)===match);
-    const left=out.find(g=>g.key==='left');
-    let queries;
-    if (left) for (const group of out) if (group!==left) {
-      group.comparison=group.key==='right' ? X.comparison.selection() :
-        X.comparison.align(queries ||= X.comparison.byQuery(left.units),X.comparison.byQuery(group.units));
+    const selected=S.sel;
+    if (selected!==null) {
+      const match=X.comparison.queryKey(selected);
+      for (const group of out) {
+        if (group.role==='extra') group.units=group.units.filter(i=>i===selected);
+        else if (X.comparison.selected()!==null)
+          group.units=group.units.filter(i=>match===null ? i===selected : X.comparison.queryKey(i)===match);
+      }
     }
+    const right=out.find(g=>g.key==='right');
+    if (right && out.some(g=>g.key==='left')) right.comparison=X.comparison.selection();
     return out;
   }
   // Each shared query has one vote. For totals, sum the per-query mean times:
@@ -17516,7 +17656,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   }
   function* prepare(key,which) {
     if (cache?.key!==key) cache={key,columns:groups(),cells:new Map()};
-    const {columns,cells}=cache, left=columns.find(c=>c.key==='left');
+    const {columns,cells}=cache, left=columns.some(c=>c.comparison) && columns.find(c=>c.key==='left');
     const shown = X.columnsFor();
     const phases = which==='all' ? [shown[0], ...X.layout.displayColumns(true).cols] : shown;
     const children=new Map(),rows=[];
@@ -17529,7 +17669,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         for (const group of columns) {
           const observed=samples(col,group.units,S.mode,S.stat);
           values.set(group.key,{...observed,mark:continuity(id,group.units)});
-          if (left && group!==left) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
+          if (group.comparison) values.set('ratio:'+group.key,yield* ratioOf(col,group.comparison));
         }
         cells.set(id,values);
       }
@@ -17577,10 +17717,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       Math.ceil(X.textWidth(r.col.label,12.5,500))+r.depth*16+42)),narrow ? 180 : 196);
     const widths=[Math.min(nameWidth,Math.max(148,Math.round(region.clientWidth*.44)))];
     const folds = `<span class="tl-folds" role="group" aria-label="Fold phases">${X.foldButtons()}</span>`;
-    function header(key, name, title, cls, reference=false) {
+    function header(key, name, title, cls, group) {
       const dir = order?.key === key ? order.dir : 0;
       const icon = X.icon(dir > 0 ? 'chevron-up' : 'chevron-down',12);
-      const marker = reference ? X.glyph('left',X.T.left,'Reference for speedup') : '';
+      const marker = group ? X.glyph(group.role,X.T[key],group===left ? 'Reference for speedup' : '') : '';
       return `<th scope="col"${key.startsWith('ratio:') ? ' data-resize-with-previous' : ''} class="${cls}" aria-sort="${dir < 0 ? 'descending' : dir > 0 ? 'ascending' : 'none'}">`
         + `<button type="button" data-sort="${X.esc(key)}" aria-label="${X.esc(title)}" title="${X.esc(title)}">${marker}<span>${X.esc(name)}</span>${icon}</button>`
         + `${key==='phase' ? folds : ''}</th>`;
@@ -17589,9 +17729,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     for (const group of columns) {
       const label=Math.ceil(X.textWidth(group.name,12,500));
       widths.push(narrow ? Math.max(92,Math.min(label+48,144)) : Math.max(120,label+78));
-      if (left && group!==left) widths.push(92);
-      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group===left));
-      if (left && group !== left) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
+      if (group.comparison) widths.push(92);
+      headers.push(header(group.key,group.name,`Sort by ${S.stat} ${S.mode!=='ms'?'share':'time'} for ${group.name}${group===left ? ' (reference for speedup)' : ''}`,'num phase-group',group));
+      if (group.comparison) headers.push(header('ratio:'+group.key,'Speedup',`Speedup from ${left.name} to ${group.name}`,'num phase-ratio'));
     }
     function visit(parent) {
       for (const {col,id,depth,cells} of sortRows(children.get(parent) || [])) {
@@ -17604,7 +17744,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         for (const group of columns) {
           const {value,count,mark} = cells.get(group.key);
           tds.push(`<td class="num phase-group" title="${count} observations"><span class="phase-value">${format(value,S.mode)}${mark}</span></td>`);
-          if (left && group !== left) {
+          if (group.comparison) {
             const ratio = cells.get('ratio:'+group.key);
             const method = S.stat==='median' ? 'median of query medians' : 'mean of query means';
             tds.push(`<td class="num phase-ratio" title="Left / ${X.esc(group.name)} time · ${method} · ${X.comparison.basis(ratio)}">${X.comparison.speed(ratio)}</td>`);
@@ -17650,9 +17790,18 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 (function () {
   'use strict';
   const X = window.TX, config = X.meta.report;
-  const roles = {left:'Left fill', right:'Right fill', leftOutlines:'Left outline',
-    rightOutlines:'Right outline', marker:'Dots', off:'Disabled'};
-  const fields = {left:'left', right:'right', leftOutlines:'leftOutlines', rightOutlines:'rightOutlines', marker:'markers'};
+  const roles = {left:'Left', right:'Right', extra:'Extra', off:'Off'};
+  const fields = ['left','right','extra'];
+  // Normalize both embedded reports and browser presets at the boundary.
+  function migrate(view) {
+    if (!view || typeof view!=='object') return view;
+    const {leftOutlines,rightOutlines,markers,...result}=view;
+    for (const list of [leftOutlines,rightOutlines,markers]) if (list!==undefined) {
+      if (!Array.isArray(list) || !Array.isArray(result.extra ?? [])) return null;
+      result.extra=[...(result.extra || []),...list];
+    }
+    return result;
+  }
   // Use recording order everywhere a dataset has its own input. Derived
   // groups retain their stable size order, including for default roles.
   const inputs=config?.inputs || X.RUNS;
@@ -17664,22 +17813,22 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     JSON.stringify([location.pathname, X.UNIT, [...known].sort()]));
   let views = [], selected = null, menuUI, matchId = null;
   const selector = X.$('comparison-presets');
-  const sameRoles = (a, b) => Object.values(fields).every(key => {
+  const sameRoles = (a, b) => fields.every(key => {
       const first = new Set(a[key] || []), second = b[key] || [];
       return first.size === second.length && second.every(id => first.has(id));
     });
   function current() {
     const view = {flameMode:X.S.compareFlame ? 'compare' : 'merged'};
     for (const group of groups) {
-      const field = fields[X.S.side[group.id]];
-      if (field) (view[field] ||= []).push(group.id);
+      const field = X.S.side[group.id];
+      if (field!=='off') (view[field] ||= []).push(group.id);
     }
     return view;
   }
   function apply(view) {
     for (const group of groups) X.S.side[group.id] = 'off';
-    for (const [role, field] of Object.entries(fields))
-      for (const id of view[field] || []) if (known.has(id)) X.S.side[id] = role;
+    for (const role of fields)
+      for (const id of view[role] || []) if (known.has(id)) X.S.side[id] = role;
     X.S.compareFlame = view.flameMode === 'compare' ||
       (view.flameMode === undefined && X.S.tab === 'profile' && X.S.prof === 'compare' && !!view.left?.length && !!view.right?.length);
   }
@@ -17691,6 +17840,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (render) changed();
   }
   function setRole(id,role) {
+    if (!known.has(id) || !Object.hasOwn(roles,role)) throw Error('Unknown dataset or role');
     X.S.side[id]=role;
     const sides=Object.values(X.S.side);
     if (!sides.includes('left') || !sides.includes('right')) X.S.compareFlame=false;
@@ -17708,7 +17858,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function valid(view) {
     if (!view || typeof view.id !== 'string' || !view.id || typeof view.name !== 'string' || !view.name.trim()) return false;
     const members = [];
-    for (const field of Object.values(fields)) {
+    for (const field of fields) {
       if (view[field] !== undefined && !Array.isArray(view[field])) return false;
       for (const id of view[field] || []) members.push(id);
     }
@@ -17720,8 +17870,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     return {views, selected, current:current()};
   }
   function persist() {
-    try { localStorage.setItem(libraryKey, JSON.stringify(exportState())); }
-    catch (_) { X.toast('Browser storage is unavailable. Download the page to keep the presets.'); }
+    X.storeLocal(libraryKey,exportState());
   }
   let prefix='';
   function shortName(id) {
@@ -17760,14 +17909,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function init() {
     let saved = X.meta.datasetPresets;
     try { saved = JSON.parse(localStorage.getItem(libraryKey)) || saved; } catch (_) {}
-    if (saved && Array.isArray(saved.views) && saved.views.every(valid) &&
+    if (Array.isArray(saved?.views)) saved={...saved,views:saved.views.map(migrate),current:migrate(saved.current)};
+    if (saved?.current && Array.isArray(saved.views) && saved.views.every(valid) &&
         new Set(saved.views.map(v => v.id)).size === saved.views.length &&
         valid({...saved.current, id:'current', name:'Current'})) {
       views = structuredClone(saved.views);
       selected = views.some(v => v.id === saved.selected) ? saved.selected : null;
       apply(saved.current);
     } else {
-      views = structuredClone(config?.views || []);
+      views = structuredClone(config?.views || []).map(migrate);
       if (views.length) select(views[0].id, false);
     }
     menuUI=X.presetMenu({
@@ -17814,9 +17964,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     const svg = (inner) => `<svg width="12" height="12" viewBox="0 0 12 12"${title ? ' role="img"' : ' aria-hidden="true"'}>${t}${inner}</svg>`;
     if (kind === 'left') return svg(`<path d="M6 1.5A4.5 4.5 0 0 0 6 10.5Z" fill="${color}"/><path d="M6 1.5A4.5 4.5 0 0 1 6 10.5" fill="none" stroke="${color}" stroke-opacity="0.35"/>`);
     if (kind === 'right') return svg(`<path d="M6 1.5A4.5 4.5 0 0 1 6 10.5Z" fill="${color}"/><path d="M6 1.5A4.5 4.5 0 0 0 6 10.5" fill="none" stroke="${color}" stroke-opacity="0.35"/>`);
-    if (kind === 'leftOutlines' || kind === 'rightOutlines') return svg(`<path d="M6 1.5A4.5 4.5 0 0 ${kind === 'leftOutlines' ? 0 : 1} 6 10.5" fill="none" stroke="${color}" stroke-width="1.6"/>`);
     if (kind === 'off') return svg(`<circle cx="6" cy="6" r="4" fill="none" stroke="${color}" stroke-width="1.2" stroke-dasharray="1.5 1.5"/>`);
-    return svg(`<path d="M6 1.6L10.4 6L6 10.4L1.6 6Z" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`);
+    return svg(`<path d="M6 .8L11.2 6 6 11.2 .8 6Z" fill="${color}"/>`);
   };
 
   const rows=[];
@@ -17846,23 +17995,35 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   function render() {
     const {counts}=X.unitsInView(true), active=[];
     const comparing=S.tab==='profile' && S.prof==='compare';
-    $('dataset-scope').hidden=!comparing || !rows.some(r=>!['left','right','off'].includes(S.side[r.id]));
+    const merged=!comparing && (S.tab==='profile' || S.view==='spans');
+    const extra=merged && S.sel!==null && S.side[X.data.units[S.sel].g]==='extra' ? X.data.units[S.sel].g : null;
+    const scoped=merged && X.profileScope().units!==X.allInView();
+    const scope=$('dataset-scope');
+    scope.hidden=!(comparing || scoped) || !rows.some(r=>S.side[r.id]==='extra');
+    scope.textContent=comparing ? 'Only Left and Right are compared.' : extra!==null ?
+      'Showing the selected Extra.' : 'Extras are separate. Select a dot to inspect its calls.';
     if (timeline!==S.timeline) {
       timeline=S.timeline;
       for (const r of rows) r.titles=r.runs.map(X.runTitle).join('\n');
     }
+    const showing=rows.filter(r=>S.side[r.id]!=='off').map(r=>X.report.shortName(r.id));
+    const tail=showing[0]?.match(/ · [^·]+$/)?.[0];
+    const common=tail && showing.length>1 && showing.every(n=>n.length>tail.length && n.endsWith(tail));
     for (const {id,name,row,total,titles} of rows) {
       const role=S.side[id], count=X.fmtInt(counts.get(id) || 0);
-      const excluded=comparing && !['left','right','off'].includes(role);
-      const color=role==='off' ? X.T.faint : X.T[X.violinDisplay.colorKey(id)];
-      row.title=name+' · '+X.report.roles[role]+(excluded ? ' · Excluded from comparison' : '')+'\n'+titles;
+      const excluded=extra!==null ? id!==extra && role!=='off' : (comparing || scoped) && role==='extra';
+      const color=role==='off' ? X.T.faint : X.T[X.sideKey(id)];
+      row.title=name+' · '+X.report.roles[role]+(excluded ? ' · Excluded from this aggregate' : '')+'\n'+titles;
       row.classList.toggle('compare-excluded',excluded);
       const input=row.querySelector(`input[value="${role}"]`);
       if (!input.checked) input.checked=true;
       row.style.setProperty('--role-color',color);
       if (total.textContent!==count) total.textContent=count;
-      if (role!=='off') active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
-        X.glyph(role,color)+'<span>'+esc(X.report.shortName(id))+'</span><span class="n">'+count+'</span></span>');
+      if (role==='off') continue;
+      const n=X.report.shortName(id);
+      const short=common ? esc(n.slice(0,-tail.length))+'<span class="repeated">'+esc(tail)+'</span>' : esc(n);
+      active.push('<span class="active-dataset'+(excluded?' compare-excluded':'')+'" title="'+esc(row.title)+'">'+
+        X.glyph(role,color)+'<span>'+short+'</span><span class="n">'+count+'</span></span>');
     }
     const limit=innerWidth<420 ? 2 : innerWidth<=620 ? 3 : 5;
     const summary=active.length>limit ? active.slice(0,limit-1).join('')+
@@ -19056,7 +19217,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
   // Measure only on opening or resizing. Keep the trigger and the covered
   // controls in their flex line, with no tab stops behind the editor.
-  const slots=[...controls.querySelectorAll('.row > *, #comparison-presets, .chips > *')];
+  const slots=[...controls.querySelectorAll('.row > *, .dataset-slot, .chips > *')];
   const resize=new ResizeObserver(place);
   function place() {
     if (box.hidden) return;
@@ -19333,7 +19494,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],
-    ['Paste','Select a unit by trace ID or fingerprint'],
+    ['Paste','Select a unit by label, trace ID or fingerprint. Paste again for the next match.'],
     [key('Esc'),'Close the current panel or clear a selection'],
     [key('?'),'Open or close this guide'],
   ];
@@ -19706,8 +19867,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   X.setFactor = (id, f) => X.layout.setFactor(id,f);
 
   // ---------------------------------------------------------------------------------------------------------
-  // Finding a compilation by pasting its trace id or fingerprint, a short message, and the keyboard sheet.
-
   X.toast = (text) => {
     const t = $('toast');
     t.textContent = text;
@@ -19716,15 +19875,33 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     t.timer = setTimeout(() => { t.hidden = true; }, 2600);
   };
 
-  // A trace id or a query fingerprint pasted anywhere outside a field selects its compilation.
+  // IDs and labels can repeat across recordings. Search the visible units
+  // first and let successive pastes visit ties in recording order.
   function pasted(text) {
+    if (X.layout.ready && /^\s*\{\s*"format"\s*:\s*"violinoscope-layout"/.test(text)) {
+      X.layouts.importText(text).catch(error=>X.toast('Couldn’t import layout. '+error.message));
+      return true;
+    }
     const q = text.trim().toLowerCase();
-    if (q.length < 6 || /\s/.test(q)) return false;
-    const i = data.units.findIndex((u) => (u.t && u.t.toLowerCase() === q) || (u.fp && u.fp.toLowerCase().startsWith(q)));
-    if (i < 0) { X.toast(`No ${X.UNIT} span has that trace id or fingerprint`); return true; }
-    const u = data.units[i];
-    if (!X.unitVisible(u)) { X.toast(`${u.l} is left out by the filters`); return true; }
+    if (!q) return false;
+    const matches=[];
+    let best=0, hidden;
+    for (let i=0;i<data.units.length;i++) {
+      const u=data.units[i];
+      const rank=u.t?.toLowerCase()===q ? 3 : u.l.toLowerCase()===q ? 2 :
+        q.length>=6 && u.fp?.toLowerCase().startsWith(q) ? 1 : 0;
+      if (!rank || rank<best) continue;
+      if (!X.unitVisible(u)) { hidden=u; continue; }
+      if (rank>best) { best=rank;matches.length=0; }
+      matches.push(i);
+    }
+    if (!matches.length) {
+      X.toast(hidden ? `${hidden.l} is left out by the filters` : `No matching ${X.UNIT} label, trace ID or fingerprint`);
+      return true;
+    }
+    const at=(matches.indexOf(S.sel)+1)%matches.length, i=matches[at];
     X.select(i);
+    if (matches.length>1) X.toast(`${X.groupName(data.units[i].g)} · ${at+1} of ${matches.length} · Paste again for the next match`);
     return true;
   }
 
@@ -19769,8 +19946,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         e.preventDefault();
         chartOptions.open=true;
         const items=[...chartOptions.querySelectorAll('[role=group]:not([hidden]) button')];
-        const i=items.indexOf(e.target), columns=e.target.dataset.violinMode ? 2 : 1;
-        const step={ArrowDown:columns,ArrowUp:-columns,ArrowLeft:-1,ArrowRight:1}[e.key];
+        const i=items.indexOf(e.target);
+        const step=e.key==='ArrowDown' || e.key==='ArrowRight' ? 1 : -1;
         const next=i<0 ? items.find(b=>b.getAttribute('aria-pressed')==='true') : items[(i+step+items.length)%items.length];
         next?.focus();
       }
@@ -19866,7 +20043,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog:modal')) return;
-      if (e.target.closest && e.target.closest('input, textarea')) return;
+      if (e.target.isContentEditable || e.target.closest?.('input, textarea')) return;
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {

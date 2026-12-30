@@ -18,14 +18,41 @@
     if (!labelInk.has(fill)) labelInk.set(fill,X.inkOn(fill));
     return labelInk.get(fill);
   }
-  // A label can cross two fills with very different luminance.
-  function barText(ctx,text,x,y,base) {
-    ctx.strokeStyle=base;
-    ctx.lineWidth=2;
-    ctx.lineJoin='round';
-    ctx.strokeText(text,x,y);
-    ctx.fillStyle=ink(base);
-    ctx.fillText(text,x,y);
+  // Paint text once, changing ink exactly at a background boundary. Most
+  // labels need one color, even when several phases run beneath them.
+  function labelPaint(ctx,left,right) {
+    if (right-left<=26) return null;
+    let last,gradient;
+    return {
+      band(x,color) {
+        const next=ink(color);
+        if (next===last || x>=right) return;
+        if (last && x>left) {
+          gradient ||= ctx.createLinearGradient(left,0,right,0);
+          const edge=(x-left)/(right-left);
+          gradient.addColorStop(edge,last);
+          gradient.addColorStop(edge,next);
+        }
+        last=next;
+      },
+      draw(text,x,y,fallback) {
+        ctx.fillStyle=gradient || last || ink(fallback);
+        ctx.fillText(text,x,y);
+      }
+    };
+  }
+  // Stroke inside the painted rectangle, including a clipped end. A
+  // narrow selection occupies exactly its visible pixels.
+  function outline(ctx,left,right,y,h,color,width=1.5) {
+    if (right<=left || h<=0) return;
+    if (right-left<=width || h<=width) {
+      ctx.fillStyle=color;
+      ctx.fillRect(left,y,right-left,h);
+    } else {
+      ctx.strokeStyle=color;
+      ctx.lineWidth=width;
+      ctx.strokeRect(left+width/2,y+width/2,right-left-width,h-width);
+    }
   }
 
   function axisLine(ctx,xL,xR,top,T) {
@@ -168,24 +195,29 @@
         const hollow = node.async && bw >= 4, fill = hollow ? shade(T,color) : color;
         ctx.globalAlpha = dimmed(node,style) ? 0.3 : 1;
         edges.add(depth,x0,x1,y,rowHeight-1);
+        const left=Math.max(xL,edges.css(x0)), right=Math.min(xR,edges.css(Math.max(x0+1,x1)));
+        if (right<=left) {ctx.globalAlpha=1;continue;}
+        const text=strip ? labelPaint(ctx,left,right) : null;
         if (strip) {
           const start=Math.max(rc.x0,d0), end=Math.min(rc.x1,d1);
           visitStrip(strip,start,end,(a,b,part)=>{
             const tint=T.cols[part] ?? T.unowned;
-            ctx.fillStyle=hollow ? shade(T,tint) : tint;
+            const paint=hollow ? shade(T,tint) : tint;
+            ctx.fillStyle=paint;
             const left=edges.snap(X_(a)), right=edges.snap(X_(b));
-            if (right>left) ctx.fillRect(left,y,right-left,rowHeight-1);
+            if (right>left) {
+              text?.band(left,paint);
+              ctx.fillRect(left,y,right-left,rowHeight-1);
+            }
             else if (x1===x0) ctx.fillRect(left,y,1/edges.density,rowHeight-1);
           });
         } else {
           ctx.fillStyle = fill;
-          ctx.fillRect(edges.css(x0),y,Math.max(1,x1-x0)/edges.density,rowHeight-1);
+          ctx.fillRect(left,y,right-left,rowHeight-1);
         }
-        if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), rowHeight - 2.2); }
-        if ((rc===style.found || node.name===style.selected) && bw>=3) {
-          ctx.strokeStyle=T.ink; ctx.lineWidth=1.5;
-          ctx.strokeRect(sx+.75,y+.75,bw-1.5,rowHeight-2.5);
-        }
+        if (hollow) outline(ctx,left,right,y,rowHeight-1,color,1.2);
+        if ((rc===style.found || node.name===style.selected) && bw>=3)
+          outline(ctx,left,right,y,rowHeight-1,T.ink);
         // The top bar is all the compilations merged, or the selected one: named as by time. A track's top bar too narrow
         // for its name has it after the bar.
         const label=style.label ? style.label(node) : node.name;
@@ -195,7 +227,7 @@
           ctx.fillText(label, Math.max(ex, xL) + 6, y + rowHeight / 2);
         } else if (bw > 26) {
           const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-          if (t && strip) barText(ctx,t,tx,y+rowHeight/2,fill);
+          if (t && text) text.draw(t,tx,y+rowHeight/2,fill);
           else if (t) { ctx.fillStyle=ink(fill); ctx.fillText(t,tx,y+rowHeight/2); }
         }
         ctx.globalAlpha = 1;
@@ -205,5 +237,5 @@
     edges.draw(T.bg);
   }
 
-  X.flamePaint={rows,phaseColor,frameEdges,mini,axisLine,durationTicks,barText,shade,rowHeight:ROWH,axisHeight:AXIS};
+  X.flamePaint={rows,phaseColor,frameEdges,mini,axisLine,durationTicks,labelPaint,outline,shade,rowHeight:ROWH,axisHeight:AXIS};
 })();

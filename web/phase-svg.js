@@ -61,52 +61,24 @@
       const starts = hue && hue !== data.columns[X.parentIdx[col.base]]?.family;
       const x = xOf(c)-colW/2+2, w = ((starts ? ends[c] : c)-c+1)*colW-4;
       const box = [x,V.y0-8,w,TR.y0+labelY-V.y0+8,6];
-      if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".075"/>`);
+      if (starts) u.push(`<rect data-phase-band="${esc(col.id)}" x="${n1(x)}" y="${n1(box[1])}" width="${n1(w)}" height="${n1(box[3])}" rx="6" fill="${T.cols[col.base]}" fill-opacity=".105"/>`);
       return [x,box[1],colW-4,box[3],box[4]];
     });
     for (const t of ticks) {
       const y = yOfU(sc.fwd(t.v));
       if (t.v !== 0 && y >= V.y0 - 1 && y <= V.y1 + 1) u.push(`<path d="M${AX} ${n1(y)}H${n1(END)}" stroke="${T.grid}"/>`);
     }
-    // A half's outline, and its area: the area closes along the middle, where the halves meet by colour alone.
-    const outline = (c, h) => {
-      const g = h.density;
-      let d = '';
-      for (const i of R.outlineSamples(g.grid,[g.dens],half)) d += `${i ? 'L' : 'M'}${n1(xOf(c) + h.side * g.dens[i] * half)} ${n1(yOfU(g.grid[i]))}`;
-      return d;
-    };
-    const area = (c, h, path) => {
-      const g = h.density;
-      return `M${n1(xOf(c))} ${n1(yOfU(g.grid[0]))}${path.replace('M', 'L')}L${n1(xOf(c))} ${n1(yOfU(g.grid[g.grid.length - 1]))}Z`;
-    };
-    u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0 - 6)}" width="${n1(END - AX)}" height="${n1(vH + 6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
-    const curves=[];
-    let previewTicks='';
-    for (let c = 0; c < n; c++) {
-      const shapes=[];
-      function curve(h, color, dashed, name, fill=false) {
-        if (!h || !Number.isFinite(h.median) || bare(c)) return;
-        // Constant values and small samples have no density. Draw their median tick.
-        const y = n1(yOfU(sc.fwd(h.median)));
-        const path = h.density ? outline(c,h) : `M${n1(xOf(c))} ${y}h${n1(h.side * half * 0.8)}`;
-        if (fill && h.density) shapes.push(`<path d="${area(c,h,path)}" fill="${color}" fill-opacity="0.12"/>`);
-        shapes.push(`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.4" ${dashed ? 'stroke-dasharray="3 3"' : ''}><title>${esc(name)}</title></path>`);
-      }
-      if (p.display && !bare(c)) {
-        const preview=X.violinDisplay.draw(chart,c);
-        shapes.push(preview.shapes);
-        previewTicks+=preview.ticks;
-      } else for (const side of ['left', 'right']) {
-        const measured = p.model.cols[c].halves[side], projected = p.simulated?.cols[c].halves[side];
-        curve(measured,T[side],false,X.sideNames(side),true);
-        curve(projected,T[side],true,'What-if · '+X.sideNames(side));
-      }
-      for (const series of p.outlines) {
-        const color = T[X.sideKey(series.id)], name = X.groupName(series.id);
-        curve(series.columns[c].measured,color,false,name);
-        curve(series.columns[c].simulated,color,true,'What-if · '+name);
-      }
-      curves.push(shapes.join(''));
+    if (p.display.dividers) {
+      let d='';
+      for (let c=1;c<n;c++) d+='M'+n1((xOf(c-1)+xOf(c))/2)+' '+n1(V.y0)+'V'+n1(V.y1);
+      if (d) u.push(`<path class="phase-dividers" d="${d}" stroke="${T.grid}"/>`);
+    }
+    u.push(`<defs><clipPath id="vclip"><rect x="${AX}" y="${n1(V.y0-6)}" width="${n1(END-AX)}" height="${n1(vH+6)}"/></clipPath></defs><g clip-path="url(#vclip)">`);
+    const curves=[],medians=[];
+    for (let c=0;c<n;c++) {
+      const violin=bare(c) ? null : X.violinDisplay.draw(chart,c);
+      curves.push(violin?.shapes || '');
+      medians.push(violin?.ticks || '');
     }
     u.push('</g>');
 
@@ -146,20 +118,9 @@
         `<g transform="translate(${c.w-13} -5.5)" style="color:${T.muted}">${X.icon('chevron-down',11)}</g></g>`);
     }
     o.push(`<path d="M${AX} ${n1(V.y1)}H${n1(END)}" stroke="${T.line}"/>`);
-    let med = '';
-    if (!p.display) for (let c = 0; c < n; c++) {
-      for (const hk of ['left', 'right']) {
-        const h = p.model.cols[c].halves[hk];
-        if (!Number.isFinite(h.median) || bare(c)) continue;
-        const y = clamp(yOfU(sc.fwd(h.median)), V.y0, V.y1);
-        med += `M${n1(xOf(c))} ${n1(y)}H${n1(xOf(c) + h.side * half * 0.92)}`;
-      }
-    }
-    o.push(`<path d="${med}" stroke="${T.ink}" stroke-width="1.8" stroke-linecap="round"/>`);
-    if (previewTicks) o.push('<g clip-path="url(#vclip)">'+previewTicks+'</g>');
-    const details=Array(n).fill('');
+    const details=medians.map(ticks=>ticks ? '<g clip-path="url(#vclip)">'+ticks+'</g>' : '');
     for (let c = 0; c < n; c++) {
-      const rows=p.display?.cols[c].stats || p.model.cols[c].series.slice(0,2);
+      const rows=p.model.cols[c].series;
       rows.forEach((h,j)=>{
         if (!h.units.length) return;
         const summaries = h.summaries ??= new Map([['median',{value:h.median,count:h.count}]]);
@@ -168,7 +129,7 @@
         const label = X.phaseStats.format(value,S.mode);
         const room = colW-3, width = X.textWidth(label,11.5,500);
         const fit = width > room ? ` textLength="${n1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
-        details[c]+=`<g><title>${esc(h.name || X.sideNames(h.key))} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
+        details[c]+=`<g><title>${esc(p.display.series[j].name)} · ${count} / ${h.units.length} observations · ${S.stat}</title>`+txt(xOf(c), MD.y0 + 12 + j * 14, label, { anchor: 'middle', base: 'central', fill: T[h.key], size: 11.5, weight: 500, tabular: true, extra: fit })+'</g>';
       });
     }
     let lines = '';

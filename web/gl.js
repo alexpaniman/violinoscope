@@ -1,5 +1,5 @@
-// Dots on the GPU: each point has a position to glide from and one to glide to, a colour and a size; a negative
-// size draws a hollow diamond, for a group of a single compilation. Drawn at the screen's pixel density, so they stay sharp at any zoom. Falls back to a 2D canvas.
+// All dots share one screen-space diameter. Send just the positions
+// and colors per point, also used by the tiled canvas fallback.
 (function () {
   'use strict';
   const X = window.TX;
@@ -8,21 +8,16 @@
     attribute vec2 a_from;
     attribute vec2 a_to;
     attribute vec4 a_color;
-    attribute float a_size;
     uniform vec2 u_res;
     uniform vec2 u_off;
     uniform float u_t;
-    uniform float u_dpr;
+    uniform float u_diameter;
     varying vec4 v_color;
     varying float v_px;
-    varying float v_ring;
-    varying float v_ringw;
     void main() {
       vec2 p = mix(a_from, a_to, u_t) - u_off;
-      v_ringw = 1.6 * u_dpr;
       gl_Position = vec4(p.x / u_res.x * 2.0 - 1.0, 1.0 - p.y / u_res.y * 2.0, 0.0, 1.0);
-      v_ring = a_size < 0.0 ? 1.0 : 0.0;
-      v_px = abs(a_size) * u_dpr + 1.0;
+      v_px = u_diameter + 1.0;
       gl_PointSize = v_px;
       v_color = a_color;
     }`;
@@ -30,20 +25,10 @@
     precision mediump float;
     varying vec4 v_color;
     varying float v_px;
-    varying float v_ring;
-    varying float v_ringw;
     void main() {
       vec2 q = abs(gl_PointCoord - 0.5) * v_px;
       float r = v_px * 0.5 - 0.5;
-      float a;
-      if (v_ring > 0.5) {
-        // How far inside the diamond's edge, square to it.
-        float e = (r - q.x - q.y) * 0.7071;
-        a = clamp(e + 0.5, 0.0, 1.0) * clamp(v_ringw - e + 0.5, 0.0, 1.0);
-      } else {
-        a = clamp(r - length(q) + 0.5, 0.0, 1.0);
-      }
-      a *= v_color.a;
+      float a = clamp(r - length(q) + 0.5, 0.0, 1.0) * v_color.a;
       if (a <= 0.003) discard;
       gl_FragColor = vec4(v_color.rgb * a, a);
     }`;
@@ -58,7 +43,7 @@
 
   // Match the shader's coverage and source-over blending. The horizontal
   // bounds of each column skip whole runs of points outside this tile.
-  function* tile(ctx,state,colors,sizes,left,top,w,h) {
+  function* tile(ctx,state,colors,diameter,left,top,w,h) {
     const {view:v,to}=state, scale=v.s, dotScale=scale*(v.mark || 1);
     const image=ctx.createImageData(w,h), data=image.data;
     const clamp=a=>Math.min(1,Math.max(0,a));
@@ -86,7 +71,7 @@
         const k=4*i;
         if (!colors[k+3]) continue;
         const x=to[2*i]*scale-left-.5, y=to[2*i+1]*scale-top-.5;
-        const r=Math.abs(sizes[i])*dotScale/2, R=r+.5;
+        const r=diameter*dotScale/2, R=r+.5;
         if (x+R<0 || y+R<0 || x-R>=w || y-R>=h) continue;
         const x0=Math.max(0,Math.ceil(x-R)), x1=Math.min(w-1,Math.floor(x+R));
         const y0=Math.max(0,Math.ceil(y-R)), y1=Math.min(h-1,Math.floor(y+R));
@@ -94,11 +79,7 @@
           const dy=py-y;
           for (let px=x0; px<=x1; px++) {
             const dx=px-x;
-            let coverage;
-            if (sizes[i]<0) {
-              const edge=(r-Math.abs(dx)-Math.abs(dy))*Math.SQRT1_2;
-              coverage=clamp(edge+.5)*clamp(1.6*dotScale-edge+.5);
-            } else coverage=clamp(R-Math.sqrt(dx*dx+dy*dy));
+            const coverage=clamp(R-Math.sqrt(dx*dx+dy*dy));
             const alpha=colors[k+3]*coverage;
             if (alpha<=.765) continue;
             const j=4*(py*w+px), behind=data[j+3]*(1-alpha/255), sum=alpha+behind;
@@ -118,7 +99,7 @@
   // tiles. Keep at most 32 MiB for one cloud at one scale, independently
   // of the size of the full chart. Clip to the actual plot at the edges.
   const TILE=512;
-  function* raster(ctx,state,colors,sizes) {
+  function* raster(ctx,state,colors,diameter) {
     const {view:v,clip}=state, s=v.s;
     const x0=Math.round(v.x*s), y0=Math.round(v.y*s);
     const x1=Math.floor(clip.x*s), x2=Math.ceil((clip.x+clip.w)*s);
@@ -134,7 +115,7 @@
       let image=images.get(key);
       if (image) images.delete(key);
       else {
-        image=yield* tile(ctx,state,colors,sizes,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
+        image=yield* tile(ctx,state,colors,diameter,x,y,Math.min(x2-x,TILE),Math.min(y2-y,TILE));
         if (!image) return;
         yield;
         if (state.view!==v || state.cache?.images!==images) return;
@@ -148,7 +129,7 @@
   X.Points = function (canvas) {
     const state = { n: 0, from: null, to: null, t: 1, view: { x: 0, y: 0, w: 1, h: 1, s: 1 }, clip: null, anim: 0 };
     let triedGPU=false;
-    let gl, ctx, prog, loc, bufFrom, bufTo, bufColor, bufSize, colors, sizes;
+    let gl, ctx, prog, loc, bufFrom, bufTo, bufColor, colors, diameter;
     function replaceCanvas() {
       // A canvas keeps the first context type it gave out.
       const copy=canvas.cloneNode(false);
@@ -180,11 +161,11 @@
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
         loc = {
           from: gl.getAttribLocation(prog, 'a_from'), to: gl.getAttribLocation(prog, 'a_to'),
-          color: gl.getAttribLocation(prog, 'a_color'), size: gl.getAttribLocation(prog, 'a_size'),
+          color: gl.getAttribLocation(prog, 'a_color'),
           res: gl.getUniformLocation(prog, 'u_res'), off: gl.getUniformLocation(prog, 'u_off'), t: gl.getUniformLocation(prog, 'u_t'),
-          dpr: gl.getUniformLocation(prog, 'u_dpr'),
+          diameter: gl.getUniformLocation(prog, 'u_diameter'),
         };
-        bufFrom = gl.createBuffer(); bufTo = gl.createBuffer(); bufColor = gl.createBuffer(); bufSize = gl.createBuffer();
+        bufFrom = gl.createBuffer(); bufTo = gl.createBuffer(); bufColor = gl.createBuffer();
         canvas.addEventListener('webglcontextlost',()=>{
           cancelAnimationFrame(state.anim);
           fallback(); state.t=1; draw();
@@ -217,11 +198,10 @@
         attrib(state.from===state.to ? bufTo : bufFrom, loc.from, 2, gl.FLOAT, false);
         attrib(bufTo, loc.to, 2, gl.FLOAT, false);
         attrib(bufColor, loc.color, 4, gl.UNSIGNED_BYTE, true);
-        attrib(bufSize, loc.size, 1, gl.FLOAT, false);
         gl.uniform2f(loc.res, v.w, v.h);
         gl.uniform2f(loc.off, v.x, v.y);
         gl.uniform1f(loc.t, state.t);
-        gl.uniform1f(loc.dpr, dpr * (v.mark || 1));
+        gl.uniform1f(loc.diameter, diameter * dpr * (v.mark || 1));
         gl.drawArrays(gl.POINTS, 0, n);
         return;
       }
@@ -230,7 +210,7 @@
       ctx.clearRect(v.x, v.y, v.w, v.h);
       if (!n) return;
       if (n>=16384 && state.t===1 && clip && dpr*(v.mark || 1)<=3) {
-        const steps=raster(ctx,state,colors,sizes);
+        const steps=raster(ctx,state,colors,diameter);
         if (staged) return steps;
         X.tasks.finish(steps);
         return;
@@ -241,7 +221,7 @@
       let previous = -1, alpha = -1;
       for (let i = 0; i < n; i++) {
         const x = f[2 * i] + (to[2 * i] - f[2 * i]) * t, y = f[2 * i + 1] + (to[2 * i + 1] - f[2 * i + 1]) * t;
-        const s=sizes[i], r=Math.abs(s)*(v.mark || 1)/2, k=4*i;
+        const r=diameter*(v.mark || 1)/2, k=4*i;
         if (!colors[k+3] || x+r<v.x || x-r>v.x+v.w || y+r<v.y || y-r>v.y+v.h) continue;
         if (alpha!==colors[k+3]) { alpha=colors[k+3]; ctx.globalAlpha=alpha/255; }
         const rgb=(colors[k]<<16) | (colors[k+1]<<8) | colors[k+2];
@@ -250,11 +230,7 @@
           previous=rgb;
         }
         ctx.beginPath();
-        if (s < 0) {
-          const d = r - 1.1*(v.mark || 1);
-          ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath();
-          ctx.lineWidth = 1.6*(v.mark || 1); ctx.lineJoin = 'round'; ctx.stroke();
-        } else { ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+        ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -281,10 +257,10 @@
         state.from = from; state.to = positions; state.clip = clip;
         state.runs=runs || [{start:0,end:state.n,left:-Infinity,right:Infinity,radius:0}];
         state.cache=null;
-        colors = rgba; sizes = size;
+        colors = rgba; diameter = size;
         if (gl) {
           if (from!==positions) upload(bufFrom,from);
-          upload(bufTo,positions); upload(bufColor,rgba); upload(bufSize,size);
+          upload(bufTo,positions); upload(bufColor,rgba);
         }
         if (from === positions) { state.t = 1; return draw(staged); }
         const start = performance.now(), D = 240;

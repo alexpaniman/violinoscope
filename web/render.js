@@ -58,15 +58,11 @@
       const k = Math.floor(x), f = x - k;
       return dens[k] * (1 - f) + dens[k + 1] * f;
     };
-    // Relative height before peak normalization. A shared area scale is
-    // essential when subtracting or stacking two different distributions.
-    return {grid,dens,width,magnitude:peak/(n*bw)};
+    return {grid,dens,width};
   }
 
-  // Skip redundant SVG segments while bounding horizontal error at each
-  // knot. Adjacent bands must use the same samples so their edges agree,
-  // even where two datasets have very different bandwidths.
-  function outlineSamples(grid,curves,pixels) {
+  // Skip SVG segments with at most .06 plot pixels of horizontal error.
+  function outlineSamples(grid,density,pixels) {
     const out=[0], ends=[grid.length-1], tolerance=.06/pixels;
     let a=0;
     while (ends.length) {
@@ -74,10 +70,8 @@
       let error=tolerance, split=-1;
       for (let j=a+1;j<b;j++) {
         const t=span ? (grid[j]-grid[a])/span : (j-a)/(b-a);
-        for (const d of curves) {
-          const delta=Math.abs(d[j]-d[a]-(d[b]-d[a])*t);
-          if (delta>error) {error=delta;split=j;}
-        }
+        const delta=Math.abs(density[j]-density[a]-(density[b]-density[a])*t);
+        if (delta>error) {error=delta;split=j;}
       }
       if (split>=0) ends.push(split);
       else {out.push(b);a=ends.pop();}
@@ -122,7 +116,7 @@
 
   // Keep the measurements aligned for what-if comparisons. Only observations
   // participate in the distribution and draw buffers. A measured zero counts.
-  function distribution(spec, c, key, side, units=spec[key], measured=spec.measured?.cols[c].halves[key]) {
+  function distribution(spec,c,{key,units},measured) {
     const v=new Float64Array(units.length), scaled=[], indices=[];
     let changed=!measured;
     for (let i=0; i<units.length; i++) {
@@ -141,9 +135,9 @@
     const order=sampleOrder(v,indices);
     const mid=count>>1, at=i=>v[indices[order[i]]];
     const median=!count ? NaN : count%2 ? at(mid) : (at(mid-1)+at(mid))/2;
-    if (measured) return {median,density,side};
-    const h={units,v,count,median,density,side,key};
-    if (spec.intervals && count) {
+    if (measured) return {median,density};
+    const h={units,v,count,median,density,key};
+    if (count) {
       const sorted={length:count,at};
       h.interval=[.1,.25,.75,.9].map(p=>quantile(sorted,p));
     }
@@ -165,23 +159,11 @@
 
   function* distributionSteps(spec) {
     const model={cols:[]};
-    const markers=spec.measured ? [] : spec.markers || [];
     for (let c=0; c<spec.columns.length; c++) {
       const key=spec.cache && spec.colKey ? spec.colKey(c) : null;
       if (key!==null && spec.cache.has(key)) { model.cols.push(spec.cache.get(key)); continue; }
-      const left=distribution(spec,c,'left',-1), right=distribution(spec,c,'right',1);
-      const col={halves:{left,right}};
-      if (!spec.measured) col.series=[left,right];
-      for (const {units,key} of markers) {
-        const samples=[], u=[];
-        for (const unit of units) {
-          const value=spec.value(unit,c);
-          if (!Number.isFinite(value)) continue;
-          samples.push(unit);
-          u.push(spec.scale.fwd(value));
-        }
-        col.series.push({key,side:0,samples,u,count:samples.length});
-      }
+      const prior=spec.measured?.cols[c].series;
+      const col={series:spec.series.map((g,i)=>distribution(spec,c,g,prior?.[i]))};
       model.cols.push(col);
       if (key!==null) {
         if (spec.cache.size>=160) spec.cache.delete(spec.cache.keys().next().value);
@@ -205,7 +187,7 @@
     });
   }
 
-  // Each side and marker set arrives in unit order. Search those contiguous
+  // Each series arrives in unit order. Search those contiguous
   // runs instead of allocating a reverse table for every unit in every phase.
   function hitTargets(count) {
     const unit=new Uint32Array(count), ends=[];
@@ -227,54 +209,61 @@
     };
   }
 
-  function* dotSteps(model,{half,dot,diamond,bare,xOf,yOfU,bottom,scale,rgb}) {
+  function* dotSteps(model,{display,half,dot,bare,xOf,yOfU,bottom,scale,rgb}) {
     // Limit coverage to about half of the violin. Missing values must not
     // make rare events harder to see.
-    function opacity(h) {
+    function opacity(h,width) {
       const g=h.density;
-      if (!h.side) return 255;
       if (!g) return 230;
       let area=0;
       for (let i=0; i+1<g.grid.length; i++)
-        area+=(g.dens[i]+g.dens[i+1])*.5*half*Math.abs(yOfU(g.grid[i+1])-yOfU(g.grid[i]));
+        area+=(g.dens[i]+g.dens[i+1])*.5*width*Math.abs(yOfU(g.grid[i+1])-yOfU(g.grid[i]));
       const cover=h.count*Math.PI*(dot/2)**2/Math.max(1,area);
       return Math.round(255*Math.min(.9,Math.max(.02,.7/cover)));
     }
     const counts=model.cols.map(col=>col.series.reduce((n,h)=>n+h.count,0));
     const total=counts.reduce((sum,n)=>sum+n,0);
-    const pos=new Float32Array(2*total), rgba=new Uint8Array(4*total), size=new Float32Array(total), pts=[], runs=[];
+    const pos=new Float32Array(2*total), rgba=new Uint8Array(4*total), pts=[], runs=[];
     let k=0;
     for (let c=0; c<model.cols.length; c++) {
       const start=k, center=xOf(c), hidden=bare(c), hits=hitTargets(hidden ? 0 : counts[c]);
       let j=0;
       // Keep slots for the hidden 100% column so a scale transition can
       // retain dot identity. Hidden slots never participate in hit testing.
-      for (const h of model.cols[c].series) {
+      const {mode,series}=display;
+      for (let lane=0;lane<series.length;lane++) {
+        const h=model.cols[c].series[lane];
         if (!h.count) continue;
-        const base=rgb[h.key], alpha=hidden ? 0 : Math.round(opacity(h)*(h.opacity ?? 1));
-        // Constant values have a median tick and no density curve. Spread
-        // them in recording order along that tick, on their own side.
-        // Never jitter the measured value or move a centered marker.
-        const spacing=Math.min(dot,.8*half/(h.count+1));
+        const {mid,radius,sign,colorOf}=series[lane], origin=center+mid*half, width=radius*half;
+        const base=rgb[h.key], rain=mode==='rain', interval=mode==='ranges';
+        const alpha=hidden ? 0 : Math.round(opacity(h,sign || rain ? width : width*2)*(interval ? .2 : 1));
+        // Never jitter a measured ordinate. Flat samples spread along the
+        // median tick, and a single observation stays at its center.
+        const spacing=Math.min(dot,.8*width/(h.count+1));
         for (let i=0; i<h.count; i++) {
-          const room=h.density ? h.w[i]*half : 0;
-          const offset=!h.density ? (i+1)*spacing : room>dot ? dot/2+h.q[i]*(room-dot) : room/2;
-          const x=center+(h.offset ? h.offset(i)*half : h.side*offset);
+          const q=h.q ? h.q[i] : (i+1)/(h.count+1);
+          const room=h.density ? h.w[i]*width : .8*width;
+          let dx;
+          if (rain) dx=(.12+.82*q)*width;
+          else if (interval) dx=(2*q-1)*width;
+          else if (sign) dx=sign*(!h.density ? (i+1)*spacing : room>dot ? dot/2+q*(room-dot) : room/2);
+          else dx=(2*q-1)*Math.max(0,room-dot/2);
+          const x=origin+dx;
           const y=hidden ? bottom : yOfU(Math.min(scale.hi,Math.max(scale.lo,h.u[i])));
-          const color=h.colorOf ? rgb[h.colorOf(h.samples[i])] : base;
+          const color=colorOf ? rgb[colorOf(h.samples[i])] : base;
           pos[2*k]=x; pos[2*k+1]=y;
           rgba[4*k]=color[0]; rgba[4*k+1]=color[1]; rgba[4*k+2]=color[2]; rgba[4*k+3]=alpha;
-          size[k++]=h.side ? dot : -diamond;
+          k++;
           if (!hidden) { hits.x[j]=x; hits.y[j]=y; hits.unit[j++]=h.samples[i]; }
         }
         if (!hidden) hits.ends.push(j);
       }
       if (k>start && !hidden)
-        runs.push({start,end:k,left:center-half,right:center+half,radius:Math.max(dot,diamond)/2});
+        runs.push({start,end:k,left:center-half,right:center+half,radius:dot/2});
       pts.push(hits);
       yield;
     }
-    return {pos,rgba,size,pts,runs};
+    return {pos,rgba,pts,runs};
   }
 
   function subtreeEnd(columns) {
@@ -287,5 +276,5 @@
     return end;
   }
 
-  window.ExplorerRender = { HALF, BINS, kde, quantile, distribution, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
+  window.ExplorerRender = { HALF, BINS, kde, quantile, distributionSteps, dotSteps, sameSamples, outlineSamples, subtreeEnd };
 })();

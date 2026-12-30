@@ -16,7 +16,20 @@
       if (e.target.closest('[data-clear]')) { X.select(null); return; }
       const copy = e.target.closest('[data-copy]');
       if (copy) {
-        const manual = () => window.prompt('Copy the trace ID',copy.dataset.copy);
+        const manual = () => {
+          if (!copy.isConnected) return;
+          const field=document.createElement('input');
+          field.readOnly=true;
+          field.value=copy.dataset.copy;
+          field.setAttribute('aria-label','Trace ID');
+          field.onblur=()=>field.replaceWith(copy);
+          field.oncopy=()=>setTimeout(()=>field.blur(),0);
+          field.onkeydown=e=>{ if (e.key==='Escape') { e.stopPropagation(); field.blur(); copy.focus(); } };
+          copy.replaceWith(field);
+          field.focus();
+          field.select();
+          X.toast('Copy the selected trace ID');
+        };
         if (!navigator.clipboard?.writeText) { manual(); return; }
         navigator.clipboard.writeText(copy.dataset.copy).then(()=>X.copied(copy), manual);
       }
@@ -113,7 +126,7 @@
       if (chipHtml) { chip.hidden = true; chip.innerHTML = chipHtml = ''; }
       return;
     }
-    const i = S.sel, u = data.units[i], T = X.T, side = X.violinDisplay.colorKey(u.g);
+    const i = S.sel, u = data.units[i], T = X.T, side = X.sideKey(u.g);
     const times = [`${X.fmtMs(u.ms)}`, u.cpu !== null && u.cpu !== undefined ? `${X.fmtMs(u.cpu)} CPU` : '', X.proj() ? `${X.fmtMs(X.totalMs(i, false))} if the scenario held` : '']
       .filter(Boolean).join(' · ');
     chip.hidden = false;
@@ -212,6 +225,7 @@
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
+      if (!col.merged && name && name!==col.label) html+=`<p class="runs-line">Recorded as ${esc(name)}</p>`;
       if (name && X.layout.hasName(name)) {
         html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
           `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} across all recordings">Find in Setup</button></div>`;
@@ -219,7 +233,10 @@
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
-      html += shareScatter(k, groups) + runsOf(k, groups, col) + (X.layout.isRest(col.id) ? '<p class="runs-line">Recorded time outside this level’s model children. Hiding children does not change it.</p>' : madeOf(col.id));
+      html+=shareScatter(k,groups);
+      if (X.layout.isRest(col.id)) html+='<p class="runs-line">Time left after subtracting all children, including hidden ones.</p>';
+      else if (col.merged) html+=madeOf(col.id,groups);
+      else html+=callsOf(k,groups,col);
     }
     card.innerHTML = html;
     cardKey=keyOfCard();
@@ -238,66 +255,65 @@
 
   function totals(col,groups) {
     if (!groups.length) return '<p class="runs-line">No units in view.</p>';
-    const parts = groups.map(({key,name,role,units}) => {
+    const counts=col.root ? null : data.measuredColumns[col.base].count;
+    const derived=col.root ? null : X.layout.derivedTest(col.id);
+    // Groups and remainders have attributed time but no invocation of their own.
+    const hasCalls=col.root || !(col.merged || X.layout.isRest(col.id));
+    const rows=groups.map(({key,name,role,units})=>{
       const {value,count}=X.phaseStats.samples(col,units,'ms','total');
       const share=col.root ? null : X.phaseStats.samples(col,units,'share','total').value;
-      const what=col.root ? `${X.fmtInt(count)} · ${X.fmtTotal(value)}` :
-        count ? `${X.fmtTotal(value)} · ${X.phaseStats.format(share,'share')}` : 'N/A';
+      const calls=hasCalls ? counts ? units.reduce((s,i)=>s+counts[i],0) : count : 0;
+      const each=calls && !derived?.(units) ? X.fmtUs(value/calls) : '–';
       const tip=`${name} · ${X.fmtInt(count)} of ${X.fmtInt(units.length)} observed`;
-      return `<span title="${esc(tip)}">${X.glyph(role,X.T[key])}${what}</span>`;
+      return `<tr title="${esc(tip)}"><td>${X.glyph(role,X.T[key],name)}${count ? X.fmtTotal(value) : 'N/A'}</td>`+
+        (col.root ? '' : `<td>${X.fmtPct(share)}</td>`)+
+        (hasCalls ? `<td>${count ? X.fmtInt(calls) : '–'}</td><td>${each}</td>` :
+          `<td>${X.fmtInt(count)} / ${X.fmtInt(units.length)}</td>`)+'</tr>';
     });
-    const tip = col.root ? 'Visible units and their total duration' : 'Total time and share of unit time where this phase was observed';
-    return `<div class="totals" title="${tip}"><span class="k">Total</span>${parts.join('')}</div>`;
+    return '<table class="totals"><thead><tr><th class="k" title="Total measured time">Time</th>'+
+      (col.root ? '' : `<th title="Share of all visible ${esc(X.UNIT)} time">Share</th>`)+
+      (hasCalls ? '<th title="Recorded calls">Calls</th><th title="Total attributed time divided by recorded calls">Time / call</th>' :
+        '<th title="Units with a measurement">Observed</th>')+
+      '</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
   }
 
-  // Summarize a typical count only when it represents a majority and
-  // no other count occurs in 5% of observations. Otherwise show the spread.
-  function runsOf(k, groups, col) {
+  function callsOf(k,groups,col) {
     const derived=X.layout.derivedTest(col.id);
     if (derived && groups.some(({units})=>derived(units)))
-      return '<p class="runs-line">Setup inferred part of this phase from child spans. The total includes time without a recorded call.</p>';
-    const counts = new Map();
+      return '<p class="runs-line">Setup inferred time from child spans. Only recorded calls are counted.</p>';
     const calls=data.measuredColumns[k].count;
+    let repeated=0;
     for (const {units} of groups) for (const i of units) {
-      const n=calls[i];
-      if (n>0) counts.set(n,(counts.get(n)||0)+1);
+      if (!calls[i]) continue;
+      if (repeated && calls[i]!==repeated) return callsScatter(k,groups);
+      repeated=calls[i];
     }
-    const present = [...counts.values()].reduce((a, b) => a + b, 0);
-    if (!present) return '';
-    const label=col.merged ? 'Spans' : 'Runs';
-    const [n,m]=[...counts].reduce((best,row)=>row[1]>best[1] ? row : best);
-    if (m<=present*.5 || [...counts].some(([v,c])=>v!==n && c>=present*.05)) {
-      const chart=runsScatter(k,groups,label);
-      if (chart) return chart;
-    }
-    const units=n>1 && X.allInView().filter(i=>calls[i]===n);
-    const each = units ? ` · ${X.fmtUs(X.median(units.map(i=>X.partMs(i,k,true)/n)))} each` : '';
-    const how = m === present ? 'per observed unit' : `in ${X.fmtPct(m / present)} of observed units`;
-    return `<p class="runs-line"><b>${label}</b> ${X.fmtInt(n)} ${how}${each}</p>`;
+    return repeated>1 ? `<p class="runs-line">${X.fmtInt(repeated)} calls per observed unit</p>` : '';
   }
 
   const typeIcon = () => '<span class="definition-icon" title="Group">⊞</span>';
   let madeOpen = true;
 
-  function madeOf(id) {
-    const group = X.layout.isMerged(id), members = X.layout.members(id);
+  function madeOf(id,groups) {
+    const members=X.layout.members(id);
     const rows = members.map(member => {
-      const key = esc(member), label = esc(group ? X.layout.label(member) : X.layout.spanName(id));
+      const key = esc(member), label = esc(X.layout.label(member));
       const col={id:member,times:X.layout.msOf(member)};
-      const share=X.phaseStats.samples(col,X.allInView(),'share','mean').value;
-      const hidden = group && X.layout.isHidden(member);
-      const name = group
-        ? `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
-        : `<span class="input-label">${label}</span>`;
-      return `<div class="member${hidden ? ' member-hidden' : ''}">${group && X.layout.isMerged(member) ? typeIcon() : ''}${name}`
-        + `<span class="pct">${X.phaseStats.format(share,'share')}</span>`
-        + (group ? `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
-          + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button>` : '') + '</div>';
+      const shares=groups.map(({key,name,units})=>{
+        const {value}=X.phaseStats.samples(col,units,'share','total');
+        return `<span title="${esc(name)}" style="color:${X.T[key]}">${X.phaseStats.format(value,'share')}</span>`;
+      });
+      const hidden=X.layout.isHidden(member);
+      return `<div class="member${hidden ? ' member-hidden' : ''}">${X.layout.isMerged(member) ? typeIcon() : ''}`
+        + `<button type="button" class="text-btn input-label" data-reveal-part="${key}" title="Reveal and inspect">${label}</button>`
+        + `<span class="pct">${shares.join('')}</span>`
+        + `<button type="button" class="quiet-btn" data-member-visibility="${key}" title="${hidden ? 'Show member' : 'Hide, keeping its share'}" aria-label="${hidden ? 'Show' : 'Hide'} ${label}">${X.visibilityIcon(!hidden)}</button>`
+        + `<button type="button" class="quiet-btn" data-member-remove="${key}" title="Delete member" aria-label="Delete ${label}">${X.icon('trash-2',14)}</button></div>`;
     });
-    return `<section class="made${group ? ' group' : ''}${madeOpen ? ' open' : ''}"><div class="made-head">`
-      + `<button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}" aria-controls="card-members">${X.icon('chevron-right',10)}<span class="section-title">Made of</span>${group ? `<span class="n">${members.length}</span>` : ''}</button>`
-      + `<span class="member-share" title="Mean share of ${esc(X.UNIT)} time">Share</span>`
-      + (group ? `<button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">${X.icon('plus',14)}</button>` : '')
+    return `<section class="made${madeOpen ? ' open' : ''}"><div class="made-head">`
+      + `<button type="button" class="made-toggle" data-made aria-expanded="${madeOpen}" aria-controls="card-members">${X.icon('chevron-right',10)}<span class="section-title">Made of</span><span class="n">${members.length}</span></button>`
+      + `<span class="member-share" title="Share of all visible ${esc(X.UNIT)} time">Share</span>`
+      + `<button type="button" class="quiet-btn" data-made-add title="Add a member" aria-label="Add a member">${X.icon('plus',14)}</button>`
       + `</div><div class="members" id="card-members">${rows.join('')}</div></section>`;
   }
 
@@ -350,7 +366,7 @@
     return out.join('');
   }
 
-  function runsScatter(k, groups, label) {
+  function callsScatter(k, groups) {
     const T = X.T, W = 320, H = 140, L = 46, Rt = 8, Tp = 6, B = 28;
     const pts = [];
     let xmax = 1, ymin = Infinity, ymax = -Infinity;
@@ -366,7 +382,7 @@
     if (ymin===ymax) { ymin-=.5; ymax+=.5; }
     const x1 = Math.max(1, Math.ceil(xmax * 4) / 4);
     const Xp = (x) => L + x / x1 * (W - L - Rt), Yp = (y) => Tp + (ymax - y) / (ymax - ymin) * (H - Tp - B);
-    const out = [`<section class="card-chart"><p class="section-title">${label} against time</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label} against time for each ${esc(X.UNIT)} span">`,
+    const out = [`<section class="card-chart"><p class="section-title">Time by call count</p><svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Time by call count for each ${esc(X.UNIT)} span">`,
       `<defs><clipPath id="sc"><rect x="${L}" y="${Tp}" width="${W - L - Rt}" height="${H - Tp - B}"/></clipPath></defs>`];
     const stride=Math.ceil((ymax-ymin)/6);
     for (let e = Math.ceil(ymin); e <= ymax; e+=stride) {
@@ -375,9 +391,9 @@
     }
     for (let e = 0; e <= x1; e++) {
       out.push(`<path d="M${n1(Xp(e))} ${Tp}V${H - B}" stroke="${T.grid}"/>`);
-      out.push(X.txt(Xp(e), H - B + 13, X.fmtInt(10 ** e), { anchor: 'middle', fill: T.muted, size: 10.5, tabular: true }));
+      out.push(X.txt(Xp(e), H - B + 13, X.fmtInt(10 ** e), { anchor: e===x1 ? 'end' : 'middle', fill: T.muted, size: 10.5, tabular: true }));
     }
-    out.push(X.txt((L + W - Rt) / 2, H - 2, `${label.toLowerCase()} per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
+    out.push(X.txt((L + W - Rt) / 2, H - 2, `Calls per ${X.UNIT}`, { anchor: 'middle', fill: T.muted, size: 10.5 }));
     out.push('<g clip-path="url(#sc)">');
     const labels = [];
     for (let e = -4; e <= 2; e++) {
@@ -386,7 +402,7 @@
       out.push(`<path d="M${n1(Xp(0))} ${n1(Yp(ya))}L${n1(Xp(x1))} ${n1(Yp(yb))}" stroke="${T.line}" stroke-dasharray="3 3"/>`);
       const xs = Math.max(0, ymin - ya), ys = ya + xs;
       if (xs > x1 - 0.8 || ys > ymax - 0.3) continue;
-      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${X.decade(c)} per ${label==='Spans' ? 'span' : 'run'}</text>`);
+      labels.push(`<text transform="translate(${n1(Xp(xs) + 5)} ${n1(Yp(ys) - 4)}) rotate(${n1(-Math.atan2(Yp(0) - Yp(1), Xp(1) - Xp(0)) * 180 / Math.PI)})" font-family="${X.SANS}" font-size="10" fill="${T.muted}">${X.decade(c)} per call</text>`);
     }
     out.push(scatterMarks(pts,Xp,Yp,H));
     out.push('</g>', ...labels, '</svg></section>');

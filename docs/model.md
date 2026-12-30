@@ -83,7 +83,7 @@ Adding several paths is one undoable edit. If two phases would claim the same sp
 
 The selected side has two columns. Switching sides keeps the search, expanded paths, and checked selectors. Adding a selector updates the shared layout. **In parent** measures the time covered by this call path inside the selected parent's recorded intervals. Overlapping occurrences of the same path count once. **In violin** uses the current layout or previews the addition of one selector. It includes all paths that the selector matches after subtraction. The same name under two callers can have different values for **In parent** and the same value for **In violin**. **Added** marks an existing violin. **In layout** marks a span selected elsewhere when you can add a selector with a different scope. Hover or focus a row to highlight other matching paths and the phases affected by the edit. Selecting several names applies them together.
 
-Both columns use the Phases unit and statistic. For a share of parent, the recorded value uses the parent's recorded time. The violin value uses its allocated parent time after the edit. Each mean or median share uses the denominator of its own observation. Total share divides the sum of times by the sum of denominators.
+Both columns use the Phases unit and statistic. For a share of parent, the recorded value uses the parent's recorded time. The violin value uses its allocated parent time after the edit. Each mean or median share uses the denominator of its own observation. Total share divides the attributed time by the sum of all available positive denominators, including those for missing children.
 
 On a large recording, you can check paths while their timings load. An ellipsis means the preview is still being calculated. A dash means the value is unavailable. An observed zero counts.
 
@@ -91,7 +91,7 @@ On a large recording, you can check paths while their timings load. An ellipsis 
 
 ## Automatic breakdown and saved layouts
 
-The duration chart also explains unexpanded recorded steps. Chart width and height set the label budget. The chart divides the largest meaningful branches, using both mean and peak share across durations. A remainder retains its parent’s name and colour. If one sibling remains, the chart displays its name. Hover over a band for its contributions.
+The duration chart also explains unexpanded recorded steps. Chart width and height set the label budget. The chart divides the largest meaningful branches, using both mean and peak share across durations. Complete steps retain their names. Leftover time is combined once per colored branch, and remaining gray time goes into a single neutral band. When a branch has no other visible part, the band carries the branch name. Otherwise it reads **Rest of** that branch on hover. The color key applies to both plots. Sparse samples pool across at most one empty bin. Hover over a band to distinguish observations from interpolation.
 
 The layout menu autosaves edits to the selected entry. Double-click or F2 renames it; drag its handle or use Alt+↑/↓ to reorder. Header icons copy/paste JSON; Shift-click uses files. The picture icon copies PNG including what-if labels; Shift-click downloads it. Successful copies briefly show ✓.
 

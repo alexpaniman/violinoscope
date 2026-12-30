@@ -44,6 +44,10 @@ async def check_png(page,button):
     key=await page.evaluate('pngText')
     assert key and width<=320*3 and height>0
     labels={item['text'] for item in key}
+    if button=='#range-picture':
+        histogram=set(await page.locator('#range-svg .range-series text:first-of-type').all_text_contents())
+        assert not histogram.intersection(labels)
+        labels.update(histogram)
     assert {'M','P','A'} <= labels,labels
     if button=='#picture':
         assert len({item['y'] for item in key})>=2,key
@@ -123,11 +127,12 @@ async def main():
                     value=page.locator(table+' th:has(+ th[data-resize-with-previous])').last
                     assert await value.get_by_role('separator').count()==0
                     baseline=(await value.bounding_box())['width']
-                    speedup_width=(await last.bounding_box())['width']
-                    await last.get_by_role('separator').press('ArrowRight')
+                    speedup=page.locator(table+' th[data-resize-with-previous]').last
+                    speedup_width=(await speedup.bounding_box())['width']
+                    await speedup.get_by_role('separator').press('ArrowRight')
                     assert abs((await value.bounding_box())['width']-baseline-8)<2
-                    assert abs((await last.bounding_box())['width']-speedup_width)<2
-                    await last.get_by_role('separator').press('Home')
+                    assert abs((await speedup.bounding_box())['width']-speedup_width)<2
+                    await speedup.get_by_role('separator').press('Home')
                 assert await page.locator(table).evaluate("""t=>{
                   const p=t.parentElement,s=getComputedStyle(p);
                   return t.offsetWidth>=p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)-1;
@@ -249,6 +254,7 @@ async def main():
               const a=card.getBoundingClientRect();
               return card.scrollWidth===card.clientWidth && a.bottom<=innerHeight &&
                 [...card.querySelectorAll('.card-head input,.card-head button')].every(el=>{
+                  if (!el.getClientRects().length) return true;
                   const b=el.getBoundingClientRect();
                   return b.left>=a.left && b.right<=a.right;
                 });
@@ -257,7 +263,7 @@ async def main():
             await page.click('#comparison-presets')
             assert not await page.locator('#dataset-key').count()
             options=page.locator('#dataset-roles [role=radiogroup]').first.get_by_role('radio')
-            assert await options.count()==6
+            assert await options.count()==4
             assert await options.evaluate_all('els=>els.every(e=>e.ariaLabel && e.ariaLabel===e.parentElement.title)')
             assert await page.locator('#dataset-menu').evaluate('el=>el.scrollWidth===el.clientWidth')
             await page.keyboard.press('Escape')

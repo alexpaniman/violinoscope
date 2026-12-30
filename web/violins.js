@@ -9,7 +9,7 @@
   'use strict';
   const X = window.TX, S = X.S, R = X.R, data = X.data;
   const { $, esc, clamp, txt } = X;
-  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 48, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8, DIAMOND = 10;
+  const HALF = R.HALF, RIGHT = 20, AX = 96, MIN_COL = 48, MAX_COL = 68, ANGLE = 30 * Math.PI / 180, SIZE = 12.5, DOT = 2.8;
   const DOT_R = DOT / 2;  // as the GPU draws it
   const COUNT = 10.5;  // the size of a merged violin's count of spans
 
@@ -172,14 +172,15 @@
     const glide=G && G.layoutVersion===X.layout.version && (G.p.mode!==p.mode || G.linear!==S.linear) &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches && G.p.vk===p.vk &&
       G.p.cols.length===p.cols.length && G.p.cols.every((c,i)=>c.id===p.cols[i].id) &&
-      G.p.display?.mode===p.display?.mode && R.sameSamples(G.p.display || G.p.model,p.display || p.model);
+      G.p.display.mode===p.display.mode && R.sameSamples(G.p.model,p.model);
     lastKey = key;
 
     // Columns keep their width until there are more than fit, so opening one moves only the columns after it and no
     // violin changes shape; the plot ends after the last column.
     // The second tree after a gap, without a root of its own; after it, a small + at the side that adds to it.
     const n = p.cols.length, two = p.cols.findIndex((col) => col.second), gap = two >= 0 ? GAP : 0;
-    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), MIN_COL, MAX_COL);
+    const minimum=Math.max(MIN_COL,p.display.lanes*26);
+    const colW = clamp((W - AX - RIGHT - SIDE) / Math.max(n + gap, 16), minimum, Math.max(minimum,MAX_COL));
     const END = AX + (n + gap) * colW;
     contentWidth = Math.max(W, END + SIDE + RIGHT);
     const xOf = (c) => AX + (c + 0.5 + (two >= 0 && c >= two ? gap : 0)) * colW;
@@ -218,7 +219,7 @@
     const longest = lens.reduce((max, len, c) => Math.max(max, len + groupMark(c)), 0);
     const treeH = labelY + longest * sin + SIZE * cos + 8;
 
-    const MED=4+14*Math.max(2,p.display?.statRows || 2), HEAD=compact ? 10 : 18, BOTTOM=14;
+    const MED=4+14*Math.max(2,p.display.series.length), HEAD=compact ? 10 : 18, BOTTOM=14;
     const rest=Math.max(152,H-TOP-MED-treeH-HEAD-BOTTOM);
     const tlH=clamp(rest*.25,compact ? 44 : 64,180), vH=rest-tlH;
     contentHeight=Math.max(H,TOP+rest+MED+treeH+HEAD+BOTTOM);
@@ -235,14 +236,13 @@
       const changed=yield* X.prepareStrips(p);
       if (changed && placed) drawHeat();
       const rgb={left:X.rgb(T.left),right:X.rgb(T.right)};
-      if (p.display) for (const {id} of X.report.groups()) rgb['dataset:'+id]=X.rgb(T['dataset:'+id]);
-      for (const id of p.view.markers.keys()) rgb[X.sideKey(id)]=X.rgb(T[X.sideKey(id)]);
-      const {pos,rgba,size,pts,runs}=yield* R.dotSteps(p.display || p.model,{
-        half,dot:DOT,diamond:DIAMOND,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
+      for (const {key} of p.display.series) rgb[key]=X.rgb(T[key]);
+      const {pos,rgba,pts,runs}=yield* R.dotSteps(p.model,{
+        display:p.display,half,dot:DOT,bare,xOf,yOfU,bottom:V.y1,scale:sc,rgb,
       });
       dotView=view(W,H);
       points.resize(W,H,dotView,false);
-      const paint=points.set(pos,rgba,size,G.pad,glide,runs,true);
+      const paint=points.set(pos,rgba,DOT,G.pad,glide,runs,true);
       if (paint) yield* paint;
       // Only a fully painted cloud may participate in hit testing.
       G.pts=pts;
@@ -254,7 +254,7 @@
     // Column identity already includes samples, units, scale and measure.
     const reuse=G && !pendingDots && G.pts.length===n && G.theme===T &&
       G.W===W && G.H===H && G.V.y0===V.y0 && G.V.y1===V.y1 &&
-      G.layoutVersion===X.layout.version && p.display===G.p.display && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
+      G.layoutVersion===X.layout.version && p.display.mode===G.p.display.mode && p.model.cols.every((col,c)=>col===G.p.model.cols[c]);
     const deferDots=G && (pendingDots || G.layoutVersion!==X.layout.version || G.p.vk!==p.vk);
     const chart={W,H,header,p,theme:T,linear:S.linear,n,two,colW,xOf,nodeY,depth,V,TR,TL,MD,
       yOfU,half,labelY,lens,END,layoutVersion:X.layout.version,pts:reuse ? G.pts : [],
@@ -322,9 +322,9 @@
     for (let c=first;c<end;c++) {
       if (p.cols[c].root) continue;
       const occ = p.strips[c].values;
-      const width=2*half/Math.max(1,p.stripGroups.length);
       for (let i=0;i<p.stripGroups.length;i++) {
-        const o=occ?.[i], x0=xOf(c)-half+i*width;
+        const {left,right}=p.stripGroups[i];
+        const o=occ?.[i], x0=xOf(c)+left*half, width=(right-left)*half;
         if (!o) continue;
         ctx.fillStyle=T[p.stripGroups[i].key];
         for (let b = 0; b < B; b++) {
@@ -389,7 +389,7 @@
         if (i>=0) at.push([points.x[i],points.y[i]]);
       }
       if (!at.length) continue;
-      const color = T[X.violinDisplay.colorKey(data.units[unit].g)] || T.ink;
+      const color = T[X.sideKey(data.units[unit].g)] || T.ink;
       const m = mark();
       for (const [x, y] of at) {
         ctx.beginPath(); ctx.arc(x, y, 4.6 * m, 0, Math.PI * 2); ctx.fillStyle = T.bg; ctx.fill();
@@ -398,14 +398,15 @@
         ctx.beginPath(); ctx.arc(x, y, (strong ? 6.2 : 5.6) * m, 0, Math.PI * 2); ctx.strokeStyle = T.ink; ctx.lineWidth = (strong ? 1.6 : 1) * m; ctx.stroke();
       }
       // Its own time in each column's strip.
-      const h = G.TL.y1 - G.TL.y0, hw = G.half * 0.5;
+      const h=G.TL.y1-G.TL.y0, strip=G.p.stripGroups.find(s=>s.key===X.sideKey(data.units[unit].g));
+      if (!strip) continue;
       ctx.fillStyle = T.ink;
       ctx.globalAlpha = strong ? 0.75 : 0.85;
       for (let c=first;c<end;c++) {
         const col=G.p.cols[c];
         if (col.root) continue;
         X.M.visitFrames(data,col.base,unit,(a,b)=>{
-          ctx.fillRect(G.xOf(c)-hw,G.TL.y0+a*h,2*hw,Math.max(1,(b-a)*h));
+          ctx.fillRect(G.xOf(c)+G.half*strip.left,G.TL.y0+a*h,G.half*(strip.right-strip.left),Math.max(1,(b-a)*h));
         });
       }
       ctx.globalAlpha = 1;
@@ -439,11 +440,11 @@
 
   // Two lines: the compilation, its group and compile time; the part, with what the axis shows first.
   function dotTip(hit) {
-    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.violinDisplay.colorKey(u.g), T = X.T;
+    const u = data.units[hit.unit], col = G.p.cols[hit.c], side = X.sideKey(u.g), T = X.T;
     const ms = X.colMs(hit.unit, col, true), total = X.totalMs(hit.unit, true), share = X.fmtPct(ms / total);
     const main=S.mode==='parent' ? X.phaseStats.format(ms/X.denominator(col,'parent')(hit.unit),'parent') : S.mode==='share' ? share : X.fmtMs(ms);
     const aside=S.mode==='ms' ? share : X.fmtMs(ms);
-    return `<div class="tt">${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<b>${X.esc(u.l)}</b>`
+    return `<div class="tt">${X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side])}<b>${X.esc(u.l)}</b>`
       + `<span>${X.esc(X.groupName(u.g))} · ${X.fmtMs(total)}${X.proj() ? `, what-if ${X.fmtMs(X.totalMs(hit.unit, false))}` : ''}</span></div>`
       + `<div class="tt"><span class="part">${X.esc(col.label)}</span><b>${main}</b><span>${aside}</span></div>`;
   }
@@ -523,13 +524,9 @@
         const value = Number.isFinite(measured.median) ? fmt(measured.median) : 'N/A';
         lines.push(name+' · median '+value+(simulated && simulated.median !== measured.median && Number.isFinite(simulated.median) ? ' · what-if '+fmt(simulated.median) : ''));
       };
-      if (G.p.display) for (const h of G.p.display.cols[lit].filled) {
-        if (h.units.length) median(h.name,h,h.projected);
-      } else for (const side of ['left','right']) {
-        const h = G.p.model.cols[lit].halves[side];
-        if (h.units.length) median(X.sideNames(side),h,G.p.simulated?.cols[lit].halves[side]);
-      }
-      for (const series of G.p.outlines) median(X.groupName(series.id),series.columns[lit].measured,series.columns[lit].simulated);
+      G.p.model.cols[lit].series.forEach((h,i)=>{
+        if (h.units.length) median(G.p.display.series[i].name,h,G.p.simulated?.cols[lit].series[i]);
+      });
       const delta = X.comparison.phaseTip(G.p.cols[lit]);
       if (delta) lines.push(delta);
       phaseTip(G.p.cols[lit],lines.map(line=>'<div>'+esc(line)+'</div>').join(''),px,py);

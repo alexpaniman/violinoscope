@@ -18,16 +18,15 @@ async () => {
     return gl;
   };
   function draw(n,glide=false) {
-    const pos=new Float32Array(2*n), rgba=new Uint8Array(4*n), size=new Float32Array(n);
+    const pos=new Float32Array(2*n), rgba=new Uint8Array(4*n);
     pos.set([15,16,32,16,48,16,48,16,8,36]);
     rgba.set([240,0,0,255, 0,180,0,255, 255,0,0,128, 0,0,255,128, 0,0,240,255]);
-    size.set([8,-12,8,8,10]);
-    points.set(pos,rgba,size,clip,glide);
+    points.set(pos,rgba,8,clip,glide);
   }
   const active=()=>document.getElementById(id);
   function verify(pixel) {
     assert(pixel(15,16)[0]>225,'Missing red dot');
-    assert(pixel(32,16)[3]===0 && pixel(36,16)[1]>120,'Expected hollow diamond');
+    assert(pixel(32,16)[1]>160 && pixel(34,18)[1]>120 && !pixel(36,16)[3],'Expected a filled green dot');
     const [r,,b,a]=pixel(48,16);
     assert(b>r && r>42 && a>180 && a<205,'Incorrect transparency');
     assert(!pixel(6,36)[3] && pixel(9,36)[2]>225,'Incorrect clip');

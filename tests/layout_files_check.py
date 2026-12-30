@@ -15,6 +15,92 @@ Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{windo
 write:async items=>{window.__image=await items[0].getType('image/png');}}});"""
 
 
+async def preview_save(browser, report, folder):
+    """The host permits scripts, but no storage, clipboard or file downloads."""
+    context = await browser.new_context()
+    page = await context.new_page()
+    policy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:"
+    async def serve(route):
+        if route.request.url.endswith('/host'):
+            return await route.fulfill(content_type='text/html', body='<iframe width="1200" height="800" sandbox="allow-scripts" src="/sample"></iframe>')
+        if route.request.url.endswith('/sample'):
+            return await route.fulfill(content_type='text/html', body=report.read_bytes(), headers={'Content-Security-Policy':policy})
+        # WebKit also routes the in-memory chart images through this hook.
+        if route.request.url.startswith(('blob:','data:')):
+            return await route.continue_()
+        await route.abort()
+    await page.route('**/*', serve)
+    await page.goto('https://preview.test/host')
+    frame = page.frame_locator('iframe')
+    await frame.locator('#download:enabled').wait_for()
+    assert await frame.locator('#toast').is_hidden()
+    await frame.locator('#layouts').click()
+    await frame.locator('[data-layout-new]').click()
+    await frame.locator('.layout-name').fill('Edited in a preview')
+    await frame.locator('.layout-name').press('Enter')
+    await frame.locator('#download').click()
+    text = frame.locator('#preview-layout')
+    await text.wait_for()
+    saved = await text.input_value()
+    assert json.loads(saved)['name']=='Edited in a preview'
+    await frame.locator('#preview-save button').click()
+    assert await text.is_hidden()
+    await frame.locator('#range-chip').click()
+    await frame.locator('#range-picture:enabled').click(modifiers=['Shift'])
+    image = frame.locator('#preview-picture img')
+    await image.wait_for()
+    assert await image.evaluate("async im=>{await im.decode();return im.naturalWidth>100 && im.naturalHeight>100}")
+    assert await text.is_hidden()
+    await frame.locator('#preview-save button').click()
+    await page.close()
+    local = await context.new_page()
+    await local.goto(report.as_uri())
+    await local.wait_for_function(READY)
+    await local.evaluate("""text=>{
+      const event=new Event('paste',{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'clipboardData',{value:{getData:()=>text}});
+      document.dispatchEvent(event);
+    }""",saved)
+    assert await local.locator('#layouts').get_attribute('title')=='Edited in a preview'
+    async with local.expect_download() as downloaded:
+        await local.click('#download')
+    file=folder/'saved.html'
+    await (await downloaded.value).save_as(file)
+    await context.close()
+    page=await browser.new_page()
+    await page.goto(file.as_uri())
+    await page.wait_for_function(READY)
+    assert await page.locator('#layouts').get_attribute('title')=='Edited in a preview'
+    await page.context.close()
+
+
+async def paste_units(page):
+    # The same short label and trace ID occur in both datasets.
+    hits = await page.evaluate("""()=>{
+      const [a,b]=['A','B'].map(g=>TX.data.units.findIndex(u=>u.g===g));
+      const ua=TX.data.units[a], ub=TX.data.units[b];
+      const saved=[ua.l,ub.l];
+      ua.l=ub.l='x0123';
+      function paste(t){
+        const clipboardData=new DataTransfer();
+        clipboardData.setData('text/plain',t);
+        document.dispatchEvent(new ClipboardEvent('paste',{clipboardData}));
+        return TX.S.sel;
+      }
+      const result=[paste('  X0123 '),paste('x0123')];
+      const hidden=TX.data.units[result[0]].g;
+      TX.report.setRole(hidden,'off');
+      TX.select(null);
+      result.push(paste('x0123'),paste(ub.t));
+      TX.report.setRole(hidden,hidden==='A'?'left':'right');
+      TX.select(null);
+      [ua.l,ub.l]=saved;
+      return [result,a,b];
+    }""")
+    (first,second,filtered,trace),a,b=hits
+    assert {first,second}=={a,b} and filtered==trace==second, hits
+
+
 async def main():
     errors = []
     async with async_playwright() as p:
@@ -25,6 +111,7 @@ async def main():
             subprocess.run([sys.executable, str(ROOT/'tests/synth.py'), str(sample), '--traces', '24'], check=True)
             subprocess.run([sys.executable, str(ROOT/'violinoscope.py'), 'A='+str(sample), 'B='+str(sample),
                             '-o', str(copied)], check=True, capture_output=True)
+            await preview_save(browser,copied,Path(folder))
             context = await browser.new_context(offline=True, color_scheme='dark', viewport={'width': 1440, 'height': 900})
             await context.add_init_script(CLIPBOARD)
             page = await context.new_page()
@@ -32,6 +119,7 @@ async def main():
             await page.goto(copied.as_uri())
             await page.wait_for_function(READY)
             assert await page.evaluate("TX.S.side.A==='left' && TX.S.side.B==='right' && TX.allInView().length===TX.NU")
+            await paste_units(page)
             await page.click('#layouts')
             await page.click('[data-layout-new]')
             await page.fill('.layout-name', 'My layout')

@@ -2,7 +2,7 @@
 :root {
   --bg: #ffffff; --surface: #ffffff; --raised: #f3f5f8; --ink: #171a20; --muted: #555c68; --faint: #98a0ac;
   --grid: #edf0f4; --band: #f7f8fa; --line: #cfd5de; --edge: #e2e6ec; --sel: #171a20;
-  --left: #2a78d6; --right: #eb6834; --m0: #1baf7a; --m1: #6250d6; --m2: #c98500; --m3: #e34948;
+  --left: #166cce; --right: #d65b22; --m0: #008667; --m1: #7d49ca; --m2: #ad7700; --m3: #ce3671;
   --tip-bg: #171a20; --tip-fg: #f4f6f9;
   --shadow: 0 1px 2px rgba(23, 30, 44, .06), 0 10px 28px rgba(23, 30, 44, .10);
   --flame-root: #a9b0ba; --scheme: light;
@@ -13,7 +13,7 @@
   :root:not([data-theme="light"]) {
     --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
     --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-    --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+    --left: #61acff; --right: #ff9155; --m0: #32c798; --m1: #b394ff; --m2: #f3c147; --m3: #ff7ca9;
     --tip-bg: #2b3039; --tip-fg: #f1f3f6;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
     --flame-root: #4a505a; --scheme: dark; color-scheme: dark;
@@ -22,7 +22,7 @@
 :root[data-theme="dark"] {
   --bg: #121418; --surface: #1a1d22; --raised: #23272e; --ink: #eceff3; --muted: #a3aab5; --faint: #6c737f;
   --grid: #22262c; --band: #16191d; --line: #3b414a; --edge: #2c3138; --sel: #eceff3;
-  --left: #3987e5; --right: #e0652f; --m0: #1ea676; --m1: #8f84e8; --m2: #b9800a; --m3: #e66767;
+  --left: #61acff; --right: #ff9155; --m0: #32c798; --m1: #b394ff; --m2: #f3c147; --m3: #ff7ca9;
   --tip-bg: #2b3039; --tip-fg: #f1f3f6;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .45);
   --flame-root: #4a505a; --scheme: dark; color-scheme: dark;
@@ -40,6 +40,7 @@ button { cursor: pointer; }
 /* Chips in the filter row: a scenario, the selected compilation. */
 .chip-group { display: inline-flex; align-items: center; min-width: 0; }
 .sel-chip .chip { display: inline-flex; align-items: center; gap: 6px; }
+.sel-chip input { width:110px; min-width:32px; border:0; color:var(--ink); background:var(--raised); }
 .sel-chip .chip b { font-weight: 600; overflow:hidden; text-overflow:ellipsis; }
 .sel-chip .chip svg,.sel-chip .chip span { flex:none; }
 .sel-chip .chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -139,7 +140,7 @@ canvas.layer { transform-origin:0 0; }
   /* Leave room for a selection. Picking a point should not move the chart. */
   .controls .chips { flex:1 1 382px; pointer-events:none; }
   .controls .chips > * { pointer-events:auto; }
-  .controls .sel-chip { container:selection / inline-size; flex:1 1 105px; justify-content:flex-end; pointer-events:none; }
+  .controls .sel-chip { container:selection / inline-size; flex:1 1 112px; justify-content:flex-end; pointer-events:none; }
   .controls .sel-chip > * { pointer-events:auto; }
 }
 /* Preserve the selected unit's name in a crowded toolbar. The tooltip
@@ -579,8 +580,7 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 }
 /* The disclosure and group marks occupy the gutter. Labels, shares and actions
    keep their columns when a name wraps or the member list scrolls. */
-.made { display: grid; grid-template-columns: 10px minmax(0,1fr) max-content; column-gap: 6px; margin-left: -16px; }
-.made.group { grid-template-columns: 10px minmax(0,1fr) max-content 26px 26px; }
+.made { display:grid; grid-template-columns:10px minmax(0,1fr) max-content 26px 26px; column-gap:6px; margin-left:-16px; }
 .made.open { max-height: 300px; overflow: auto; overscroll-behavior: contain; }
 .made-head, .members, .member { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .made-head { position: sticky; top: 0; z-index: 1; background: var(--surface); min-height: 30px; }
@@ -589,10 +589,11 @@ button.tl-tw:hover { color: var(--ink); background: var(--raised); }
 .made.open .made-toggle > svg { transform: rotate(90deg); }
 .made-toggle .n, .member-share { color: var(--muted); font-size: 11.5px; }
 .member-share, .member .pct { grid-column: 3; text-align: right; font-variant-numeric: tabular-nums; }
+.member .pct { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:2px 6px; max-width:110px; }
 .made-head [data-made-add] { grid-column: 5; }
 .made:not(.open) :is(.members, .member-share) { display: none; }
 .member { min-height: 30px; border-radius: 4px; font-size: 12px; }
-.made.group .member:is(:hover, :focus-within) { background: var(--raised); }
+.made .member:is(:hover, :focus-within) { background: var(--raised); }
 .member .input-label { grid-column: 2; padding: 4px 0; line-height: 1.35; font-size: inherit; text-align: left; overflow-wrap: anywhere; }
 .member button.input-label { justify-self: start; }
 .definition-icon { color: var(--muted); font-size: 11px; line-height: 1; }
@@ -625,6 +626,13 @@ dialog { box-sizing:border-box; border:1px solid var(--edge);
   border-radius:12px; padding:18px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow); }
 dialog::backdrop { background:rgb(10 15 24 / 35%); }
 dialog h2 { margin:0; font-size:15px; font-weight:600; }
+#preview-save { width:min(390px,94vw); line-height:1.45; }
+#preview-save:has(#preview-picture:not([hidden])) { width:min(840px,94vw); }
+#preview-picture img { width:100%; display:block; }
+#preview-save > div { display:flex; align-items:center; justify-content:space-between; }
+#preview-save p { margin:10px 0; }
+#preview-layout { box-sizing:border-box; width:100%; height:86px; border-radius:6px; border:1px solid var(--edge);
+  color:var(--muted); background:var(--bg); padding:6px 9px; font-size:11px; resize:vertical; }
 .quiet-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); }
 .quiet-btn:hover:not(:disabled) { color: var(--ink); background: var(--raised); }
 .quiet-btn:disabled { opacity: .35; }
@@ -640,10 +648,13 @@ dialog h2 { margin:0; font-size:15px; font-weight:600; }
 /* The card scrolls rather than squeeze what is in it */
 .card-pop > * { flex-shrink: 0; }
 
-/* A violin's time summed over the units in view, per half */
-.totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.totals .k { color: var(--muted); }
-.totals span { display: inline-flex; align-items: center; gap: 5px; }
+/* The same ordering and colors as the plot. */
+.totals { border-spacing:0; width:100%; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.totals :is(th,td) { text-align:right; padding:2px 0 2px 5px; }
+.totals th { color:var(--muted); font-weight:500; font-size:11.5px; }
+.totals :is(th,td):first-child { text-align:left; padding-left:0; }
+.totals svg { vertical-align:-1px; margin-right:5px; }
+@container (max-width:290px) { .totals { font-size:11px; } .totals th { font-size:10.5px; } }
 /* A level taken out, in a card's path: muted, a click puts it back; making a merged violin its span */
 .crumbs button.skipped { color: var(--muted); font-style: normal; text-decoration-style: dotted; opacity: .8; }
 .crumbs button.skipped::before { content: '('; }
@@ -750,9 +761,8 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .order-menu #time-arrangement:not([hidden]) { padding-bottom:4px; margin-bottom:3px; border-bottom:1px solid var(--edge); }
 .order-menu button { border:0; border-radius:4px; padding:6px 12px; background:transparent; text-align:left; }
 .order-menu button:hover,.order-menu button[aria-pressed=true] { background:var(--raised); }
-.order-menu:has(#violin-display:not([hidden])) { box-sizing:border-box; width:100%; max-height:calc(100dvh - 130px); overflow:auto; }
-#violin-display { grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; }
-#violin-display-label { grid-column:1/-1; }
+.order-menu:has(#violin-display:not([hidden])) { box-sizing:border-box; min-width:146px; max-height:calc(100dvh - 130px); overflow:auto; }
+#violin-display { gap:2px; }
 #violin-display button { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; font-size:12.5px; }
 #violin-display button[aria-pressed=true]::after { content:''; width:4px; height:8px; flex:none;
   border:solid var(--left); border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
@@ -834,12 +844,53 @@ canvas.tl-critical { left:0; width:100%; background:transparent; }
 .picker-slab[aria-pressed=true] { box-shadow:inset 0 0 0 3px var(--surface); }
 .picker-slab[aria-disabled=false]:hover { outline:1px solid var(--ink); outline-offset:-1px; }
 
-@media (max-width:1380px) {
+/* Keep the preset menu at its natural width inside a shrinkable slot.
+   The menu itself always has full names and counts. */
+.controls .filters > .dataset-slot { min-width:0; max-width:100%; pointer-events:none; }
+.dataset-slot:has(> [hidden]) { display:none; }
+.dataset-trigger { pointer-events:auto; }
+@media (min-width:1200px) {
+  .dataset-slot { container:datasets / inline-size; flex:1 1 124px; }
+  .dataset-slot:has(#active-datasets > :nth-child(3)) { flex-grow:2; }
+  /* A span and its recording appear together on a Timeline click. Truncate
+     long labels before they can push the chart out from under the pointer. */
+  .controls .chips { min-width:0; flex-wrap:nowrap; }
+  .controls .chips:has(#name-chip:not([hidden])) { flex-grow:3; }
+  .controls .chips:has(:is(#setup-highlight,#setup-reset,#whatif-chip):not([hidden])) { flex-wrap:wrap; }
+  .controls .chips > .quiet-btn, .controls .sel-chip, #name-clear { flex-shrink:0; }
+  #name-text { min-width:0; }
+  #name-chip { min-width:80px; }
+  .controls .range-chip { min-width:0; flex-shrink:.5; }
+}
+@container datasets (max-width:520px) {
+  #active-datasets .repeated { display:none; }
+}
+@container datasets (max-width:385px) {
+  #active-datasets:has(> :nth-child(2)) .n { display:none; }
+  #active-datasets { gap:6px; }
+  .active-dataset { gap:2px; }
+}
+@container datasets (max-width:280px) {
+  .dataset-trigger:has(#active-datasets > :nth-child(3)) #dataset-preset-name { display:none; }
+  .dataset-trigger { gap:4px; padding-inline:2px; }
+  #dataset-preset-name { max-width:40%; }
+}
+@container datasets (max-width:210px) {
+  #active-datasets { gap:4px; }
+  #active-datasets .n { display:none; }
+  .dataset-trigger:has(#active-datasets > :nth-child(2)) #dataset-preset-name { display:none; }
+}
+@media (max-width:1480px) {
   .controls { column-gap:6px; }
   .controls .seg button { padding-inline:7px; }
   #find-open kbd { display:none; }
-  .controls .chips { flex-basis:360px; }
-  .controls .sel-chip { flex-basis:96px; }
+  .controls .chips { flex-basis:366px; }
+}
+@media (min-width:1200px) and (max-width:1280px) {
+  .controls .seg button { padding-inline:5px; }
+  .controls .chips { flex-basis:352px; }
+  .range-chip { gap:4px; padding-inline:5px; }
+  .range-chip > svg:last-child { display:none; }
 }
 @media (max-width:620px) {
   .controls :is(.chips,.sel-chip) { flex-basis:auto; }

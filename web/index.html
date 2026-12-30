@@ -152,9 +152,11 @@
         </div>
       </div>
       <div class="filters">
-        <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
-          <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
-        </button>
+        <div class="dataset-slot">
+          <button id="comparison-presets" class="dataset-trigger" type="button" aria-label="Choose datasets and presets" aria-describedby="dataset-preset-name active-datasets" aria-controls="dataset-menu" aria-haspopup="dialog" aria-expanded="false">
+            <span id="dataset-preset-name" hidden></span><span id="active-datasets"></span><i data-icon="chevron-down"></i>
+          </button>
+        </div>
         <div class="chips">
           <button type="button" class="text-btn small" id="setup-highlight" hidden></button>
           <button type="button" class="text-btn small" id="setup-reset" title="Restore original paths in all recordings" hidden>Reset paths</button>
@@ -183,7 +185,7 @@
       <section id="dataset-library" aria-label="Presets"></section>
       <section class="dataset-editor" aria-labelledby="dataset-heading">
         <div class="layout-head"><b id="dataset-heading">Datasets</b></div>
-        <p id="dataset-scope" hidden>Only left and right fills are compared.</p>
+        <p id="dataset-scope" hidden>Only Left and Right are compared.</p>
         <div id="dataset-roles" role="group" aria-label="Dataset display"></div>
       </section>
       <button type="button" class="quiet-btn dataset-close" data-preset-close aria-label="Close datasets and presets" title="Close"><i data-icon="x"></i></button>
@@ -206,8 +208,8 @@
         </span>
         <button class="text-btn small" id="range-all" type="button" title="Every duration (double-click the histogram)">All</button>
         <span class="spacer"></span>
-        <label class="range-colors" title="Keep bands of the same color together. Uncheck for the original band order." hidden>
-          <input type="checkbox" id="range-colors" checked> Group colors
+        <label class="range-colors" title="Keep each color together even when some labels need more room." hidden>
+          <input type="checkbox" id="range-colors"> Group colors
         </label>
         <div class="seg" id="range-mode" role="group" aria-label="Compare phase breakdowns" hidden>
           <button type="button" data-plots="split">Separate</button>
@@ -223,6 +225,22 @@
     <div class="card-pop" id="card-pop" role="dialog" aria-label="Part" hidden></div>
     <div class="tip" id="tip" role="tooltip" hidden></div>
   </main>
+
+  <dialog id="preview-save" aria-labelledby="preview-title">
+    <div>
+      <h2 id="preview-title">Saving from a preview</h2>
+      <button type="button" class="quiet-btn" aria-label="Close" title="Close (Esc)"><i data-icon="x"></i></button>
+    </div>
+    <section id="preview-text">
+      <p>If the download didn’t start, use the preview’s download button to save the original HTML.</p>
+      <p>Copy the selected layout and paste it into the page after opening the saved file in your browser. Make Setup and dataset edits in that local file.</p>
+      <textarea id="preview-layout" readonly spellcheck="false" aria-label="Current layout" autofocus></textarea>
+    </section>
+    <section id="preview-picture" hidden>
+      <p>If the download didn’t start, use the image menu to copy or save this picture.</p>
+      <img alt="Exported chart">
+    </section>
+  </dialog>
 
   <dialog id="keys" aria-labelledby="keys-title">
     <header>
@@ -293,6 +311,7 @@
 <script src="layout-menu.js"></script>
 <script src="nav.js"></script>
 <script src="parts.js"></script>
+<script src="range-layout.js"></script>
 <script src="range-data.js"></script>
 <script src="range.js"></script>
 <script src="profile.js"></script>

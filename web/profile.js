@@ -167,7 +167,7 @@
       else remaining.push(i);
     }
     const loaded=remaining.length+nested.length;
-    if (nested.length===units.length && units===X.allInView()) {
+    if (nested.length===units.length && units===X.profileScope().units) {
       const t=yield* totals(units);
       let seen=0;
       for (const id of t.ids) {
@@ -224,21 +224,21 @@
   // Keep the full view and at most one selection. Opening a selected unit
   // should never require merging every recording first.
   function* treeSteps(unit=null) {
-    const key=JSON.stringify([X.layout.version,X.chunksLoaded(),unit===null ? X.viewKey() : unit]);
+    const key=JSON.stringify([X.layout.version,X.chunksLoaded(),unit===null ? X.profileScope().key : unit]);
     if (unit!==null) {
       if (selection?.key!==key) selection={key,...(yield* build([unit]))};
       return selection;
     }
-    if (overview?.key!==key) overview={key,...(yield* build(X.allInView()))};
+    if (overview?.key!==key) overview={key,...(yield* build(X.profileScope().units))};
     return overview;
   }
 
   // Aggregate names only when the flat profile is requested.
   let flat;
   function* nameSteps() {
-    const key=JSON.stringify([X.layout.version,X.viewKey()]);
+    const key=JSON.stringify([X.layout.version,X.profileScope().key]);
     if (flat?.key===key) return flat.rows;
-    const units=X.allInView();
+    const units=X.profileScope().units;
     const {byPath,size}=yield* X.layout.nameIndex();
     const t=yield* totals(units);
     const entries=new Array(size), rows=[];
@@ -351,13 +351,13 @@
   // origin links, and start independent callee graphs; their overlapping durations never divide a parent's width.
   let focusCache = null;
   function* focusSteps(name, unit=null) {
-    const key=JSON.stringify([name,unit,X.viewKey(),X.layout.version,X.chunksLoaded()]);
+    const key=JSON.stringify([name,unit,X.profileScope().key,X.layout.version,X.chunksLoaded()]);
     if (focusCache?.key === key) return focusCache.value;
     const count = (n, dur, self, async, derived) => { n.dur += dur; n.self += self; if (!derived) n.n++; if (async && !derived) n.flowN++; n.async = n.flowN > 0; n.mixed = n.async && n.flowN < n.n; };
     const up=direction(name), down=direction(name);
     const callers=up.head, callees=down.head;
     const flows = new Map(), origins = new Set();
-    const units=unit===null ? X.allInView() : [unit], all=units.length;
+    const units=unit===null ? X.profileScope().units : [unit], all=units.length;
     const nested=[], other=[];
     for (const i of units) if (X.hasSpans(i)) {
       if (X.layout.ready && X.layout.pathsOf(i).nestedFlow) nested.push(i);

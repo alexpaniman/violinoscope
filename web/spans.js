@@ -231,7 +231,7 @@
     const tree=S.tableTree ? yield* X.profile.treeSteps() : null;
     const mine=yield* ownTimes(S.sel,tree);
     const sortKey=(S.sel===null && !VALUE[S.sort.key]) || (tree && ['callers','callees'].includes(S.sort.key)) ? 'self' : S.sort.key;
-    const table=yield* tableData(tree,`${X.viewKey()}|${X.layout.version}`,q,sortKey,mine);
+    const table=yield* tableData(tree,`${X.profileScope().key}|${X.layout.version}`,q,sortKey,mine);
     let maxOneSelf=1e-9,maxOneTotal=1e-9,work=0;
     if (mine) for (const [k,v] of mine) {
       if (!(++work&8191)) yield;
@@ -255,7 +255,7 @@
     }
     lastKey = key;
     const scrollTop = root.scrollTop;
-    const one = S.sel !== null, {groups,totalMs} = X.unitsInView(true), T = X.T;
+    const one = S.sel !== null, {groups,totalMs} = X.profileScope(), T = X.T;
 
     const marks = !tree && groups.size > 1;
     const th = (k, label, cls, title) => `<th data-sort="${k}" class="${cls || ''}${sortKey === k ? ' on' : ''}"${title ? ` title="${esc(title)}"` : ''} aria-sort="${sortKey === k ? (S.sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">`
@@ -265,7 +265,7 @@
     const inView = data.groups.map((_, k) => k).filter((k) => groups.has(data.groups[k].id));
     const glyphs = (r) => (marks && r.groups.size < inView.length ? `<span class="marks" title="${esc(`Only in ${inView.filter((k) => r.groups.has(k)).map((k) => X.groupName(data.groups[k].id)).join(', ')}`)}">${inView.filter((k) => r.groups.has(k)).map((k) => {
       const g = data.groups[k].id, side = X.sideKey(g);
-      return X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side], X.groupName(g));
+      return X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side], X.groupName(g));
     }).join('')}</span>` : '');
     const u1 = one ? data.units[S.sel] : null;
     const oneTime = (v, max) => (v === null ? '<td class="num time mine"><span class="v">–</span><span class="meter"></span></td>'
@@ -299,7 +299,9 @@
         + (tree ? '' : `<td class="num count">${X.fmtInt(r.callers)}</td><td class="num count">${X.fmtInt(r.callees)}</td>`)
         + `${one ? oneTime(value?.self ?? null, maxOneSelf) + oneTime(value?.total ?? null, maxOneTotal) : ''}<td class="table-fill" aria-hidden="true"></td></tr>`;
     };
-    body.innerHTML = table + (q && !rows.length ? '<p class="spans-none">No matching spans</p>' : '');
+    const empty=groups.size ? 'No matching spans' : X.allInView().length ?
+      'Select a dot or assign a dataset to Left or Right to inspect its spans.' : 'No spans in view';
+    body.innerHTML = table + (!rows.length ? `<p class="spans-none">${empty}</p>` : '');
     root.scrollTop = scrollTop;
     const tbody=body.querySelector('tbody'), rowHeight=31, columns=(tree?6:8)+(one?2:0)-(compact?1:0);
     const header=body.querySelector('thead').offsetHeight;

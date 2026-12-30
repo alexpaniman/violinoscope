@@ -12,6 +12,20 @@
   const meta = data.meta;
   const X = window.TX = { R, M, data, meta };
 
+  // An opaque HTTP origin is typical of a sandboxed preview. Local HTML
+  // can also have a null origin and must retain normal file downloads.
+  X.preview=window.origin==='null' && /^https?:$/.test(location.protocol);
+  let storageWarning=false;
+  X.storeLocal=(key,value,quiet=false)=>{
+    try { localStorage.setItem(key,JSON.stringify(value)); }
+    catch (_) {
+      if (quiet || storageWarning) return;
+      storageWarning=true;
+      X.toast(X.preview ? 'Edits last only in this preview. Open the original HTML locally to save changes.' :
+        'Browser storage unavailable. Download the HTML to keep your changes.');
+    }
+  };
+
   // Coalesce paint requests from scroll and resize observers in every view.
   const scheduled = new Set();
   X.schedule = fn => {
@@ -141,7 +155,7 @@
       if (largest) left.add(largest.id);
     }
     for (const g of data.groups) {
-      const side = left.has(g.id) ? 'left' : !right.size || right.has(g.id) ? 'right' : g.units.length <= 5 ? 'marker' : 'off';
+      const side = left.has(g.id) ? 'left' : !right.size || right.has(g.id) ? 'right' : g.units.length <= 5 ? 'extra' : 'off';
       S.side[g.id] = side;
     }
   }
@@ -158,7 +172,8 @@
     const range=withRange && S.range, key=range ? X.viewKey() : JSON.stringify(S.side);
     const previous=range ? visible : unfiltered;
     if (previous?.key===key) return previous;
-    const units=[], left=[], right=[], markers=new Map(), outlines=new Map();
+    const units=[], left=[], right=[], extras=new Map();
+    for (const {id} of X.report.groups()) if (S.side[id]==='extra') extras.set(id,[]);
     const groups=new Set(), counts=new Map();
     let totalMs=0;
     data.units.forEach((u, i) => {
@@ -171,23 +186,41 @@
       totalMs+=u.ms;
       if (side === 'left') left.push(i);
       else if (side === 'right') right.push(i);
-      else if (side === 'leftOutlines' || side === 'rightOutlines') {
-        if (!outlines.has(u.g)) outlines.set(u.g, []);
-        outlines.get(u.g).push(i);
-      } else if (side === 'marker') { if (!markers.has(u.g)) markers.set(u.g, []); markers.get(u.g).push(i); }
+      else extras.get(u.g).push(i);
     });
-    const result={key,units,left,right,markers,outlines,groups,counts,totalMs};
+    // A view that can only draw a single aggregate must not blend unrelated
+    // recordings into the comparison. A lone Extra can stand on its own.
+    const hasSides=Object.values(S.side).some(r=>r==='left' || r==='right');
+    const primary=extras.size && (hasSides || extras.size>1) ? units.filter(i=>S.side[data.units[i].g]!=='extra') : units;
+    const profile=primary===units ? {key,units,groups,totalMs} : {
+      key,units:primary,groups:new Set([...groups].filter(id=>!extras.has(id))),
+      totalMs:primary.reduce((sum,i)=>sum+data.units[i].ms,0)
+    };
+    const result={key,units,left,right,extras,profile,groups,counts,totalMs};
     if (range) visible=result; else unfiltered=result;
     return result;
   };
   X.allInView = () => X.unitsInView(true).units;
+  // A selected Extra opens its own profile. In particular Spans must
+  // include calls unique to that recording, even with no main sides.
+  let extraProfile;
+  X.profileScope = () => {
+    const view=X.unitsInView(true), id=data.units[S.sel]?.g;
+    const units=view.extras.get(id);
+    if (!units || units===view.profile.units) return view.profile;
+    if (extraProfile?.units!==units) {
+      extraProfile={key:JSON.stringify([view.key,id]),units,groups:new Set([id]),
+        totalMs:units.reduce((sum,i)=>sum+data.units[i].ms,0)};
+    }
+    return extraProfile;
+  };
 
   // ---------------------------------------------------------------------------------------------------------
   // Colours.
 
   const phasePalette = {
-    light: {teal:'#268277',violet:'#8063ac',gold:'#ae7e22',rose:'#b45074',olive:'#6e8738',cyan:'#307f9d',mauve:'#986698',coral:'#bf6954'},
-    dark: {teal:'#59ada2',violet:'#a08bd9',gold:'#c6a04c',rose:'#d380a3',olive:'#9cb564',cyan:'#72b4ce',mauve:'#b88fbd',coral:'#da9281'}
+    light: {teal:'#009482',violet:'#7158d6',gold:'#bf8500',rose:'#d84277',olive:'#789621',cyan:'#1579c3',mauve:'#af49ba',coral:'#de602a'},
+    dark: {teal:'#35c6a6',violet:'#a091ff',gold:'#f8c451',rose:'#f575a1',olive:'#aace56',cyan:'#60b8ff',mauve:'#d77add',coral:'#ff9260'}
   };
   X.T = null;
   let tokenColumns;

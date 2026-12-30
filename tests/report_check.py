@@ -50,7 +50,7 @@ async def main():
               const p=TX.prepare('ms',true),zero=p.cols.findIndex(c=>c.id==='zero'),absent=p.cols.findIndex(c=>c.id==='absent');
               const before=JSON.stringify(TX.layout.state());TX.report.select('main');
               const q=TX.prepare('ms',true);
-              return {zero:p.model.cols[zero].halves.left.median,missing:Number.isNaN(p.model.cols[absent].halves.left.median),
+              return {zero:p.model.cols[zero].series[0].median,missing:Number.isNaN(p.model.cols[absent].series[0].median),
                 same:before===JSON.stringify(TX.layout.state()),axis:[q.scale.lo,q.scale.hi],view:TX.layouts.current().view,
                 legend:TX.report.groups().map(g=>g.id)};
             }''')

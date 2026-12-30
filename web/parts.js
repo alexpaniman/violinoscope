@@ -240,13 +240,18 @@
       return {score,pieces:top===0 ? [best,rest] : [rest,best],silent};
     }
 
-    function* detailSteps(part) {
+    function* detailSteps(part,expand) {
       const details=[];
       for (const node of part.nodes || [part.node]) {
         details.push(node);
         if (!(details.length & 8191)) yield;
-        if (part.kind==='whole' || node!==part.node) for (let k=child[node];k;k=next[k]) {
-          details.push(child[k] ? under(k) : k);
+        if (part.kind!=='whole' && node===part.node) continue;
+        // A detail is either own time or a complete subtree. Open only
+        // branches that cross a requested boundary, reusing preorder slices.
+        for (let i=start[node]+1;i<end[node];) {
+          const k=order[i], whole=child[k] && !expand?.[k];
+          details.push(whole ? under(k) : k);
+          i=whole ? end[k] : i+1;
           if (!(details.length & 8191)) yield;
         }
       }
@@ -261,7 +266,7 @@
       else unused.push({ks:under(k),silent:true});
     }
     const first=live.length ? yield* group(null,live,scores) : null;
-    return function* cut(limit) {
+    return function* cut(limit,expand) {
       const silent=unused.slice(), bands=first ? [first] : [];
       while (bands.length < limit) {
         let index = -1, best = null;
@@ -276,17 +281,17 @@
         yield;
       }
       const result=[];
-      for (const part of bands) result.push({...part,details:yield* detailSteps(part)});
+      for (const part of bands) result.push({...part,details:yield* detailSteps(part,expand)});
       return result.concat(silent);
     };
   }
   const cuts = new WeakMap();
-  X.partitionSteps = function* (mean, branches, tops, none, limit=14) {
+  X.partitionSteps = function* (mean, branches, tops, none, limit=14, expand) {
     let entry = cuts.get(mean);
     if (!entry || entry.branches !== branches || entry.tops !== tops || entry.none !== none) {
       entry = {branches,tops,none,cut:yield* partitions(mean,branches,tops,none)};
       cuts.set(mean,entry);
     }
-    return yield* entry.cut(limit);
+    return yield* entry.cut(limit,expand);
   };
 })();

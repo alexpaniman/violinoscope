@@ -16,6 +16,7 @@
       RC.split=split;
       RC.limit=null;
       RC.ranking=null;
+      RC.order=null;
       RC.panels=split ? RC.groups.map(group=>({groups:[group]})) : [{groups:RC.groups}];
     }
     return RC;
@@ -80,7 +81,7 @@
   // Use the same frequency scale and bin boundaries on every panel.
   // Narrow views combine adjacent bins rather than drawing hairline bars.
   function histogram(rc,layout) {
-    const {w,xOfL,HIST,END,onlyTimes}=layout, T=X.T;
+    const {w,xOfL,HIST,END}=layout, T=X.T;
     const groups=rc.groups, stride=w<220 ? 4 : w<470 || !rc.split && groups.length>1 ? 2 : 1;
     rc.stride=stride;
     const nb=rc.NB/stride, width=w/nb;
@@ -102,7 +103,7 @@
       series.set(group,row);
     }
     let peak=0;
-    for (const g of series.keys()) if (!g.marker) {
+    for (const g of series.keys()) {
       const row=series.get(g);
       peak=Math.max(peak,...row.measured,...(row.projected || []));
     }
@@ -118,7 +119,7 @@
       const y=panel.y+HIST-2, count=panel.groups.length;
       const gap=clamp(width*.18,1,3), bw=(width-gap)/Math.max(count,1);
       const side=panel.groups[0]?.side;
-      const refs=rc.refs.filter(g=>g.marker || !rc.split || S.side[g.g]===side+'Outlines');
+      const refs=rc.refs;
       out.push(`<path d="M${x(0)} ${n1(y)}H${END}" stroke="${T.line}"/>`);
       panel.groups.forEach((g,i)=>{
         const row=series.get(g), color=T[g.side];
@@ -131,7 +132,7 @@
         out.push(`<path class="range-bars" data-side="${g.side}" d="${path}" fill="${color}" opacity=".79"/>`);
         if (row.projected) out.push(outline(y,row.projected,count===1 ? T.m3 : color,true));
       });
-      const legend=onlyTimes ? panel.groups.concat(refs) : panel.groups;
+      const legend=panel.groups.concat(refs);
       const slots=Math.max(2,Math.floor((HIST-4)/16));
       const rows=Math.min(legend.length,slots);
       for (let i=0;i<rows;i++) {
@@ -145,25 +146,15 @@
         const available=layout.W-END-32, room=available-8-X.textWidth(n,11,400);
         const name=room<60 ? (g.side ? X.sideNames(g.side,X.report.shortName) : X.report.shortName(g.g)) : label;
         const showCount=room>=60 || X.textWidth(name,11.5,600)<=room;
-        out.push(`<g><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
+        out.push(`<g class="range-series"><title>${esc(label)} · ${esc(X.nUnits(g.units.length))}</title>`);
         if (g.side) out.push(`<rect x="${END+14}" y="${n1(ly-4)}" width="8" height="8" rx="2" fill="${color}"/>`);
         else out.push(`<g transform="translate(${END+12} ${n1(ly-6)})">${X.glyph(S.side[g.g],color)}</g>`);
         out.push(X.txt(END+27,ly,X.fitText(name,11.5,600,showCount ? room : available),{base:'central',fill:T.ink,size:11.5,weight:600}));
         if (showCount) out.push(X.txt(layout.W-3,ly,n,{base:'central',anchor:'end',fill:T.muted,size:11,tabular:true}));
         out.push('</g>');
       }
-      // Reference datasets stay references. Never fold an outline or a
-      // dot into the denominator of either side's phase breakdown.
-      for (const g of refs) {
-        const color=T[X.sideKey(g.g)];
-        if (g.marker) {
-          const ticks=new Set();
-          for (const i of g.units) ticks.add(Math.round(xOfL(rc.log(data.units[i].ms))*3)/3);
-          for (const px of ticks) out.push(`<circle cx="${n1(px)}" cy="${n1(y)}" r="2.6" fill="${T.surface}" stroke="${color}" stroke-width="1.4"/>`);
-        } else {
-          out.push(outline(y,series.get(g).measured,color,false));
-        }
-      }
+      // Extras share the horizontal clock but never supply phase time.
+      for (const g of refs) out.push(outline(y,series.get(g).measured,T[X.sideKey(g.g)],false));
       if (S.sel!==null && (!rc.split || S.side[data.units[S.sel].g]===side || refs.some(g=>g.g===data.units[S.sel].g))) {
         const px=n1(xOfL(rc.log(data.units[S.sel].ms)));
         out.push(`<path d="M${px} ${panel.y}V${n1(y)}" stroke="${T.sel}" stroke-width="2"/>`);
@@ -202,6 +193,29 @@
     return out.join('');
   }
 
+  // Part of the chart SVG so the key is identical in an exported picture.
+  function phaseLegend(rc,width) {
+    const families=new Map(), out=[];
+    const parts=rc.panels[0].bands?.byColor || [];
+    for (const p of parts) {
+      if (!p.hue || !rc.panels.some(panel=>panel.bands.visible.has(p))) continue;
+      if (!families.has(p.hue)) families.set(p.hue,new Set());
+      families.get(p.hue).add(rc.panels[0].source.breakdown.labels[p.family]);
+    }
+    let x=7, y=14;
+    for (const [hue,names] of families) {
+      const name=Array.from(names).join(' · ');
+      const label=X.fitText(name,11,500,Math.min(width-32,232));
+      const w=X.textWidth(label,11,500)+14;
+      if (x>7 && x+w>width-7) {x=7;y+=18;}
+      out.push(`<g transform="translate(${n1(x)} ${y})"><title>${esc(name)}</title>`,
+        `<rect y="-4" width="9" height="9" rx="2" fill="${X.T.phasePalette[hue]}"/>`,
+        X.txt(14,0,label,{base:'central',fill:X.T.ink,size:11,weight:500}),'</g>');
+      x+=w+18;
+    }
+    return {height:out.length ? y+9 : 0, svg:out.join('')};
+  }
+
   function renderCard() {
     const rc=rangeDomain(), card=$('rangecard'), svg=$('range-svg'), T=X.T;
     const picture=$('range-picture');
@@ -210,24 +224,33 @@
     for (const b of $('range-mode').children)
       b.setAttribute('aria-pressed',(b.dataset.plots==='split')===rc.split);
     const colors=$('range-colors');
-    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.some(g=>!g.marker);
-    colors.parentElement.hidden=onlyTimes || !rc.groups.length;
-    if (rc.groupColors!==colors.checked) X.rangeData.orderBands(rc,colors.checked);
+    const onlyTimes=rc.groups.length ? X.layout.pathCount===1 : rc.refs.length>0;
     const W=svg.clientWidth || card.clientWidth-24, PAD=7;
     const labels=clamp(W*.36,105,310), w=Math.max(1,W-2*PAD-labels), END=PAD+w;
     const xOfL=l=>PAD+(l-rc.lo)/(rc.hi-rc.lo)*w;
     const GAP=rc.split ? 13 : 0, N=rc.panels.length;
     const room=innerHeight-svg.getBoundingClientRect().top-50-GAP;
     const natural=(rc.split ? 130 : 185)+Math.max(0,W-400)*.13;
-    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : 43;
-    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,room/N-HIST-5));
-    const limit=Math.max(2,Math.floor(Math.min(DOMH/14,W/34)));
+    const minHist=Math.max(43,Math.min(5,rc.panels[0].groups.length+rc.refs.length)*16+5);
+    const HIST=onlyTimes ? clamp(natural+cardSize.extraHeight/N,64,Math.max(64,room/N-5)) : minHist;
+    // Reserve room for the key without coupling the partition budget to
+    // how many names happened to fit on the previous render.
+    const DOMH=onlyTimes ? 0 : clamp(natural+cardSize.extraHeight/N,74,Math.max(74,(room-42)/N-HIST-5));
+    const limit=clamp(Math.floor(Math.min(DOMH/X.rangeLayout.GAP,W/34)),2,28);
     const empty=!rc.groups.length, waiting=X.scenarioOn() && !X.proj();
-    if (!onlyTimes && !empty && !waiting) prepare(rc,limit);
+    const reorder=rc.DOMH!==DOMH || rc.groupColors!==colors.checked;
+    rc.DOMH=DOMH;
+    rc.groupColors=colors.checked;
+    if (!onlyTimes && !empty && !waiting) {
+      if (reorder && rc.limit===limit) X.rangeData.orderBands(rc,colors.checked);
+      prepare(rc,limit);
+    }
+    colors.parentElement.hidden=!!rc.pending || rc.order?.grouped===rc.order?.relaxed;
     picture.disabled=waiting || !!rc.pending || !!rc.error;
     svg.setAttribute('aria-busy',String(waiting || !!rc.pending));
-    const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19;
-    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST,onlyTimes});
+    const legend=phaseLegend(rc,W);
+    const out=[], H=HIST+5+DOMH, bottom=H*N+GAP, Ht=bottom+19+legend.height;
+    const drawHistogram=histogram(rc,{W,w,xOfL,PAD,END,HIST});
     for (const [i,panel] of rc.panels.entries()) {
       panel.y=i*(H+GAP);
       panel.top=panel.y+HIST+5;
@@ -243,6 +266,7 @@
       out.push('</g>');
     }
     out.push(ticks(rc,xOfL,w,bottom+15));
+    if (legend.svg) out.push(`<g class="phase-legend" transform="translate(0 ${n1(bottom+19)})">${legend.svg}</g>`);
     for (let i=0;i<2;i++) {
       out.push(`<rect class="range-mask" height="${n1(bottom)}" fill="${T.surface}" fill-opacity=".68"/>`);
       out.push(`<g class="range-handle"><path d="M0 1V${HIST}" stroke="${T.ink}" stroke-width="1.25"/>`);
@@ -251,7 +275,7 @@
     svg.setAttribute('viewBox',`0 0 ${W} ${Ht}`);
     svg.setAttribute('height',Ht);
     svg.innerHTML=out.join('');
-    Object.assign(rc,{W,PAD,w,xOfL,DOMH,HIST});
+    Object.assign(rc,{W,PAD,w,xOfL,bottom,HIST});
     updateHandles(rc);
   }
 
@@ -279,13 +303,12 @@
   // the bands are lightly veiled.
   function dominanceSvg(dom,xOfL,y0,h,W,id) {
     const out=[], T=X.T, G=dom.grid.length, cum=dom.cum;
-    const parts=dom.parts.map(({hue,label,other})=>{
-      const stroke=T.phasePalette[hue] || T.unowned;
-      return {label,stroke,fill:X.mix(stroke,T.surface,other ? .6 : .22)};
+    const parts=dom.parts.map(({hue,label,kind,visible,shade})=>{
+      const stroke=T.phasePalette[hue] || X.mix(T.unowned,T.ink,.36);
+      const fade=kind==='remainder' ? (hue ? .42 : .67) : [.07,.32,.19][shade%3];
+      return {label,hue,visible,stroke,fill:X.mix(stroke,T.surface,fade)};
     });
-    // Keep the shared phase keys so hover works across plots. A phase
-    // absent on this side has no band to label or outline here.
-    const visible=parts.map((_,k)=>k).filter(k=>dom.mean.some(row=>row[k]>0));
+    const visible=parts.map((_,k)=>k).filter(k=>parts[k].visible);
     if (!visible.length) return out;
     const yOf = (v) => y0 + v * h, xa = xOfL(dom.grid[0]), xb = xOfL(dom.grid[G - 1]);
     out.push(`<defs><clipPath id="dom-clip-${id}"><rect x="${n1(xa)}" y="${n1(y0)}" width="${n1(xb - xa)}" height="${n1(h)}" rx="6"/></clipPath></defs><g clip-path="url(#dom-clip-${id})">`);
@@ -293,31 +316,32 @@
       let top = '', bottom = '';
       for (let j = 0; j < G; j++) top += `${top ? 'L' : 'M'}${n1(xOfL(dom.grid[j]))} ${n1(yOf(cum[j][k]))}`;
       for (let j = G - 1; j >= 0; j--) bottom += `L${n1(xOfL(dom.grid[j]))} ${n1(yOf(cum[j][k + 1]))}`;
-      out.push(`<path class="band" data-k="${k}" d="${top}${bottom}Z" fill="${parts[k].fill}" stroke="${T.surface}" stroke-width="1.2" stroke-linejoin="round"/>`);
+      out.push(`<path class="band" data-k="${k}" data-hue="${parts[k].hue || ''}" d="${top}${bottom}Z" fill="${parts[k].fill}" stroke="${T.surface}" stroke-width="1.2" stroke-linejoin="round"/>`);
     }
     // Few compilations: veiled.
     for (let j = 0; j < G;) {
       if (!dom.wide[j]) { j++; continue; }
       const a = j;
-      while (j<G && dom.wide[j]===dom.wide[a]) j++;
+      while (j<G && dom.wide[j]===dom.wide[a] && !!dom.support[j]===!!dom.support[a]) j++;
       // From halfway to the grid point before to halfway to the one after.
       const mid = (q) => (xOfL(dom.grid[clamp(q, 0, G - 1)]) + xOfL(dom.grid[clamp(q + 1, 0, G - 1)])) / 2;
       const x0 = mid(a - 1), x1 = mid(j - 1);
-      out.push(`<rect class="sparse" x="${n1(x0)}" y="${n1(y0)}" width="${n1(Math.max(1, x1 - x0))}" height="${n1(h)}" fill="${T.surface}" fill-opacity="${dom.wide[a]===2 ? .82 : .2}"/>`);
+      const shade=dom.wide[a]===2 ? .78 : dom.support[a] ? .13 : j-a>G/20 ? .66 : .36;
+      out.push(`<rect class="sparse" x="${n1(x0)}" y="${n1(y0)}" width="${n1(Math.max(1, x1 - x0))}" height="${n1(h)}" fill="${T.surface}" fill-opacity="${shade}"/>`);
     }
     out.push('</g>');
-    // Names at the right, each level with its band's end, spread apart where bands are thin.
-    const GAP = 12.5, at = visible.map(k => ({ k, y: yOf((cum[G - 1][k] + cum[G - 1][k + 1]) / 2), ly: 0 }));
-    // Pushed down to clear the one above, then back up from the bottom to stay inside the chart.
-    at[0].ly = Math.max(at[0].y, y0 + GAP / 2);
-    for (let q = 1; q < at.length; q++) at[q].ly = Math.max(at[q].y, at[q - 1].ly + GAP);
-    at[at.length - 1].ly = Math.min(at[at.length - 1].ly, y0 + h - GAP / 2);
-    for (let q = at.length - 2; q >= 0; q--) at[q].ly = Math.min(at[q].ly, at[q + 1].ly - GAP);
-    for (const { k, y, ly } of at) {
-      out.push(`<path d="M${n1(xb + 2)} ${n1(y)}C${n1(xb + 8)} ${n1(y)} ${n1(xb + 6)} ${n1(ly)} ${n1(xb + 12)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
+    const {GAP}=X.rangeLayout;
+    for (const row of dom.callouts) {
+      const k=row.k, y=y0+row.y, ly=y0+row.ly;
+      out.push(`<path class="band-leader" d="M${n1(xb+1)} ${n1(y)}C${n1(xb+9)} ${n1(y)} ${n1(xb+13)} ${n1(ly)} ${n1(xb+21)} ${n1(ly)}" fill="none" stroke="${parts[k].stroke}" stroke-width="1.2"/>`);
       // The swatch and its label form one continuous hover target.
-      const label=X.fitText(parts[k].label,11,400,W-xb-30);
-      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+14)} ${n1(ly)})">`);
+      let name=parts[k].label;
+      if (dom.callouts.some(r=>r.k!==k && parts[r.k].label===name)) {
+        const parent=dom.parts[k].path.at(-2);
+        if (parent) name=parent+' › '+name;
+      }
+      const label=X.fitText(name,11,400,W-xb-39);
+      out.push(`<g class="band-label" data-k="${k}" transform="translate(${n1(xb+23)} ${n1(ly)})">`);
       out.push(`<rect x="0" y="-${GAP/2}" width="${n1(16+X.textWidth(label,11,400))}" height="${GAP}" fill="transparent"/>`);
       out.push(`<rect y="-4" width="8" height="8" rx="2" fill="${parts[k].fill}"/>`);
       out.push(X.txt(12,0,label,{base:'central',fill:T.ink,size:11}),'</g>');
@@ -364,9 +388,8 @@
       details.splice(at,0,{label,value});
       if (details.length>limit) details.pop();
     }
-    const explanation = part.kind === 'own' ? 'Time not covered by child steps or dependency groups in this breakdown.'
-      : part.kind === 'remainder' && !part.other ? 'Remaining contributions within this phase.'
-      : part.other ? 'Small contributions from across the tree.' : 'Includes these recorded steps and own time.';
+    const explanation=part.other ? 'Time outside the named bands.'
+      : part.kind==='remainder' ? 'Contributions within this phase.' : 'Recorded steps and own time.';
     const rows = details.map((d) => `<div class="part-detail"><span>${esc(d.label)}</span><b>${esc(X.fmtPct(d.value))}</b></div>`);
     if (count > limit) rows.push(`<div class="part-detail k"><span>${count - limit} smaller contributions</span><b>${esc(X.fmtPct(Math.max(0, sum-details.reduce((a, d) => a + d.value, 0))))}</b></div>`);
     return `<div class="t1">${esc(part.label)} · ${esc(X.fmtPct(dom.mean[j][k]))} of ${esc(X.UNIT)} time</div>`
@@ -464,7 +487,7 @@
     svg.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary || e.button!==0) return;
       const at = cardPointer(e);
-      if (!at) return;
+      if (!at || at.y>RC.bottom+19) return;
       const r=S.range || RC.bounds;
       const left=Math.abs(at.x-RC.xa), right=Math.abs(at.x-RC.xb), near=Math.min(left,right)<=9;
       if (!near && (at.x<RC.PAD || at.x>RC.PAD+RC.w)) return;
@@ -483,7 +506,7 @@
       e.stopPropagation();
       const at = cardPointer(e);
       if (!at) return;
-      svg.style.cursor = at.x >= RC.PAD && at.x <= RC.PAD + RC.w ? 'ew-resize' : 'default';
+      svg.style.cursor = at.y<=RC.bottom+19 && at.x >= RC.PAD && at.x <= RC.PAD + RC.w ? 'ew-resize' : 'default';
       if (!drag) return hover(RC,at,e);
       drag.moved = true;
       const v=RC.value(at.l);
@@ -503,7 +526,7 @@
       if (drag?.id===e.pointerId) {drag=null;renderCard();}
     };
     svg.addEventListener('pointerleave', () => { cross.hidden = true; hoverBand(-1); if (!drag) X.hideTip(); });
-    svg.addEventListener('dblclick', e => { const at=cardPointer(e); if(at && at.x>=RC.PAD && at.x<=RC.PAD+RC.w)setRange(null); });
+    svg.addEventListener('dblclick', e => { const at=cardPointer(e); if(at && at.y<=RC.bottom+19 && at.x>=RC.PAD && at.x<=RC.PAD+RC.w)setRange(null); });
     for (const [id, k] of [['range-lo', 0], ['range-hi', 1]]) {
       $(id).addEventListener('change', () => {
         const text = $(id).value.trim().replace(',', '.');

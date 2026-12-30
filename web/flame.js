@@ -17,7 +17,7 @@
     },
     pan(d0, d1, fraction) { const d = fraction * (d1 - d0); return [d0 + d, d1 + d]; },
   };
-  const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade,barText}=P;
+  const P=X.flamePaint, {rowHeight:ROWH,axisHeight:AXIS,shade}=P;
   const LEFT = 16, RIGHT = 20, ROWS = 8, ASYNC_HEAD = 12, TRACK_HEAD = 15;
   const INDEX_ROWS=2048, WIDE_ROWS=262144;
 
@@ -288,7 +288,7 @@
     hot = { bars: [], strips: [], ticks: [], profiles: [] };
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, top, W, H - top);
+    ctx.rect(x0, top, Math.max(0,x1-x0), H - top);
     ctx.clip();
     ctx.font = `500 11px ${X.SANS}`;
     ctx.textBaseline = 'middle';
@@ -498,8 +498,8 @@
     ctx.globalAlpha=1;
     const marks=strip.outlines;
     if (marks) {
-      ctx.strokeStyle=T.ink;ctx.lineWidth=1.5;
-      for (let j=0;j<marks.length;j+=3) ctx.strokeRect(marks[j],marks[j+1],marks[j+2],ROWH-2.5);
+      for (let j=0;j<marks.length;j+=3)
+        P.outline(ctx,Math.max(LEFT,marks[j]),Math.min(W-RIGHT,marks[j+1]),marks[j+2],ROWH-1,T.ink);
     }
   }
   function sampleUnit(strip,sp,i,start,stop,a,scale,edges) {
@@ -539,8 +539,7 @@
       const name=sp.names[flat[r*5]];
       const match=q ? name.toLowerCase().includes(q) : S.name!==null && name===S.name;
       if (match) {
-        (strip.outlines ||= []).push((sx-offset)/density+.75,strip.y0+(d-first)*ROWH+.75,
-          Math.max(1,bw/density-1.5));
+        (strip.outlines ||= []).push((left-offset)/density,(right-offset)/density,strip.y0+(d-first)*ROWH);
       }
       const opacity=(!q && S.name===null) || match ? 1 : -1;
       const base=(d-first)*width, neutral=d===0 ? ROOT_FILL : NEUTRAL_FILL;
@@ -669,7 +668,7 @@
             const part=through ? -1 : X.layout.partOfRow(i,X.alignedRow(i,r));
             const match=dim && matches(names[f[r*5]]);
             if (match || (activeUnit===i && activeRow===r))
-              (strip.outlines ||= []).push(css(x)+.75,l.y0+flow.depth[r]*ROWH+.75,1);
+              (strip.outlines ||= []).push(css(x),css(x+1),l.y0+flow.depth[r]*ROWH);
             strip.pixels[pos]=(dim && !match ? -1 : 1)*(part<0 ? NEUTRAL_FILL : FIRST_PHASE+part);
             strip.units[pos]=i; strip.rows[pos]=r;
             continue;
@@ -694,6 +693,7 @@
           const x0=pixel(sx), x1=pixel(ex);
           edges.add(row-1,x0,x1,y,h);
           const start=Math.max(css(x0),xL), stop=Math.min(css(x1),xR);
+          const text=through && h>=11 ? P.labelPaint(ctx,start,stop) : null;
           if (!through && bw>=1 && stop>start) {
             ctx.fillStyle=fill; ctx.fillRect(start,y,stop-start,h);
           } else if (bw>=1 && stop>start) {
@@ -703,7 +703,7 @@
             const extend=(end,color)=>{
               if (end<=until) return;
               if (color!==paint) {
-                if (until>from) { ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h); }
+                if (until>from) { text?.band(from,paint);ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h); }
                 from=until; paint=color;
               }
               until=end;
@@ -713,11 +713,11 @@
               extend(Math.min(stop,snap(a+hi*scale/1000)),hollow ? shade(T,T.cols[part]) : T.cols[part]);
             },sp,us=>pixel(a+us*scale/1000));
             extend(stop,fill);
-            if (until>from) {ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
+            if (until>from) {text?.band(from,paint);ctx.fillStyle=paint;ctx.fillRect(from,y,until-from,h);}
           } else if (bw<1) {
             ctx.fillStyle=fill;ctx.fillRect(sx,y,Math.max(1/density,bw),h);
           }
-          if (hollow) { ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.strokeRect(sx + 0.6, y + 0.6, Math.max(1, bw - 1.2), h - 1.2); }
+          if (hollow) P.outline(ctx,start,stop,y,h,color,1.2);
           if (Math.min(ex,xR)-Math.max(sx,xL)>26 && h>=11) {
             let tx = Math.max(sx, xL) + 4;
             const label = s.depth === 0 ? `${data.units[i].l} · ${X.fmtMs(s.dur)}` : s.name;
@@ -729,12 +729,12 @@
             }
             const room = Math.min(ex, xR) - tx - 3;
             const t = room > 14 ? X.fitText(label, 11, 500, room) : '';
-            if (t) barText(ctx,t,tx,y+h/2,fill);
+            if (t && text) text.draw(t,tx,y+h/2,fill);
+            else if (t) {ctx.fillStyle=X.inkOn(fill);ctx.fillText(t,tx,y+h/2);}
           }
           if (dim || fade !== 1) ctx.globalAlpha = 1;
           if (match || (activeUnit===i && activeRow===r)) {
-            ctx.strokeStyle = T.ink; ctx.lineWidth = 1.5;
-            ctx.strokeRect(sx + 0.75, y + 0.75, Math.max(1, bw - 1.5), h - 1.5);
+            P.outline(ctx,start,stop,y,h,T.ink);
           }
           hot.bars.push({ i, x0: sx, x1: ex, y0: y, y1: y + Math.max(h, 3), r });
         }
@@ -749,7 +749,7 @@
         hot.bars.push({ i, x0: a, x1: b, y0: l.y0, y1: l.y0 + ROWS * ROWH, r: -1 });
         ctx.globalAlpha = 1;
       }
-      if (sel) { ctx.strokeStyle = T.sel; ctx.lineWidth = 2; ctx.strokeRect(a - 1, l.y0 - 1, w + 2, ROWH + 1); }
+      if (sel) P.outline(ctx,Math.max(xL,snap(a)),Math.min(xR,snap(b)),l.y0,ROWH-1,T.sel,2);
     }
     flushTicks();
     if (strip) paintStrip(strip,T,root);
@@ -757,8 +757,10 @@
   }
 
   function paintHeavy(top, T) {
-    if (profile.comparison && !profile.units) {
-      ctx.fillStyle=T.muted;ctx.fillText('No matching queries in this selection.',LEFT,top+18);return;
+    if (!profile.all) {
+      const message=profile.comparison ? 'No matching queries in this selection.' :
+        X.allInView().length ? 'Select a dot or assign a dataset to Left or Right.' : 'No spans in view';
+      ctx.fillStyle=T.muted;ctx.fillText(message,LEFT,top+18);return;
     }
     heavyBlock(profile.sync, profile.tracks, top + 8 - scrollY, T);
   }
@@ -800,7 +802,7 @@
   // Pointer and keys.
 
   function barAt(px, py) {
-    if (!hot) return null;
+    if (!hot || px<LEFT || px>=W-RIGHT) return null;
     for (const {chart,y0,xL,unit,start} of hot.profiles) {
       const line=chart.levels[Math.floor((py-y0)/ROWH)];
       const heavy=X.flameGeometry.frameAt(line,start+(px-xL)*unit,unit*.5);

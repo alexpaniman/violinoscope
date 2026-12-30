@@ -8,7 +8,7 @@ Violinoscope turns traces and sampled profiles into an interactive, offline HTML
 
 Each dot is one compilation. Wider sections mean more compilations clustered at that value. In this sample, **Optimization** takes a median **6%** of compilation time for Clang itself (blue, left) and **10%** for its unit tests (orange, right). Switch from **Share** to **Time** to compare durations.
 
-The [offline demo](docs/clang.html) includes 832 compilations. The dataset menu also lets you bring in the regression tests. [How the sample was collected](examples/clang/README.md)
+The [offline demo](docs/clang.html) includes 832 compilations. Set the regression tests to **Extra** to see a third distribution beside the blue and orange halves. The speedup still compares Clang with its unit tests. [How the sample was collected](examples/clang/README.md)
 
 ## Use your own traces
 
@@ -26,7 +26,8 @@ Set `--unit` to the name of the span that represents one measurement. Omit it to
 
 1. In **Phases**, choose **Layouts → Suggest layout** or use **+** to pick spans. Drag one violin onto a sibling to group them.
 2. Open the duration chart and drag across the slow end of the histogram. Both recordings use the same range. Double-click to clear it.
-3. Click a dot and open **Timeline → Waterfall** to see where that run spent its time. Press **/** to find a call by name.
+3. Click a phase name to check total time, call count and time per call. Switch from **Median** to **Total** below the violins to see how much of the whole workload that phase accounts for.
+4. Click a dot and open **Timeline → Waterfall** to see where that run spent its time. Press **/** to find a call by name, or paste a run label or trace ID to select it.
 
 [![Waterfall for PassBuilder.cpp. Of the 33.4 seconds spent compiling, 10.6 seconds went to the optimizer and 5.62 seconds to code generation.](docs/clang-waterfall.png)](docs/clang-waterfall.png)
 
@@ -35,7 +36,7 @@ Here, `PassBuilder.cpp` took **33.4 s** to compile. Expand **Backend** to see th
 <details>
 <summary><b>Explore by duration, execution order or call path</b></summary>
 
-**Duration** groups runs by how long they took. The colored bands show which phases take up more of the slow runs.
+**Duration** groups runs by how long they took. Read across to see which phases dominate the slow runs. The color key below the plots also appears in exported pictures.
 
 [![Two duration histograms with phase shares below them, one for each Clang recording.](docs/clang-time.png)](docs/clang-time.png)
 
@@ -67,7 +68,7 @@ Select **Catalog client → Remove level**, then drag **Card payment** onto **Pa
 
 **N/A** means there was no matching measurement. A recorded zero still counts. **Timeline** preserves the original calls. Undo an edit with **Ctrl+Z** or **⌘Z** from any tab.
 
-[How to match paths](docs/reports.md#match-span-paths) · [Align four recordings](docs/reports.md#try-four-synthetic-compiler-recordings) · [Try different violin displays](https://raw.githack.com/alexpaniman/violinoscope/main/examples/violin-modes.html)
+[How to match paths](docs/reports.md#match-span-paths) · [Align four recordings](docs/reports.md#try-four-synthetic-compiler-recordings) · [Choose a violin display](docs/reports.md#violin-displays)
 
 ## Save and share
 

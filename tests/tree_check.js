@@ -49,7 +49,7 @@ test('focused profiles group async occurrences by name across distinct dictionar
     names:['Compile','Load','Decode','Decode'],
     rows:[0,-1,0,50000,0, 1,0,0,50000,1, 2,1,0,10000,0, 3,1,20000,20000,0, 2,3,20000,5000,0],
   });
-  Object.assign(X,{viewKey:()=>'all',hasSpans:()=>true,on(){}});
+  Object.assign(X,{profileScope:()=>({key:'all',units:[0]}),hasSpans:()=>true,on(){}});
   require('node:vm').runInNewContext(require('node:fs').readFileSync(`${__dirname}/../web/profile.js`,'utf8'),{window:{TX:X}});
   const {callers,callees}=X.profile.focusTree('Decode',0);
   assert.equal(callers.dur,30);

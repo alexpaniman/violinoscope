@@ -374,7 +374,7 @@ async def first_actions(browser,folder,errors):
             await page.click('#layouts')
             await page.keyboard.press('Escape')
         elif action=='dataset':
-            await page.evaluate("TX.S.side.B='marker';TX.render()")
+            await page.evaluate("TX.S.side.B='extra';TX.render()")
         else:
             await page.evaluate("TX.layout.add(['~pick:A%20task%200000'],TX.ROOT)")
         await page.evaluate('releaseSuggestion()')
@@ -611,11 +611,11 @@ async def main():
               L.fresh();
               const [id]=L.add(['~pick:Observed%20zero']);
               TX.openCard(id,{left:80});
-              const values=[...document.querySelectorAll('#card-pop .totals > span[title]')].map(e=>e.textContent);
+              const values=[...document.querySelectorAll('#card-pop .totals tbody tr')].map(e=>[...e.cells].map(c=>c.innerText));
               TX.panel.closeCard();
               return values;
             }""")
-            assert totals==['N/A','0 ms · 0%'],totals
+            assert totals==[['N/A','–','–','–'],['0 ms','0%','8','0 µs']],totals
             left = await page.evaluate("()=>{TX.layout.fresh();return TX.layout.add(['~pick:Left'])[0]}")
             await page.locator('[data-add]').first.click()
             menu = page.locator('#v-add')
@@ -720,10 +720,10 @@ async def main():
             assert await zero_row.count()==0
             await right_side.click()
             assert await zero_row.locator('.pct').all_text_contents()==['0 ms','0 ms']
-            await page.evaluate("()=>{TX.S.side.A='marker';TX.render()}")
+            await page.evaluate("()=>{TX.S.side.A='extra';TX.render()}")
             assert await right_side.is_hidden()
             assert await zero_row.locator('.pct').all_text_contents()==['0 ms','0 ms']
-            await page.evaluate("()=>{TX.S.side.A='left';TX.S.side.B='marker';TX.render()}")
+            await page.evaluate("()=>{TX.S.side.A='left';TX.S.side.B='extra';TX.render()}")
             assert await left_side.is_hidden() and await zero_row.count()==0
             await page.evaluate("()=>{TX.S.side.B='right';TX.render()}")
             await page.evaluate("""id=>TX.picker.openAdd(id,{left:100,top:300,right:100,bottom:300})""",left)
@@ -766,7 +766,7 @@ async def main():
             await page.locator('[data-layout-load]').first.click()
             assert before == await page.evaluate("TX.layout.state()")
             assert await page.evaluate("TX.layout.check()")
-            await page.evaluate("()=>{for(const id of Object.keys(TX.S.side))TX.S.side[id]='marker';TX.render()}")
+            await page.evaluate("()=>{for(const id of Object.keys(TX.S.side))TX.S.side[id]='extra';TX.render()}")
             await page.locator('[data-add]').first.click()
             assert await left_side.is_hidden() and await menu.locator('.picker-pair:visible').count()==0
             assert 'Left' in await names.all_text_contents()

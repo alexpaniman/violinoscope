@@ -20,6 +20,21 @@ async def footprint(page):
         await page.set_viewport_size(dict(width=w,height=780))
         await page.evaluate('new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))')
         before=await page.evaluate(height)
+        if w>=1200:
+            # Timeline picks the recording and the span together. Even a long
+            # span name must leave room for both the label and its controls.
+            await page.evaluate("""()=>{
+              TX.select(TX.allInView()[0],{keepWindow:true});
+              TX.spans.pick('A very long span name that would normally wrap the toolbar');
+            }""")
+            assert await page.evaluate(height)==before, w
+            assert await page.evaluate("""()=>{
+              const el=s=>document.querySelector(s);
+              return el('#name-text b').offsetWidth>0 && el('#sel-chip b').offsetWidth>0 &&
+                el('#range-chip').offsetWidth>60 &&
+                el('#download').getBoundingClientRect().right<=el('#controls').getBoundingClientRect().right+1;
+            }"""), w
+            await page.evaluate('TX.select(null);TX.spans.pick(null)')
         await page.keyboard.press('/')
         await field.fill('run')
         assert await page.evaluate(height)==before, w
@@ -50,8 +65,8 @@ async def touch(browser,report,errors):
     await page.goto(report.as_uri())
     await page.wait_for_function('window.TX?.violins?.G?.pts.length')
     await page.tap('#chart-options summary')
-    await page.tap('[data-violin-mode=dots]')
-    await page.wait_for_function("TX.violins.G.p.display?.mode==='dots'")
+    await page.tap('[data-violin-mode=rain]')
+    await page.wait_for_function("TX.violins.G.p.display.mode==='rain'")
     height=await page.locator('#controls').evaluate('el=>el.offsetHeight')
     await page.tap('#find-open')
     await page.fill('#find-input','run')

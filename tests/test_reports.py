@@ -94,6 +94,16 @@ class Reports(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'paired view pair'):
                         reports.check_units(report, units)
 
+    def test_extra_recordings_are_independent_of_pairing(self):
+        for role in ('extra', 'leftOutlines', 'rightOutlines', 'markers'):
+            report = {'paired': True, 'inputs': [{'id': key} for key in ('A', 'B', 'C')],
+                      'views': [{'id': 'pair', 'left': ['A'], 'right': ['B'], role: ['C']}]}
+            units = [{'ds': key, 'match': 'same' if key != 'C' else 'unrelated'} for key in ('A', 'B', 'C')]
+            reports.check_units(report, units)
+            units[1]['match'] = 'mismatch'
+            with self.assertRaisesRegex(ValueError, 'paired view pair'):
+                reports.check_units(report, units)
+
     def test_declarative_report_and_rejections(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)

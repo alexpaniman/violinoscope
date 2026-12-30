@@ -35,6 +35,7 @@ function fixture(extra = {}) {
     checkLayout: true,
     chunk: () => ({ names, trees }),
     emit: () => {},
+    storeLocal: () => {},
     render: () => {},
     tokens: () => {},
     chunksLoaded: () => 1,

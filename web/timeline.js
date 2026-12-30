@@ -387,7 +387,7 @@
     let label;
     if (r === 0) {
       const side = X.sideKey(u.g);
-      label = `${X.glyph(side === 'left' || side === 'right' ? side : 'marker', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
+      label = `${X.glyph(side === 'left' || side === 'right' ? side : 'extra', T[side])}<span class="nm">${esc(u.l)}</span><span class="grp">${esc(X.groupName(u.g))}</span>`;
     } else label = `<i style="background:${color}"></i><span class="nm">${X.highlightMatch(name,X.find.term)}</span>`;
     // With a compilation selected the others recede, so it stands out wherever it is.
     const found=X.find.current;

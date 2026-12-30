@@ -175,8 +175,7 @@
       await X.tasks.prepare(update(),check);
       progress?.('Updating phase measurements…');
       await next.commit(()=>{active=fresh;},check);
-      try {localStorage.setItem(key,JSON.stringify({base:initial,rules:config}));}
-      catch (_) {X.toast('Download the report to keep these matches.');}
+      X.storeLocal(key,{base:initial,rules:config});
     } finally {applying=false;}
   }
   X.alignment={chunk:k=>active.chunk(k),prepareChunk:(k,c)=>X.tasks.prepare(active.prepare(k,c)),

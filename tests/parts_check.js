@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);let checks=0;const test=(name,f)=>{f();checks++;console.log('ok '+name);};
 const X={data:{units:[]},proj:()=>null};
-for(const name of ['tasks','parts','range-data'])
+for(const name of ['tasks','parts','range-layout','range-data'])
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../web/${name}.js`,'utf8'),{window:{TX:X}});
 const groupOf=map=>({n:1,keys:Uint32Array.from(map.keys()),sums:Float64Array.from(map.values())});
 const seriesOf=(xs,groups,...rest)=>X.tasks.finish(X.partSeriesSteps(xs,groups.map(groupOf),...rest));
@@ -138,7 +138,7 @@ test('recorded substeps inherit their owner color and stay adjacent on both plot
   return {source:{mean,grid:[0]}};
  }
  const panels=[plot([0,.1,.2,.3,.4]),plot([0,.4,.3,0,.3])];
- X.tasks.finish(X.rangeData.breakdownSteps({panels},8));
+ X.tasks.finish(X.rangeData.breakdownSteps({panels,DOMH:160},8));
  for (const {dom} of panels) {
   assert.deepEqual(Array.from(dom.parts,p=>p.hue),['gold','gold','blue','blue']);
   assert.deepEqual(Array.from(dom.parts,p=>p.node),[1,3,2,4]);
@@ -146,21 +146,22 @@ test('recorded substeps inherit their owner color and stay adjacent on both plot
  }
  near(panels[1].dom.mean[0][1],0);
 });
-test('switching band order restores the original split without rereading paths or changing shares',()=>{
- const labels=['Request','Read','Decode','Write','Encode','Outside'];
- const branches={parent:[-1,0,0,0,0,-1],first:[1,0,0,0,0,0],next:[0,2,3,4,0,0]};
+test('reordering crowded plots keeps the same shares without rereading paths',()=>{
+ const labels=['Request','Read','Decode','Write','Encode','Save','Send','Outside'];
+ const branches={parent:[-1,0,0,0,0,0,0,-1],first:[1,0,0,0,0,0,0,0],next:[0,2,3,4,5,6,0,0]};
  X.layout={
-  *breakdownSteps(){return {labels,ids:labels.slice(0,5),branches,tops:[0],none:5};},
-  familyOf:id=>['Read','Write'].includes(id)?'teal':'gold'
+  *breakdownSteps(){return {labels,ids:labels.slice(0,7),branches,tops:[0],none:7};},
+  familyOf:id=>labels.indexOf(id)<5?'teal':'gold'
  };
- const rows=[[0,.10,.50,.25,.15],[0,.12,.48,.26,.14]];
+ const rows=[[0,.01,.01,.01,.01,.46,.50],[0,.01,.01,.01,.01,.50,.46]];
  const panels=rows.map(row=>{
   const mean=seriesOf([0],[new Map(row.map((v,k)=>[k,v]))],[0],labels.length);
   return {source:{mean,grid:[0]}};
  });
- const rc={panels};
- X.tasks.finish(X.rangeData.breakdownSteps(rc,8));
- function check(order) {
+ const rc={panels,DOMH:134};
+ X.tasks.finish(X.rangeData.breakdownSteps(rc,24));
+ function check() {
+  const order=Array.from(panels[0].dom.parts,p=>p.node);
   for (const [i,{dom}] of panels.entries()) {
    assert.deepEqual(Array.from(dom.parts,p=>p.node),order);
    order.forEach((k,j)=>{
@@ -169,13 +170,76 @@ test('switching band order restores the original split without rereading paths o
    });
    near(dom.cum[0].at(-1),1);
   }
+  return order;
  }
- check([1,3,2,4]);
+ const relaxed=check();
  for (const panel of panels) panel.source.mean.values=()=>assert.fail('Recomputed an existing curve');
- X.rangeData.orderBands(rc,false);
- check([1,4,3,2]);
  X.rangeData.orderBands(rc,true);
- check([1,3,2,4]);
+ assert.notDeepEqual(check(),relaxed);
+ X.rangeData.orderBands(rc,false);
+ assert.deepEqual(check(),relaxed);
+});
+test('a folded band crossing colors retains each family and all tooltip contributions',()=>{
+ const labels=['Task','Prepare','Work','Parse','Clean','Outside'];
+ const branches={parent:[-1,0,0,1,1,-1],first:[1,3,0,0,0,0],next:[0,2,0,4,0,0]};
+ X.layout={
+  *breakdownSteps(){return {labels,ids:labels.slice(0,3),branches,tops:[0],none:5};},
+  familyOf:id=>({Prepare:'rose',Work:'gold'})[id]
+ };
+ const panels=[[.1,.1,.15,.25,.35,.05],[0,.4,.6,0,0,0]].map(row=>({
+  source:{grid:[0],mean:seriesOf([0],[new Map(row.map((v,k)=>[k,v]))],[0],labels.length)}
+ }));
+ const rc={panels,DOMH:120};
+ for (const limit of [1,2,3,4,6]) {
+  X.tasks.finish(X.rangeData.breakdownSteps(rc,limit));
+  for (const {dom} of panels) {
+   near(dom.cum[0].at(-1),1);
+   const covered=new Set();
+   for (const [k,p] of dom.parts.entries()) {
+    near(dom.mean[0][k],p.details.reduce((s,item)=>s+dom.sourceMean.valueAt(item,0),0));
+    for (const id of p.ks) {
+     assert(!covered.has(id));covered.add(id);
+     assert.equal(p.hue,id===2?'gold':[1,3,4].includes(id)?'rose':null);
+    }
+   }
+   assert.deepEqual([...covered].sort(),[0,1,2,3,4,5]);
+   assert(dom.callouts.every(({k})=>dom.parts[k].kind==='whole'));
+  }
+  const prep=d=>d.parts.find(p=>p.visible && p.family===1 && p.node===1);
+  assert.equal(prep(panels[1].dom).label,'Prepare');
+  if (limit===6) assert.equal(prep(panels[0].dom).label,'Rest of Prepare');
+ }
+});
+test('labels stay inside the plot and relax grouping only to shorten crowded leaders',()=>{
+ const {plan,callouts,GAP}=X.rangeLayout;
+ for (const sizes of [[.25,.25,.25,.25],[.01,.01,.01,.01,.46,.5]]) {
+  const byColor=sizes.map((v,i)=>({kind:'whole',hue:i<4?'gold':'rose'}));
+  const bands={byColor,visible:new Set(byColor),curves:new Map(byColor.map((b,i)=>[b,[sizes[i]]]))};
+  const {grouped,relaxed}=plan([{bands}],134);
+  const a=callouts(grouped,bands,134), b=callouts(relaxed,bands,134);
+  if (sizes.length===4) assert.equal(grouped,relaxed);
+  else assert.ok(a.length<b.length);
+  for (const rows of [a,b]) for (const [i,row] of rows.entries()) {
+   assert.ok(row.ly>=GAP/2 && row.ly<=134-GAP/2 && Math.abs(row.ly-row.y)<=14);
+   if (i) assert.ok(row.ly>=rows[i-1].ly+GAP-1e-8);
+  }
+ }
+});
+test('an isolated slow observation never inherits the fast population average',()=>{
+ const labels=['Task','Prepare','Work','Outside'];
+ const branches={parent:[-1,0,0,-1],first:[1,0,0,0],next:[0,2,0,0]};
+ X.data.units=Array.from({length:7},(_,i)=>({ms:i===6?15:i===5?2:1}));
+ X.layout={
+  *breakdownSteps(){return {labels,ids:labels.slice(0,3),branches,tops:[0],none:3,
+    reader:()=>function* (units,visit){for (const i of units) visit(i,i===6?2:1,1,1);}};},
+  familyOf:()=>null
+ };
+ const panel={groups:[{units:[0,1,2,3,4,5,6]}]};
+ X.tasks.finish(X.rangeData.breakdownSteps({panels:[panel],DOMH:160,lo:0,hi:16,NB:16,
+   bin:l=>Math.min(15,Math.floor(l)),log:v=>v,value:v=>v},6));
+ near(panel.source.mean.valueAt(2,239),1);
+ assert.equal(panel.source.support.at(-1).n,1);
+ assert.equal(panel.source.support[110],null);
 });
 test('switching sides regroups sparse bins and weights individual units without rescanning',()=>{
  const labels=['Compile','Prepare','Optimize','Outside'];
@@ -200,7 +264,7 @@ test('switching sides regroups sparse bins and weights individual units without 
  };
  function plot(...groups) {
   const panels=groups.map(sides=>({groups:sides}));
-  const rc={panels,lo:0,hi:4,NB:4,bin:v=>Math.min(3,Math.floor(v)),log:v=>v,value:v=>v};
+  const rc={panels,DOMH:160,lo:0,hi:4,NB:4,bin:v=>Math.min(3,Math.floor(v)),log:v=>v,value:v=>v};
   X.tasks.finish(X.rangeData.breakdownSteps(rc,8));
   return panels.map(p=>p.source);
  }

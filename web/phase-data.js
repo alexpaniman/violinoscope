@@ -163,12 +163,18 @@
     const values = stat === 'median' ? [] : null;
     let sum = 0, duration = 0, count = 0;
     for (const i of units) {
-      if (available && !available[i]) continue;
-      const ms = time(i), total = denominator ? denominator(i) : 0;
+      // Total divides the attributed time by the entire visible clock.
+      // A missing phase still contributes its unit (or parent's) duration,
+      // but never supplies a zero sample for the mean, median or dots.
+      const observed=!available || available[i];
+      if (!observed && !(stat==='total' && denominator)) continue;
+      const total = denominator ? denominator(i) : 0;
       if (denominator && !(total>0)) continue;
+      duration += total;
+      if (!observed) continue;
+      const ms = time(i);
       const value = mode === 'ms' || stat === 'total' ? ms : ms / total;
       sum += value;
-      duration += total;
       count++;
       if (values) values.push(value);
     }
@@ -179,19 +185,16 @@
   function format(value, mode) {
     return Number.isFinite(value) ? mode !== 'ms' ? X.fmtPct(value) : X.comparison.format(value) : 'N/A';
   }
-  // Fill roles pool their datasets. Outlines and markers each keep
-  // their own observations, names and colors, even without a fill.
+  // One pooled cohort per comparison side and one per Extra. Preserve
+  // recording order, including empty lanes after a time filter.
   function groups() {
     const view=X.unitsInView(true), result=[];
     for (const key of ['left','right']) {
       const name=X.sideNames(key);
       if (name) result.push({key,role:key,name,units:view[key]});
     }
-    for (const {id} of X.report.groups()) {
-      const role=S.side[id];
-      if (['marker','leftOutlines','rightOutlines'].includes(role))
-        result.push({key:'dataset:'+id,role,name:X.groupName(id),units:view.outlines.get(id) || view.markers.get(id) || []});
-    }
+    for (const [id,units] of view.extras)
+      result.push({key:'dataset:'+id,role:'extra',name:X.groupName(id),units});
     return result;
   }
   X.phaseStats = {samples, summarize, format, groups};
@@ -222,11 +225,11 @@
     return changed;
   };
 
-  const prepared = new Map(), colCache = new Map(), outlineCache = new Map();
+  const prepared = new Map(), colCache = new Map();
   // Only a scenario edit preserves the measured series while preparing
   // a different distribution. The view can keep its factor input active.
   function signature(mode,linear) {
-    const vk=X.viewKey(), scenarioKey=X.scenarioKey(), display=X.violinDisplay?.mode || 'mixed';
+    const vk=X.viewKey(), scenarioKey=X.scenarioKey(), display=X.violinDisplay.mode;
     const measuredKey=JSON.stringify([mode,linear,S.axisMs,X.layout.version,vk,display]);
     return {mode,linear,vk,display,measuredKey,scenarioKey,key:measuredKey+'|'+scenarioKey};
   }
@@ -238,7 +241,7 @@
     const value = X.valueFn(cols, mode, true);
     const scenario = proj ? X.valueFn(cols, mode, false) : null;
     const scale=yield* axisSteps(cols,view.units,mode,linear,value,scenario);
-    const markers = [...view.markers].map(([g, units]) => ({ units, key: `dataset:${g}` }));
+    const plan=X.violinDisplay.plan(display,groups(),view);
     // Measured columns can survive edits. What-if curves depend on the
     // whole layout and already live in the prepared plot. Putting them
     // in the column cache too would evict the points they overlay.
@@ -246,36 +249,11 @@
       const id=col.parent;
       return id && id!==X.ROOT2 ? X.layout.sig(id) : '';
     }) : [];
-    const colKey=c=>JSON.stringify([cols[c].root ? null : X.layout.sig(cols[c].id),parentKeys[c],mode,linear,vk,scale.lo,scale.hi]);
-    const spec={columns:cols,scale,left:view.left,right:view.right};
-    const model=yield* R.distributionSteps({...spec,value,markers,cache:colCache,colKey});
+    const colKey=c=>JSON.stringify([cols[c].root ? null : X.layout.sig(cols[c].id),parentKeys[c],mode,linear,vk,plan.pooled,scale.lo,scale.hi]);
+    const spec={columns:cols,scale,series:plan.series};
+    const model=yield* R.distributionSteps({...spec,value,cache:colCache,colKey});
     const simulated=scenario ? yield* R.distributionSteps({...spec,value:scenario,measured:model}) : null;
-    const outlines = [];
-    for (const [id, units] of view.outlines) {
-      const sign = S.side[id] === 'leftOutlines' ? -1 : 1;
-      const columns = [];
-      for (let c=0;c<cols.length;c++) {
-        const key=JSON.stringify([id,colKey(c)]);
-        function series(read,baseline) {
-          const values = units.map(i => read(i,c)).filter(Number.isFinite).sort((a,b) => a-b);
-          if (baseline && baseline.values.length===values.length && values.every((v,i)=>v===baseline.values[i])) return null;
-          const curve={side:sign,density:R.kde(values.map(scale.fwd)),median:R.quantile(values,0.5)};
-          if (!baseline) curve.values=values;
-          return curve;
-        }
-        if (!outlineCache.has(key)) {
-          if (outlineCache.size >= 1000) outlineCache.clear();
-          outlineCache.set(key,series(value));
-        }
-        const measured=outlineCache.get(key);
-        columns.push({measured,simulated:scenario && series(scenario,measured)});
-        yield;
-      }
-      outlines.push({id, columns});
-    }
-    const P={key,measuredKey,cols,scale,model,simulated,outlines,view,vk,mode};
-    if (display!=='mixed') P.display=yield* X.violinDisplay.prepareSteps(P,display,value,scenario);
-    P.stripGroups=P.display?.stripGroups || ['left','right'].map(key=>({key,units:view[key]}));
+    const P={key,measuredKey,cols,scale,model,simulated,view,vk,mode,display:plan,stripGroups:plan.strips};
     const stripKey=vk+'|'+JSON.stringify(P.stripGroups.map(g=>g.key));
     P.strips=cols.map(col=>strip(col,stripKey));
     if (prepared.size > 8) prepared.delete(prepared.keys().next().value);
@@ -298,7 +276,6 @@
       measuredLayout = X.layout;
       colCache.clear();
       occCache.clear();
-      outlineCache.clear();
     }
   };
 

@@ -12,7 +12,7 @@
 
   // Measure only on opening or resizing. Keep the trigger and the covered
   // controls in their flex line, with no tab stops behind the editor.
-  const slots=[...controls.querySelectorAll('.row > *, #comparison-presets, .chips > *')];
+  const slots=[...controls.querySelectorAll('.row > *, .dataset-slot, .chips > *')];
   const resize=new ResizeObserver(place);
   function place() {
     if (box.hidden) return;

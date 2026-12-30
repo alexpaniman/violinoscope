@@ -431,7 +431,7 @@ async def transaction(browser, folder, errors):
       const canceled=stopped && TX.layout===L && TX.alignment.spec===old;
       L.fresh();
       const [id]=L.add(['~pick:Old'],L.rootKey());
-      const distribution=()=>TX.prepare('share',false).model.cols[1].halves.left.v[0];
+      const distribution=()=>TX.prepare('share',false).model.cols[1].series[0].v[0];
       const before=distribution(), spans=TX.rawSpans(i), change=TX.alignment.apply(config);
       const stable=TX.alignment.spec===old && TX.rawSpans(i).flat===spans.flat && TX.layout===L;
       L.rename(id,'Work');
@@ -593,7 +593,7 @@ async def compiler_example(browser, folder, errors):
     await page.reload()
     await page.wait_for_function('TX.layout.ready')
     await page.evaluate("""()=>{
-      TX.S.side.Main='off';TX.S.side.Next='marker';TX.setRange([0,.001]);TX.go('setup');
+      TX.S.side.Main='off';TX.S.side.Next='extra';TX.setRange([0,.001]);TX.go('setup');
     }""")
     await settled(page)
     await page.click('#setup-expand')

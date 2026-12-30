@@ -214,8 +214,6 @@
   X.setFactor = (id, f) => X.layout.setFactor(id,f);
 
   // ---------------------------------------------------------------------------------------------------------
-  // Finding a compilation by pasting its trace id or fingerprint, a short message, and the keyboard sheet.
-
   X.toast = (text) => {
     const t = $('toast');
     t.textContent = text;
@@ -224,15 +222,33 @@
     t.timer = setTimeout(() => { t.hidden = true; }, 2600);
   };
 
-  // A trace id or a query fingerprint pasted anywhere outside a field selects its compilation.
+  // IDs and labels can repeat across recordings. Search the visible units
+  // first and let successive pastes visit ties in recording order.
   function pasted(text) {
+    if (X.layout.ready && /^\s*\{\s*"format"\s*:\s*"violinoscope-layout"/.test(text)) {
+      X.layouts.importText(text).catch(error=>X.toast('Couldn’t import layout. '+error.message));
+      return true;
+    }
     const q = text.trim().toLowerCase();
-    if (q.length < 6 || /\s/.test(q)) return false;
-    const i = data.units.findIndex((u) => (u.t && u.t.toLowerCase() === q) || (u.fp && u.fp.toLowerCase().startsWith(q)));
-    if (i < 0) { X.toast(`No ${X.UNIT} span has that trace id or fingerprint`); return true; }
-    const u = data.units[i];
-    if (!X.unitVisible(u)) { X.toast(`${u.l} is left out by the filters`); return true; }
+    if (!q) return false;
+    const matches=[];
+    let best=0, hidden;
+    for (let i=0;i<data.units.length;i++) {
+      const u=data.units[i];
+      const rank=u.t?.toLowerCase()===q ? 3 : u.l.toLowerCase()===q ? 2 :
+        q.length>=6 && u.fp?.toLowerCase().startsWith(q) ? 1 : 0;
+      if (!rank || rank<best) continue;
+      if (!X.unitVisible(u)) { hidden=u; continue; }
+      if (rank>best) { best=rank;matches.length=0; }
+      matches.push(i);
+    }
+    if (!matches.length) {
+      X.toast(hidden ? `${hidden.l} is left out by the filters` : `No matching ${X.UNIT} label, trace ID or fingerprint`);
+      return true;
+    }
+    const at=(matches.indexOf(S.sel)+1)%matches.length, i=matches[at];
     X.select(i);
+    if (matches.length>1) X.toast(`${X.groupName(data.units[i].g)} · ${at+1} of ${matches.length} · Paste again for the next match`);
     return true;
   }
 
@@ -277,8 +293,8 @@
         e.preventDefault();
         chartOptions.open=true;
         const items=[...chartOptions.querySelectorAll('[role=group]:not([hidden]) button')];
-        const i=items.indexOf(e.target), columns=e.target.dataset.violinMode ? 2 : 1;
-        const step={ArrowDown:columns,ArrowUp:-columns,ArrowLeft:-1,ArrowRight:1}[e.key];
+        const i=items.indexOf(e.target);
+        const step=e.key==='ArrowDown' || e.key==='ArrowRight' ? 1 : -1;
         const next=i<0 ? items.find(b=>b.getAttribute('aria-pressed')==='true') : items[(i+step+items.length)%items.length];
         next?.focus();
       }
@@ -374,7 +390,7 @@
     $('whatif-clear').addEventListener('click', () => X.layout.clearFactors());
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog:modal')) return;
-      if (e.target.closest && e.target.closest('input, textarea')) return;
+      if (e.target.isContentEditable || e.target.closest?.('input, textarea')) return;
       if (pasted((e.clipboardData || window.clipboardData).getData('text') || '')) e.preventDefault();
     });
     document.addEventListener('keydown', (e) => {

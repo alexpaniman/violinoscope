@@ -45,7 +45,7 @@
     [mod+' + wheel','Zoom charts around the pointer'],
     [key('F'),'Fit the whole chart'],
     [mod+' + '+key('Z'),'Undo a layout or Setup edit. Add Shift to redo.'],
-    ['Paste','Select a unit by trace ID or fingerprint'],
+    ['Paste','Select a unit by label, trace ID or fingerprint. Paste again for the next match.'],
     [key('Esc'),'Close the current panel or clear a selection'],
     [key('?'),'Open or close this guide'],
   ];

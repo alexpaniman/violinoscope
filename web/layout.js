@@ -322,9 +322,7 @@
   const saved = () => window.EXPLORER_LAYOUT || null,
     storeKey = () => `violinoscope.tree.${rootKey()}`;
   function save() {
-    try {
-      localStorage.setItem(storeKey(), JSON.stringify({ base: saved()?.saved || null, layout: tree.state }));
-    } catch (_) {}
+    X.storeLocal(storeKey(),{base:saved()?.saved || null,layout:tree.state},true);
   }
   function replace(next) {
     tree = next;

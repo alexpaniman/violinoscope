@@ -74,7 +74,7 @@ for (let run=0;run<30;run++) {
   X.data.groups=[{id:'one'},{id:'two'}];
   X.data.units.forEach((unit,i)=>unit.g=i%2?'two':'one');
   let active=[];
-  Object.assign(X,{on(){},allInView:()=>active,viewKey:()=>active.join(',')});
+  Object.assign(X,{on(){},profileScope:()=>({units:active,key:active.join(',')})});
   vm.runInNewContext(source('profile'),{window:{TX:X}});
   T.add(['~pick:A','~pick:B','~pick:C'],'Compile');
   for (const subset of [[0,2,4,6],[1,3],[0,1,2,3,4,5,6,7]]) {

@@ -6,8 +6,8 @@
   const newId=()=>globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const selected=()=>library.find(d=>d.id===active);
   const current=()=>({unit:X.UNIT,name:selected()?.name || 'Layout',layout:X.layout.state(),view:X.readView()});
-  const store=()=>{try{localStorage.setItem(key(),JSON.stringify({library,active}));}catch(_){X.toast('Browser storage is unavailable; copy a layout to keep it');}};
-  function saveCurrent() {
+  const store=quiet=>X.storeLocal(key(),{library,active},quiet);
+  function saveCurrent(quiet=false) {
     const doc=selected();
     if (!doc || applying) return;
     const layout=X.layout.state(), view=X.readView();
@@ -20,7 +20,7 @@
       library.splice(library.indexOf(doc)+1,0,copy); active=copy.id;
       X.toast('Editing '+name);
     } else {doc.layout=layout;doc.view=view;}
-    store();
+    store(quiet);
   }
   function saveView() {
     const doc = selected();
@@ -153,6 +153,7 @@
     document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();importFile(e.dataTransfer.files[0]);}});
     const ready=()=>{
       if(!X.layout.ready)return;
+      const initial=!initialized;
       if(!initialized){
         initialized=true;
         readLibrary();
@@ -198,7 +199,7 @@
           X.applyView({mode:'ms'});
         if(!library.length){const doc={...current(),name:'Default',id:newId()};library.push(doc);active=doc.id;}
       }
-      saveCurrent();render();
+      saveCurrent(initial);render();
     };
     X.on('layout',ready);ready();
   }

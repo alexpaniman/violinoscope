@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright
 from browser_check import ARGS
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ['left', 'right', 'leftOutlines', 'rightOutlines', 'marker', 'off']
+ROLES = ['left', 'right', 'extra', 'off']
 VIEWS = [
     dict(id='both', name='Merged', left=['A'], right=['B'], flameMode='merged'),
     dict(id='compare', name='Compare', left=['A'], right=['B'], flameMode='compare'),
@@ -34,7 +34,9 @@ def fixture(folder):
             if duration:
                 events.append(dict(ph='X', name='Stage', tid=i, ts=start+1, dur=duration*100))
             if duration in (10,30,100):
-                events.append(dict(ph='X',name='Optional',tid=i,ts=start+duration*200,dur=duration*200))
+                for j in range(2 if duration==100 else 1):
+                    width=duration*(100 if duration==100 else 200)
+                    events.append(dict(ph='X',name='Optional',tid=i,ts=start+duration*200+j*width,dur=width))
             events.append(dict(ph='E', tid=i, ts=i*200000+duration*1000))
         (folder/name).write_text(json.dumps(events))
         inputs.append(dict(id=group, path=name))
@@ -98,25 +100,36 @@ async def point_layers(page):
 
 
 async def phase_details(page):
+    # The missing long request changes Total share only. A recorded zero
+    # contributes to both distribution statistics.
+    assert await page.evaluate("""()=>{
+      const share=(stat,available)=>TX.phaseStats.summarize([0,1,2],'share',stat,
+        i=>[5,0,90][i],i=>[10,10,90][i],available);
+      const mixed=[true,true,false];
+      return share('mean',mixed).value===.25 && share('median',mixed).value===.25 &&
+        share('total',mixed).value===5/110 && share('total',mixed).count===2 &&
+        share('median',[true,false,false]).value===.5 &&
+        Number.isNaN(share('total',[false,false,false]).value);
+    }""")
     observed=await page.evaluate("""()=>{
       const {S,layout}=TX;
       const [id]=layout.add(['~pick:Optional']);
       TX.openCard(id,{left:150});
       const card=document.querySelector('#card-pop');
       const summary=()=>({
-        totals:[...card.querySelectorAll('.totals > span[title]')].map(e=>[e.title,e.textContent]),
-        share:card.querySelector('.member .pct').textContent,
-        dots:[...card.querySelectorAll('.card-chart path[stroke-linecap]')]
-          .reduce((n,p)=>n+p.getAttribute('d').split('M').length-1,0),
+        totals:[...card.querySelectorAll('.totals tbody tr')].map(e=>[e.title,...[...e.cells].map(c=>c.innerText)]),
+        made:!!card.querySelector('.made'),
+        dots:[...card.querySelectorAll('.card-chart')].map(chart=>
+          [...chart.querySelectorAll('path[stroke-linecap]')].reduce((n,p)=>n+p.getAttribute('d').split('M').length-1,0)),
       });
       const filled=summary(), sides=S.side;
-      S.side={A:'marker',B:'rightOutlines'}; TX.render();
+      S.side={A:'extra',B:'extra'}; TX.render();
       const other=summary();
       S.side=sides;TX.panel.closeCard();layout.undo();
       return {filled,other};
     }""")
-    expected=dict(totals=[['A · 1 of 3 observed','20 ms · 20%'],['B · 2 of 3 observed','8.0 ms · 20%']],
-                  share='20%',dots=3)
+    expected=dict(totals=[['A · 1 of 3 observed','20 ms','7.7%','2','10 ms'],['B · 2 of 3 observed','8.0 ms','8.9%','2','4.0 ms']],
+                  made=False,dots=[3,3])
     assert observed==dict(filled=expected,other=expected),observed
     # A name click waits briefly for a second click to rename. Navigating
     # or pressing Escape during that wait must also dismiss the future card.
