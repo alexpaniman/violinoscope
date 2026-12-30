@@ -56,6 +56,8 @@ async def preview_save(browser, report, folder):
     local = await context.new_page()
     await local.goto(report.as_uri())
     await local.wait_for_function(READY)
+    icon = await local.locator('head link[rel="icon"]').get_attribute('href')
+    assert icon.startswith('data:image/svg+xml')
     await local.evaluate("""text=>{
       const event=new Event('paste',{bubbles:true,cancelable:true});
       Object.defineProperty(event,'clipboardData',{value:{getData:()=>text}});
@@ -70,6 +72,13 @@ async def preview_save(browser, report, folder):
     page=await browser.new_page()
     await page.goto(file.as_uri())
     await page.wait_for_function(READY)
+    assert await page.locator('head link[rel="icon"]').get_attribute('href') == icon
+    assert await page.evaluate("""async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image.naturalWidth === 16 && image.naturalHeight === 16;
+    }""", icon)
     assert await page.locator('#layouts').get_attribute('title')=='Edited in a preview'
     await page.context.close()
 

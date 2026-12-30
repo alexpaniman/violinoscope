@@ -213,12 +213,24 @@ async def rename_cases(browser, folder, errors):
     await page.evaluate("TX.S.side.C='right';TX.render()")
     # Follow the selector from a labeled violin into a cold Setup preview.
     # A single matching path can be selected immediately, even when shared.
-    await page.evaluate("""()=>{
+    common = await page.evaluate("""()=>{
       const common=TX.layout.configuredChildren(TX.ROOT)[0];
       TX.layout.rename(common,'Common phase');
       TX.openCard(common,{left:100});
+      return common;
     }""")
-    await page.get_by_role('button',name='Find in Setup').click()
+    header = page.locator('#card-pop .card-top')
+    assert await header.locator('h3').inner_text() == 'Common phase'
+    assert await header.locator('h3 + .recorded-name').inner_text() == 'Common'
+    callers = header.get_by_role('button', name='View callers')
+    paths = header.get_by_role('button', name='Find in Setup')
+    close = header.get_by_role('button', name='Close')
+    assert (await callers.bounding_box())['y'] == (await paths.bounding_box())['y'] == (await close.bounding_box())['y']
+    await callers.click()
+    await page.wait_for_function("TX.S.prof==='callers' && TX.S.profileRoot==='Common'")
+    await page.click('[data-tab=violins]')
+    await page.evaluate('id=>TX.openCard(id,{left:100})',common)
+    await paths.click()
     await page.wait_for_function('!TX.setup.preparing')
     assert await page.input_value('#find-input')=='"Common"'
     assert await page.inner_text('.picked .setup-path-label')=='Common'
@@ -230,6 +242,7 @@ async def rename_cases(browser, folder, errors):
       const [sql]=TX.layout.add(['~pick:SQL'],TX.ROOT);
       TX.openCard(sql,{left:100});
     }""")
+    assert await header.locator('.recorded-name').count() == 0
     await page.get_by_role('button',name='Find in Setup').click()
     await settled(page)
     assert await page.input_value('#find-input')=='"SQL"'
@@ -251,10 +264,18 @@ async def missing_layout(browser, folder, errors):
     await page.set_viewport_size({'width':320,'height':568})
     await page.evaluate("""()=>{
       const state=TX.layout.state();
-      state.main.children=[{id:'empty',span:'Zero',children:[]}];
+      state.main.children=[{id:'empty',span:'Zero',name:'LongLabel'.repeat(7),children:[]}];
       TX.layout.load(state);
     }""")
     assert await page.is_hidden('#v-start')
+    await page.evaluate("TX.openCard('empty',{left:100})")
+    assert await page.locator('#card-pop').evaluate("""card => {
+      const box = s => card.querySelector(s).getBoundingClientRect();
+      const raw = box('.recorded-name'), tools = box('.card-tools');
+      return box('h3').bottom <= raw.top && raw.bottom <= tools.top &&
+        tools.bottom <= box('.totals').top && card.scrollWidth === card.clientWidth;
+    }""")
+    await page.keyboard.press('Escape')
     await page.evaluate("""()=>{
       const state=TX.layout.state();
       state.main.children=Array.from({length:85},(_,i)=>({

@@ -210,6 +210,8 @@ def write_page(out, split_data=False, output=None, *, validate=True):
     """Stream code, styles and data to an atomic, self-contained report."""
     web = Path(__file__).resolve().parent / 'web'
     page = (web / 'index.html').read_text()
+    icon = base64.b64encode((web / 'favicon.svg').read_bytes()).decode('ascii')
+    page = page.replace('href="favicon.svg"', f'href="data:image/svg+xml;base64,{icon}"')
 
     def script(code, marker=''):
         code = re.sub(r'</(script)', r'<\\/\1', code, flags=re.I)

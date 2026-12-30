@@ -18,6 +18,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 (function () {
   const shapes = {
+    "callers": '<path stroke-width="2.5" d="M3 19h18M3 13h8m4 0h6M3 7h3m4 0h1m4 0h3"/>',
     "chart-area": '<path d="M3 19V5m0 14h18"/><path d="M5 15 9 8l4 4 4-8 4 5v7H5Z" fill="currentColor" fill-opacity=".16"/>',
     "check": '<path d="m5 12 4 4L19 6"/>',
     "search": '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',

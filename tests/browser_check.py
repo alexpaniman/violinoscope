@@ -355,6 +355,7 @@ async def main():
         await page.locator('#card-pop').wait_for()
         heading = await page.locator('.made .section-title').bounding_box()
         detail = page.locator('#card-pop')
+        assert await detail.locator('.recorded-name, [data-act="paths"], [data-act="callers"]').count() == 0
         first = detail.locator('.member').first
         share_header = await detail.locator('.member-share').bounding_box()
         share = await first.locator('.pct').bounding_box()

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<style>.l{fill:#166CCE}.r{fill:#D65B22}@media (prefers-color-scheme:dark){.l{fill:#61ACFF}.r{fill:#FF9155}}</style>
+<path class="l" d="M8 .5c-.36 0-.51.23-.56.68C7.2 3.64 7.18 6.35 4 8.26 2.44 9.2 1.45 10.08 1.45 11.36c0 3.24 5.14 1.96 5.99 3.83.1.22.26.31.56.31Z"/>
+<path class="r" d="M8 15.5c.36 0 .51-.23.56-.68C8.8 12.36 8.82 9.65 12 7.74c1.56-.94 2.55-1.82 2.55-3.1C14.55 1.4 9.41 2.68 8.56.81 8.46.59 8.3.5 8 .5Z"/>
+</svg>

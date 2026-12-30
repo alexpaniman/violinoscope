@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>[hidden]{display:none!important}body{margin:0}</style>
 <title>Violinoscope</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij4KPHN0eWxlPi5se2ZpbGw6IzE2NkNDRX0ucntmaWxsOiNENjVCMjJ9QG1lZGlhIChwcmVmZXJzLWNvbG9yLXNjaGVtZTpkYXJrKXsubHtmaWxsOiM2MUFDRkZ9LnJ7ZmlsbDojRkY5MTU1fX08L3N0eWxlPgo8cGF0aCBjbGFzcz0ibCIgZD0iTTggLjVjLS4zNiAwLS41MS4yMy0uNTYuNjhDNy4yIDMuNjQgNy4xOCA2LjM1IDQgOC4yNiAyLjQ0IDkuMiAxLjQ1IDEwLjA4IDEuNDUgMTEuMzZjMCAzLjI0IDUuMTQgMS45NiA1Ljk5IDMuODMuMS4yMi4yNi4zMS41Ni4zMVoiLz4KPHBhdGggY2xhc3M9InIiIGQ9Ik04IDE1LjVjLjM2IDAgLjUxLS4yMy41Ni0uNjhDOC44IDEyLjM2IDguODIgOS42NSAxMiA3Ljc0YzEuNTYtLjk0IDIuNTUtMS44MiAyLjU1LTMuMUMxNC41NSAxLjQgOS40MSAyLjY4IDguNTYuODEgOC40Ni41OSA4LjMuNSA4IC41WiIvPgo8L3N2Zz4K">
 <style data-v>
 /* Shared controls and views, sized to the report viewport. */
 :root {
@@ -378,8 +379,10 @@ canvas.layer { transform-origin:0 0; }
   display: flex; flex-direction: column; gap: 12px; container-type: inline-size;
 }
 .card-top { display: grid; grid-template-columns: minmax(0,1fr) auto 26px; gap: 2px 4px; align-items: start; }
-.card-top h3 { grid-area: 1 / 1; position: relative; align-self: center; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.3; font-weight: 600; }
+.card-top h3 { grid-area: 1 / 1; position: relative; min-width: 0; margin: 3px 0 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.3; font-weight: 600; }
+.recorded-name { grid-column: 1 / -1; margin: 0; font-size: 12px; color: color-mix(in srgb, var(--muted) 75%, var(--faint)); overflow-wrap: anywhere; }
 .card-tools { grid-area: 1 / 2; display: flex; align-items: center; gap: 2px; }
+.card-tools [data-act="paths"] { margin-right: 4px; }
 .card-palette { position:relative; }
 .card-palette summary { cursor:pointer; list-style:none; }
 .card-palette summary::-webkit-details-marker { display:none; }
@@ -399,7 +402,6 @@ canvas.layer { transform-origin:0 0; }
 @container (max-width: 330px) {
   .card-top h3 { grid-column: 1 / 3; }
   .card-tools { grid-area: auto / 1 / auto / -1; flex-wrap: wrap; }
-  .card-top .crumbs { grid-row: 2; }
 }
 .crumbs button { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .crumbs button:hover { color: var(--ink); }
@@ -11941,6 +11943,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
   const { $, esc } = X;
   // The page before anything ran, to build the file from.
   const markup = document.getElementById('app').outerHTML;
+  const icon = document.querySelector('link[rel="icon"]')?.outerHTML || '';
   let btn, saving=false;
 
   function init() {
@@ -11973,7 +11976,7 @@ H4sIAAAAAAAA/3y9W88vx3Xe+VUMXeTqHaDrXGUYBmhKETxwxoLkZC4Gc7EjbStEKJKzSTlR8uWzfs+q
       timeline:X.nav.savedOrder(), slabColors:X.S.slabColors, violinMode:X.violinDisplay.mode};
     const summary = {...window.EXPLORER_SUMMARY, meta};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-      '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
+      '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`, icon];
     for (const style of document.querySelectorAll('style[data-v]')) head.push(`<style data-v>${style.textContent}</style>`);
     const parts = [head.join('\n'), '\n</head><body>\n', markup, '\n',
       `<script type="application/json" id="recording-summary">${json(summary)}<\/script>\n`,
@@ -12314,6 +12317,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 (function () {
   const shapes = {
+    "callers": '<path stroke-width="2.5" d="M3 19h18M3 13h8m4 0h6M3 7h3m4 0h1m4 0h3"/>',
     "chart-area": '<path d="M3 19V5m0 14h18"/><path d="M5 15 9 8l4 4 4-8 4 5v7H5Z" fill="currentColor" fill-opacity=".16"/>',
     "check": '<path d="m5 12 4 4L19 6"/>',
     "search": '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
@@ -17114,37 +17118,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     if (!root && k === undefined) { closeCard(); return; }
     const col = root ? { id: X.ROOT, label: X.UNIT, root } : {...data.columns[k],base:k};
     const groups = X.phaseStats.groups().filter(g=>g.units.length);
-    const crumbs = [];
-    for (let p = root ? -1 : X.parentIdx[k]; p >= 0; p = X.parentIdx[p]) crumbs.unshift(p);
-    // Where it sits, with the levels taken out from between, muted: a click puts one back.
-    const skipped = (id) => X.layout.skippedAbove(id).map((s) => `<button type="button" class="skipped" data-unskip="${esc(s)}" title="Put ${esc(X.layout.label(s))} back, with what is under it">${esc(X.layout.label(s))}</button>`);
-    const where = (!root && col.second ? ['<span>Projections</span>'] : [])
-      .concat(crumbs.flatMap((p) => [...skipped(data.columns[p].id), `<button type="button" data-open-part="${esc(data.columns[p].id)}">${esc(data.columns[p].label)}</button>`]))
-      .concat(root ? [] : skipped(col.id));
-    // Cross-view links follow the selector, even if the violin has a
-    // custom label. A group or synthetic remainder has no single call.
-    const names = root || X.layout.isRest(col.id) ? [] : X.layout.spanNames(col.id);
-    const name=names.length===1 && names[0]!==window.ViolinTree.GAP ? names[0] : null;
-    const tools = root ? [] : [
-      !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
-      !X.layout.isRest(col.id) ? colorMenu(col.id) : '',
-      col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
-      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`];
-    const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
-    let html = `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
-      + (tools.some(Boolean) ? `<div class="card-tools">${tools.join('')}</div>` : '')
-      + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button>`
-      + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '') + '</div>'
-      + totals(col,groups);
+    let html = cardHeader(col) + totals(col,groups);
     if (root) {
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
-      if (!col.merged && name && name!==col.label) html+=`<p class="runs-line">Recorded as ${esc(name)}</p>`;
-      if (name && X.layout.hasName(name)) {
-        html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
-          `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} across all recordings">Find in Setup</button></div>`;
-      }
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
@@ -17155,6 +17133,35 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     }
     card.innerHTML = html;
     cardKey=keyOfCard();
+  }
+
+  function cardHeader(col) {
+    const root = col.root, rest = X.layout.isRest(col.id);
+    const crumbs = [];
+    for (let p = root ? -1 : X.parentIdx[col.base]; p >= 0; p = X.parentIdx[p]) crumbs.unshift(p);
+    // Where it sits, with the levels taken out from between, muted: a click puts one back.
+    const skipped = (id) => X.layout.skippedAbove(id).map((s) => `<button type="button" class="skipped" data-unskip="${esc(s)}" title="Put ${esc(X.layout.label(s))} back, with what is under it">${esc(X.layout.label(s))}</button>`);
+    const where = (!root && col.second ? ['<span>Projections</span>'] : [])
+      .concat(crumbs.flatMap((p) => [...skipped(data.columns[p].id), `<button type="button" data-open-part="${esc(data.columns[p].id)}">${esc(data.columns[p].label)}</button>`]))
+      .concat(root ? [] : skipped(col.id));
+    // Cross-view links follow the selector, even if the violin has a
+    // custom label. A group or synthetic remainder has no single call.
+    const names = root || rest || col.merged ? [] : X.layout.spanNames(col.id);
+    const name = names.length === 1 && names[0] !== window.ViolinTree.GAP ? names[0] : null;
+    const navigate = name && X.layout.hasName(name);
+    const tools = root ? [] : [
+      navigate ? `<button type="button" class="quiet-btn" data-act="callers" title="View callers of ${esc(name)} in the flame graph" aria-label="View callers">${X.icon('callers')}</button>` : '',
+      navigate ? `<button type="button" class="quiet-btn" data-act="paths" title="Find in Setup · ${esc(name)}" aria-label="Find in Setup">${X.icon('search')}</button>` : '',
+      !rest && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
+      !rest ? colorMenu(col.id) : '',
+      col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
+      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`];
+    const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
+    return `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
+      + (name && name !== col.label ? `<p class="recorded-name" title="Recorded name">${esc(name)}</p>` : '')
+      + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '')
+      + (tools.length ? `<div class="card-tools">${tools.join('')}</div>` : '')
+      + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button></div>`;
   }
 
   function colorMenu(id) {

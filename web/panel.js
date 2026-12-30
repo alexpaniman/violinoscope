@@ -199,37 +199,11 @@
     if (!root && k === undefined) { closeCard(); return; }
     const col = root ? { id: X.ROOT, label: X.UNIT, root } : {...data.columns[k],base:k};
     const groups = X.phaseStats.groups().filter(g=>g.units.length);
-    const crumbs = [];
-    for (let p = root ? -1 : X.parentIdx[k]; p >= 0; p = X.parentIdx[p]) crumbs.unshift(p);
-    // Where it sits, with the levels taken out from between, muted: a click puts one back.
-    const skipped = (id) => X.layout.skippedAbove(id).map((s) => `<button type="button" class="skipped" data-unskip="${esc(s)}" title="Put ${esc(X.layout.label(s))} back, with what is under it">${esc(X.layout.label(s))}</button>`);
-    const where = (!root && col.second ? ['<span>Projections</span>'] : [])
-      .concat(crumbs.flatMap((p) => [...skipped(data.columns[p].id), `<button type="button" data-open-part="${esc(data.columns[p].id)}">${esc(data.columns[p].label)}</button>`]))
-      .concat(root ? [] : skipped(col.id));
-    // Cross-view links follow the selector, even if the violin has a
-    // custom label. A group or synthetic remainder has no single call.
-    const names = root || X.layout.isRest(col.id) ? [] : X.layout.spanNames(col.id);
-    const name=names.length===1 && names[0]!==window.ViolinTree.GAP ? names[0] : null;
-    const tools = root ? [] : [
-      !X.layout.isRest(col.id) && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
-      !X.layout.isRest(col.id) ? colorMenu(col.id) : '',
-      col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
-      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`];
-    const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
-    let html = `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
-      + (tools.some(Boolean) ? `<div class="card-tools">${tools.join('')}</div>` : '')
-      + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button>`
-      + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '') + '</div>'
-      + totals(col,groups);
+    let html = cardHeader(col) + totals(col,groups);
     if (root) {
       html += `<div class="card-row"><button type="button" class="text-btn small" data-act="reset" title="Only ${esc(X.UNIT)}">Start over</button>`
         + `${X.layout.saved ? '<button type="button" class="text-btn small" data-act="saved" title="The violins this page was saved with">Back to the saved violins</button>' : ''}</div>`;
     } else {
-      if (!col.merged && name && name!==col.label) html+=`<p class="runs-line">Recorded as ${esc(name)}</p>`;
-      if (name && X.layout.hasName(name)) {
-        html += `<div class="card-row"><button type="button" class="text-btn small" data-act="callers" title="Show what calls ${esc(name)} in the flame graph">View callers</button>`+
-          `<button type="button" class="text-btn small" data-act="paths" title="Find ${esc(name)} across all recordings">Find in Setup</button></div>`;
-      }
       if (col.dependency) html += `<p class="runs-line">Includes dependency-group coverage${col.second ? '' : ' within the enclosing phase'}. Actual blocked time can differ.</p>`;
       else if (col.independent) html += '<p class="runs-line">Separate logical flow · measured independently of the elapsed-time breakdown.</p>';
       const blocked=X.layout.blockedBy(col.id);if(blocked)html+=`<p class="runs-line">Counted in ${esc(X.layout.label(blocked))} above.</p>`;
@@ -240,6 +214,35 @@
     }
     card.innerHTML = html;
     cardKey=keyOfCard();
+  }
+
+  function cardHeader(col) {
+    const root = col.root, rest = X.layout.isRest(col.id);
+    const crumbs = [];
+    for (let p = root ? -1 : X.parentIdx[col.base]; p >= 0; p = X.parentIdx[p]) crumbs.unshift(p);
+    // Where it sits, with the levels taken out from between, muted: a click puts one back.
+    const skipped = (id) => X.layout.skippedAbove(id).map((s) => `<button type="button" class="skipped" data-unskip="${esc(s)}" title="Put ${esc(X.layout.label(s))} back, with what is under it">${esc(X.layout.label(s))}</button>`);
+    const where = (!root && col.second ? ['<span>Projections</span>'] : [])
+      .concat(crumbs.flatMap((p) => [...skipped(data.columns[p].id), `<button type="button" data-open-part="${esc(data.columns[p].id)}">${esc(data.columns[p].label)}</button>`]))
+      .concat(root ? [] : skipped(col.id));
+    // Cross-view links follow the selector, even if the violin has a
+    // custom label. A group or synthetic remainder has no single call.
+    const names = root || rest || col.merged ? [] : X.layout.spanNames(col.id);
+    const name = names.length === 1 && names[0] !== window.ViolinTree.GAP ? names[0] : null;
+    const navigate = name && X.layout.hasName(name);
+    const tools = root ? [] : [
+      navigate ? `<button type="button" class="quiet-btn" data-act="callers" title="View callers of ${esc(name)} in the flame graph" aria-label="View callers">${X.icon('callers')}</button>` : '',
+      navigate ? `<button type="button" class="quiet-btn" data-act="paths" title="Find in Setup · ${esc(name)}" aria-label="Find in Setup">${X.icon('search')}</button>` : '',
+      !rest && !X.layout.expandable(col.id) ? `<button type="button" class="quiet-btn" data-hidden-items title="Reveal Rest" aria-label="Reveal Rest">${X.icon('plus',14)}</button>` : '',
+      !rest ? colorMenu(col.id) : '',
+      col.merged ? '<button type="button" class="text-btn small" data-act="split">Split up</button>' : '',
+      `<button type="button" class="quiet-btn" data-act="hide" title="Hide, keeping its share" aria-label="Hide violin">${X.visibilityIcon(true)}</button>`];
+    const title = root ? esc(col.label) : `<button type="button" class="title-edit" data-rename title="Rename it">${esc(col.label)}</button>`;
+    return `<div class="card-top"><h3>${col.merged ? typeIcon() : ''}${title}</h3>`
+      + (name && name !== col.label ? `<p class="recorded-name" title="Recorded name">${esc(name)}</p>` : '')
+      + (where.length ? `<div class="crumbs">${where.join(' › ')}</div>` : '')
+      + (tools.length ? `<div class="card-tools">${tools.join('')}</div>` : '')
+      + `<button class="quiet-btn card-close" type="button" data-close aria-label="Close">${X.icon('x',14)}</button></div>`;
   }
 
   function colorMenu(id) {

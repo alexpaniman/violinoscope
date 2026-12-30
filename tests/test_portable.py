@@ -1,3 +1,4 @@
+import base64
 import gzip
 import json
 import os
@@ -113,6 +114,16 @@ class Portable(unittest.TestCase):
         result = self.run_cli('spans.json', '--split-data', '-o', 'view')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.folder/'view/data/layout.js').read_text().strip(), 'window.EXPLORER_LAYOUT=null;')
+
+    def test_icon_travels_with_the_viewer(self):
+        (self.folder/'trace.json').write_text(json.dumps(self.doc))
+        icon = base64.b64encode((ROOT/'web/favicon.svg').read_bytes()).decode('ascii')
+        for args, output in [([], 'violinoscope.html'), (['--split-data', '-o', 'view'], 'view/index.html')]:
+            result = self.run_cli('trace.json', *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            head = (self.folder/output).read_text().partition('</head>')[0]
+            self.assertEqual(head.count('rel="icon"'), 1)
+            self.assertIn(f'href="data:image/svg+xml;base64,{icon}"', head)
 
     def test_offline_default_and_layout(self):
         file = self.folder/'spans.json'

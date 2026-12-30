@@ -5,6 +5,7 @@
   const { $, esc } = X;
   // The page before anything ran, to build the file from.
   const markup = document.getElementById('app').outerHTML;
+  const icon = document.querySelector('link[rel="icon"]')?.outerHTML || '';
   let btn, saving=false;
 
   function init() {
@@ -37,7 +38,7 @@
       timeline:X.nav.savedOrder(), slabColors:X.S.slabColors, violinMode:X.violinDisplay.mode};
     const summary = {...window.EXPLORER_SUMMARY, meta};
     const head = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-      '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`];
+      '<style>[hidden]{display:none!important}body{margin:0}</style>', `<title>${esc(document.title)}</title>`, icon];
     for (const style of document.querySelectorAll('style[data-v]')) head.push(`<style data-v>${style.textContent}</style>`);
     const parts = [head.join('\n'), '\n</head><body>\n', markup, '\n',
       `<script type="application/json" id="recording-summary">${json(summary)}</script>\n`,
